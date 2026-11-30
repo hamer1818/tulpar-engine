@@ -84,7 +84,7 @@ constexpr size_t kModelTmpBytes = size_t(32) << 20;
 // LOD0 + 2 ayrik LOD = 3 mesh tutamaci, her iskeletli mesh 1, her goruntu 1 doku.
 // Oyun + 30 karakter: ~70 mesh, ~35 doku — 64 mesh'te upload_model dusuyordu.
 // Havuz yalniz tutamac dizisi (Mesh/Texture kaydi), GPU bellegi kullanildikca.
-constexpr uint32_t kRenderMaxMeshes = 256;
+constexpr uint32_t kRenderMaxMeshes = 512;   // 2026-11-30: oyunun cag cevreleri (morph yarilari) + cag kaleleri 256yi asiyordu
 constexpr uint32_t kRenderMaxTextures = 128;
 // Ses klibi tavani (dosya + sentetik ton + muzik yuvasi). 32 -> 128 (2026-10-09, M3):
 // hikaye modu ~88 klip (bugunku 23 + 40 SFX + 18 hece + 5 tek seferlik muzik + 2
