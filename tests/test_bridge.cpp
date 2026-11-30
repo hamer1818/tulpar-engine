@@ -4756,8 +4756,22 @@ ENGINE_TEST(bridge_scene_entity_hide_removes_draw_and_body) {
   CHECK(draws1 == draws0 - 1);              // kup cizilmedi (duvarin cizimi yok)
   CHECK(s2 == duvar && std::fabs(d2 - d0) < 1e-4 && draws2 == draws0);
   CHECK(teng_scene_tint(kup) == 0xFFFFFF && teng_scene_primitive(kup) == -1 && teng_scene_sx(kup) > 0);
+  // Yalniz cizim gizleme: kup cizilmez ama duvarin govdesi fizikte kalir (isin yine carpar).
+  CHECK(teng_scene_drawn(kup) == 1);
+  CHECK(teng_scene_set_drawn(duvar, 0) == 1 && teng_scene_set_drawn(kup, 0) == 1 && teng_scene_drawn(kup) == 0);
+  run_frames(2);
+  const double d3 = teng_raycast(x, 6, z, 0, -1, 0, 20, 0);
+  const int s3 = teng_ray_scene();
+  const int draws3 = teng_draw_count();
+  CHECK(teng_scene_set_drawn(duvar, 1) == 1 && teng_scene_set_drawn(kup, 1) == 1);
+  run_frames(2);
+  const int draws4 = teng_draw_count();
+  std::printf("    [bilgi] cizme: isin duvar %.2f m (#%d), cizim %d -> %d\n", d3, s3, draws3, draws4);
+  CHECK(s3 == duvar && std::fabs(d3 - d0) < 1e-4);   // cizilmiyor ama govde yerinde
+  CHECK(draws3 == draws0 - 1 && draws4 == draws0);    // kup cizilmedi, geri cizildi
   const int h0 = teng_error_count();
   CHECK(teng_scene_set_visible(9999, 0) == 0 && teng_error_count() == h0 + 1);
+  CHECK(teng_scene_set_drawn(9999, 0) == 0 && teng_error_count() == h0 + 2);
   teng_shutdown();
 }
 

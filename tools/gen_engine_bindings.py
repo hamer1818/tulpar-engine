@@ -148,6 +148,8 @@ SPEC = [
     ("eng_scene_is_dynamic", "bool", [("i", "int")], "Sahne varliginin govdesi dinamik mi (kuvvet uygulanabilir mi)."),
     ("eng_scene_set_visible", "bool", [("i", "int"), ("visible", "flag")], "Sahne varligini gizle/goster: gizli varlik cizilmez, isigi eklenmez, govdesi fizik dunyasindan cikar (carpismaz, isin gormez). Sahne yeniden yuklenince hepsi gorunur."),
     ("eng_scene_visible", "bool", [("i", "int")], "Sahne varligi gorunur mu."),
+    ("eng_scene_set_drawn", "bool", [("i", "int"), ("drawn", "flag")], "Yalniz cizimi ac/kapa: cizilmeyen varligin govdesi fizikte KALIR (carpisir, isin gorur), isigi eklenir. Oyun parcanin yerine kendi modelini cizerken. Sahne yeniden yuklenince hepsi cizilir."),
+    ("eng_scene_drawn", "bool", [("i", "int")], "Sahne varligi ciziliyor mu (eng_scene_set_drawn)."),
     ("eng_scene_animator_trigger", "bool", [("i", "int"), ("name", "str")], "Sahne varliginin animatorune (.sahne `animator`, editorde Animasyon karti) TETIK gonderir; ilgili gecis bir sonraki adimda onu tuketir. Animator ya da o adla tetik yoksa HATA + false."),
     ("eng_scene_animator_param", "bool", [("i", "int"), ("name", "str"), ("v", "num")], "Sahne varliginin animator SAYI parametresini ayarlar. hiz/dikey hareketten her adim yeniden yazilir (bunlari surmek icin baska ad). Yoksa HATA + false."),
     ("eng_scene_animator_state", "str", [("i", "int")], "Sahne varliginin animatorunun gecerli durum adi (\"\" = animator yok)."),

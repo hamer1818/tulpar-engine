@@ -306,6 +306,8 @@ int teng_scene_is_dynamic(int i);
 // parcanin yerine ayni boy ve renkte fizik parcalari kurabilsin.
 int teng_scene_set_visible(int i, int visible);
 int teng_scene_visible(int i);
+int teng_scene_set_drawn(int i, int drawn);
+int teng_scene_drawn(int i);
 // A8: sahne varliginin animatoru (.sahne `animator` satiri) — betikten tetik / sayi parametresi / gecerli durum. Animator yoksa ya da
 // o adla o turde parametre yoksa HATA + 0. hiz/dikey hareketten her adim yeniden yazilir (betikten verilen deger bir adim yasar).
 int teng_scene_animator_trigger(int i, const char *name);

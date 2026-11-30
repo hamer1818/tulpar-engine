@@ -3859,6 +3859,14 @@ int teng_scene_sound_play(int i) {
   return 0;
 }
 int teng_scene_visible(int i) { return scene_idx_ok(i, "teng_scene_visible") && !g->srt.hidden((uint32_t)i) ? 1 : 0; }
+// Yalniz cizimi ac/kapa: govde fizikte kalir (bkz. SceneRuntime::set_undrawn).
+int teng_scene_set_drawn(int i, int drawn) {
+  CALLF("teng_scene_set_drawn", "%d %d", i, drawn);
+  if (!scene_idx_ok(i, "teng_scene_set_drawn")) return 0;
+  g->srt.set_undrawn((uint32_t)i, drawn == 0);
+  return 1;
+}
+int teng_scene_drawn(int i) { return scene_idx_ok(i, "teng_scene_drawn") && !g->srt.undrawn((uint32_t)i) ? 1 : 0; }
 // A8: sahne animatoru — betikten tetik / parametre / durum.
 int teng_scene_animator_trigger(int i, const char *name) {
   CALLF("teng_scene_animator_trigger", "%d %s", i, name ? name : "");
