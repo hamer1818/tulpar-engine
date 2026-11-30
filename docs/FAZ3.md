@@ -1021,7 +1021,7 @@ söylemiyordu**. Üç ayrı sessiz hata üst üste binmişti (Tuzaklar 8aj, 8ak,
   artık iki işaretçi boyutunu ayrı ayrı sabitliyor.
 - `src/aot/llvm_backend.cpp`: `backend->target_web` **`llvm_init_types`'tan önce** kuruluyor (yorumu da
   kodda: "MUTLAKA llvm_init_types'tan ÖNCE").
-- `wasm/build_tame_web.sh`: `src/vm/runtime_net.cpp` runtime kaynak listesine eklendi.
+- `wasm/build_tame_web.sh` (TulparLang'de bugün `wasm/build_runtime_web.sh`): `src/vm/runtime_net.cpp` runtime kaynak listesine eklendi.
 - `tests/dist_archive_audit.py` genişletildi: artık **codegen'in adıyla bildirdiği** sembol kümesini
   (`LLVMAddFunction` literalleri + tame/motor tabloları + `engine_builtins_table.inc`) hedefin arşivine
   karşı denetliyor. `nm` çıktısında **tür harfi `U` olan satır TANIMSIZ demektir**; onu "var" saymak
@@ -1036,7 +1036,7 @@ söylemiyordu**. Üç ayrı sessiz hata üst üste binmişti (Tuzaklar 8aj, 8ak,
 |---|---|---|
 | `libtulpar_runtime.a` | 8 MB | ölçülen 3.28 MB |
 | `wasm/dist/libtulpar_runtime_web.a` | 5 MB | ölçülen 2.06 MB |
-| `wasm/dist/libtulpar_tame_web.a` | 5 MB | ölçülen 1.84 MB |
+| `wasm/dist/libtulpar_tame_web.a` (2026-11-30'da tame hattıyla kalktı) | 5 MB | ölçülen 1.84 MB |
 | `android/dist/arm64-v8a/libtulpar_runtime_android.a` | 7 MB | ölçülen 2.72 MB |
 | `android/dist/arm64-v8a/libtulpar_engine_android.a` | 5 MB | ölçülen 1.76 MB |
 | motor arşivleri toplamı (arm64 / x86_64) | 160 MB | ölçülen ~73 MB / ~66 MB |
