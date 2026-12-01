@@ -122,6 +122,10 @@ UZANTI = (".c", ".cc", ".cpp", ".h", ".hpp")
 # paket kapisi yerel_ci'de kosmadigi icin 2026-11-06'ya kadar gorulmedi.
 # app/editor_betik.*: oyun projesinin assets/betikler.tpr toplayicisi (U10 B1) — ayni sinif.
 PROJE_ICI = {"app/editor_fabrika.cpp", "app/editor_betik.hpp", "app/editor_betik.cpp"}
+# Tek tek yollar (dosya degil): motorun bir OYUN projesinden istege bagli okudugu varliklar. Motor deposunda yok,
+# pakete girmez; oyun getirmezse motor kendi varligina duser. assets/fonts/oyun.ttf: oyunun kalin yazi tipi
+# (bridge/engine_api.cpp font adaylari, DejaVu'dan once; 2026-12-01 Kupler ile Kureler).
+PROJE_VARLIGI = {"assets/fonts/oyun.ttf"}
 
 # C kaynagini kabaca tokenlere ayir: yorumlar ATILIR (icindeki tek tirnak
 # dizgi taramasini kaydirmasin), dizgi birlestirmesi (bitisik literal ve
@@ -199,6 +203,8 @@ for alt in TARAMA:
                 y = m.group(0)
                 if proje_ici and not os.path.isfile(os.path.join(kok, y)):
                     continue  # uretilen oyun projesinin kendi assets/'i — motor varligi degil
+                if y in PROJE_VARLIGI:
+                    continue  # oyunun istege bagli varligi (yukaridaki tablo) — motor paketine girmez
                 if "%" in y or "<COZULMEDI:" in y or y.endswith("/") or "." not in os.path.basename(y):
                     cozulmedi.append((rel, s))
                 else:

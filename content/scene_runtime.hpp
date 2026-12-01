@@ -149,6 +149,11 @@ public:
   // parcalar icin; sahne yeniden yuklenince hepsi gorunur baslar.
   bool set_hidden(uint32_t i, bool hidden, sim::Physics *ph);
   bool hidden(uint32_t i) const { return i < kSceneMaxEntities && hidden_[i]; }
+  // YALNIZ CIZIM GIZLEME: varlik cizilmez (model/ilkel/cokgen) ama govdesi fizikte KALIR (carpisir, isin gorur) ve
+  // isigi eklenir. Oyun sahnedeki parcanin yerine kendi modelini cizerken (Kupler ile Kureler: cag kalesi) iskeletin
+  // carpismasi bozulmasin diye; set_hidden govdeyi de cikarir. Sahne yeniden yuklenince hepsi cizilir.
+  void set_undrawn(uint32_t i, bool undrawn) { if (i < kSceneMaxEntities) undrawn_[i] = undrawn; }
+  bool undrawn(uint32_t i) const { return i < kSceneMaxEntities && undrawn_[i]; }
   // KONUM/DONUS EZMESI (U10 B4b; betikten sahne_konum_ver / sahne_dondur): varligin yazar donusumu yerine
   // (pos, rot) kullanilir; olcek yazarinki kalir. Cizim, isik, parcacik ve 3B ses entity_matrix'ten okudugu
   // icin hepsi birlikte tasinir. Sabit govde YERINDE isinlanir (ustundeki dinamik govdeleri itmez — hareketli
@@ -219,6 +224,7 @@ private:
   uint32_t mat_pool_n_ = 0;
   renderer::MaterialHandle terrain_pool_{}, voxel_pool_{}, water_pool_{};
   bool hidden_[kSceneMaxEntities] = {};
+  bool undrawn_[kSceneMaxEntities] = {};
   bool posed_[kSceneMaxEntities] = {};
   Vec3 pose_pos_[kSceneMaxEntities] = {};
   Quat pose_rot_[kSceneMaxEntities] = {};

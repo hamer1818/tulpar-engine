@@ -201,7 +201,7 @@ bool SceneRuntime::init(Arena &arena, renderer::Renderer &r, const SceneBlobView
   gi_.init(view); // probe yoksa ok()==false doner, apply_world duz ambient'a duser
   stats_ = SceneRuntimeStats{};
   bodies_live_ = false;
-  for (uint32_t k = 0; k < kSceneMaxEntities; k++) hidden_[k] = false; // yeni sahne: hepsi gorunur
+  for (uint32_t k = 0; k < kSceneMaxEntities; k++) hidden_[k] = undrawn_[k] = false; // yeni sahne: hepsi gorunur ve cizilir
   for (uint32_t k = 0; k < kSceneMaxEntities; k++) posed_[k] = false;  // ... ve yazarin yerinde
   // CIHAZ VAR MI? `init()` cagrilmamis bir Renderer gecerli bir nesnedir ama
   // GPU kaynagi yaratamaz. Motorun CPU tarafini olcen kapilar bilerek boyle
@@ -652,7 +652,7 @@ void SceneRuntime::draw(renderer::Renderer &r, Vec3 cam_pos, float time_s, const
   lod.depth_scale = lod_depth_scale;
   for (uint32_t i = 0; i < view_.h->draw_count; i++) {
     const SceneBlobDraw &d = view_.draws[i];
-    if (d.entity < kSceneMaxEntities && hidden_[d.entity]) continue;
+    if (d.entity < kSceneMaxEntities && (hidden_[d.entity] || undrawn_[d.entity])) continue;
     const SceneBlobEntity &e = view_.entities[d.entity];
     const Mat4 m = entity_matrix(d.entity, ph);
     // Prosedurel ilkel kaynaga TERCIH edilir: ikisi de doluysa varligi editorde
@@ -731,7 +731,7 @@ void SceneRuntime::draw(renderer::Renderer &r, Vec3 cam_pos, float time_s, const
   }
   for (uint32_t i = 0; i < view_.h->poly_count; i++) {   // P2: model bileşeni olmayan çokgen (olan yukarıda kendi malzemesiyle)
     const uint32_t ent = view_.polys[i].entity;
-    if (ent >= kSceneMaxEntities || hidden_[ent] || !poly_meshes_[ent].valid() || view_.entities[ent].draw >= 0) continue;
+    if (ent >= kSceneMaxEntities || hidden_[ent] || undrawn_[ent] || !poly_meshes_[ent].valid() || view_.entities[ent].draw >= 0) continue;
     r.draw(poly_meshes_[ent], poly_mat_, entity_matrix(ent, ph), Vec3{0.75f, 0.75f, 0.75f});
     stats_.draws++;
   }
