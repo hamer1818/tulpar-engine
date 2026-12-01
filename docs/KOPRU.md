@@ -481,8 +481,9 @@ gerçek köprü (kutu çizer, editörden gelen W rengini değiştirir).
 
 ## 6. Android
 
-`tulpar build --target=android --ext yapi/tulpar-ext oyun.tpr out --apk`. Eklentiyi kullanan (ve tame
-kullanmayan) program tame/GLES yerine bildirimin `link.android` arşivlerini bağlar (paketin
+`tulpar build --target=android --ext yapi/tulpar-ext oyun.tpr out --apk`. Eklentiyi kullanan program
+bildirimin `link.android` arşivlerini bağlar ve TulparLang'in eklentisiz programlar için bağladığı
+NativeActivity kabuğunu (`libtulpar_android_kabuk.a`) **bağlamaz** — kabuk eklentiden gelir (paketin
 `android/<abi>/` dizini; TulparLang runtime arşivi derleyicinin kendi arama yolundan,
 `TULPAR_ANDROID_LIB_DIR`). Giriş noktası: `android_host.cpp`'deki
 `android_main` → Tulpar objesinin `main`i (raylib'in `rcore_android` deseni; sembol doğrudan bildirilir,
@@ -490,7 +491,7 @@ yoksa `-Wl,--no-undefined` **link'te** patlar, cihazda sessiz kalmaz).
 
 Arşivler (gitignore'lu, bir kez üretilir):
 ```bash
-android/build_tame_android.sh            # libtulpar_runtime_android.a (+tame)
+android/build_runtime_android.sh         # TulparLang: libtulpar_runtime_android.a (+ libtulpar_android_kabuk.a)
 tools/build_bridge_android.sh     # libtulpar_engine_android.a + libengine_*.a -> yapi/tulpar-ext/android/<abi>/
 ```
 Font: APK varlığı yoksa `/system/fonts/Roboto-Regular.ttf` yedeği devreye girer; denenen her aday loglanır.

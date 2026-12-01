@@ -14,7 +14,7 @@
 #
 # Gerekenler: adb'de tek cihaz/emulator (ya da ANDROID_SERIAL); PATH'te tulpar (>= K303);
 # yapi/tulpar-ext/android/<abi>/ (tools/build_bridge_android.sh) ve
-# TULPAR_ANDROID_LIB_DIR (TulparLang'in android/build_tame_android.sh
+# TULPAR_ANDROID_LIB_DIR (TulparLang'in android/build_runtime_android.sh
 # ciktisi, android/dist). Olculdu 2026-10-06: emulator API 31 x86_64,
 # -gpu swiftshader_indirect — 3/3 ayni PID, temiz. Fiziksel cihaz
 # (Huawei P20 Pro CLT-L09, Mali-G72, Android 10, arm64-v8a; 2026-10-07):

@@ -9,7 +9,8 @@
 #   TULPAR_EXT_DIR=/yol/tulpar-ext tools/build_bridge_android.sh  # baska paket
 # NDK: TULPAR_ANDROID_NDK ya da ~/Android/Sdk/ndk/* (android_run.sh ile ayni).
 # Runtime arsivi (libtulpar_runtime_android.a) TulparLang'in
-# android/build_tame_android.sh'indan gelir; derleyici onu kendi arama
+# android/build_runtime_android.sh'indan gelir (2026-11-30'a kadar adi
+# build_tame_android.sh idi); derleyici onu kendi arama
 # dizinlerinde (TULPAR_ANDROID_LIB_DIR) bulur, paketten degil.
 # 2026-10-02'ye kadar bu arsiv TulparLang kaynak agacini (TULPAR_ROOT, VMValue
 # basliklari) istiyordu; artik dis bagimlilik yok.
