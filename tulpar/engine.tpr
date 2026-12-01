@@ -458,6 +458,8 @@ func drawn_height(id): float { return eng_drawn_height(id); }
 func renk_ver(id, renk_) { eng_set_color(id, renk_); }
 func olcek_ver(id, s) { eng_set_scale(id, s); }
 func don_ver(id, derece) { eng_set_yaw(id, derece); }
+// Gorsel yatay ayna: model kendi X'inde cevrik (yan bakista yuzu kameraya donuk kalarak yon degistirir).
+func ayna_ver(id, bool acik) { eng_set_mirror(id, acik); }
 func hiz_ver(id, vx, vy, vz) { eng_set_velocity(id, vx, vy, vz); }
 func itme(id, ix, iy, iz) { eng_impulse(id, ix, iy, iz); }
 func hiz_x(id): float { return eng_vx(id); }

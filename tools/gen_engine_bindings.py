@@ -229,6 +229,7 @@ SPEC = [
     ("eng_set_color", "void", [("id", "int"), ("color", "color")], "Varlik rengi."),
     ("eng_set_scale", "void", [("id", "int"), ("scale", "num")], "Gorsel olcek (fizik govdesi degismez)."),
     ("eng_set_yaw", "void", [("id", "int"), ("yaw_deg", "num")], "Y ekseni donusu (derece); dinamik govdede sim ezer."),
+    ("eng_set_mirror", "void", [("id", "int"), ("on", "flag")], "Gorsel yatay ayna: model kendi X ekseninde cevrik cizilir (yan bakista yuz kameraya donuk kalir, yon degisir); fizik ve yaw degismez."),
     ("eng_vx", "float", [("id", "int")], "Hiz x."),
     ("eng_vy", "float", [("id", "int")], "Hiz y."),
     ("eng_vz", "float", [("id", "int")], "Hiz z."),

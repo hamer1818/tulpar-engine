@@ -501,6 +501,9 @@ public:
   // KAPALI kalir (sebep mirror_error()). Kare DISINDA cagrilir.
   // Hareket vektoru gecisi (temporal, kopru acmiyor) aynalanmaz.
   bool set_mirror_x(bool on);
+  // Sarimi ters ikiz boru hatlarini kurar (kamera aynasi ya da determinanti negatif model matrisi, ornegin
+  // varlik aynasi). Kare DISINDA cagrilir; kurulamazsa aynali cizimler duz boru hattiyla (on yuzler ayiklanir) kalir.
+  bool ensure_mirror_pipelines();
   bool mirror_x() const { return mirror_x_; }
   const char *mirror_error() const { return mirror_err_; }
   // POZITIF KONTROL (testler): ayna acik ama sarimi DUZ boru hatlariyla
@@ -857,6 +860,7 @@ private:
     float reactive;       // 0..1 MV guvenilmezlik maskesi
     uint32_t batch;       // GPU cull kumesi; kNoBatch = CPU yolunda cizilir
     bool shadow = true;   // golge gecisine girer mi (set_shadow_casting)
+    bool flip = false;    // model matrisinin determinanti negatif (varlik aynasi): sarimi ters ikiz boru hatti
   };
   // ui.vert'in push blogu: GLSL Push { vec2 screen; vec2 rot; float encode; }.
   // Eskiden burada ciplak bir `const float push[5]` vardi (renderer.cpp);
@@ -1018,8 +1022,9 @@ private:
   VkPipeline pipe_m_skin_depth_ = VK_NULL_HANDLE, pipe_m_skin_color_ = VK_NULL_HANDLE;
   VkPipeline pipe_m_cull_depth_ = VK_NULL_HANDLE, pipe_m_cull_color_ = VK_NULL_HANDLE;
   bool mirror_x_ = false, mirror_built_ = false, mirror_keep_winding_ = false;
-  VkPipeline scene_pipe(bool skinned, int pass) const {
-    const bool m = mirror_x_ && !mirror_keep_winding_;
+  VkPipeline scene_pipe(bool skinned, int pass, bool flip = false) const {
+    // kamera aynasi ve cizimin kendi aynasi birbirini sifirlar (iki ters = duz sarim)
+    const bool m = ((mirror_x_ && !mirror_keep_winding_) != flip) && mirror_built_;
     if (skinned) return pass == 0 ? (m ? pipe_m_skin_depth_ : pipe_skin_depth_) : (m ? pipe_m_skin_color_ : pipe_skin_color_);
     return pass == 0 ? (m ? pipe_m_depth_ : pipe_depth_) : (m ? pipe_m_color_ : pipe_color_);
   }

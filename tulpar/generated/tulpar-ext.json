@@ -181,6 +181,7 @@
     {"name": "eng_set_color", "symbol": "teng_set_color", "params": ["id: i32", "color: i64"], "doc": "Varlik rengi."},
     {"name": "eng_set_scale", "symbol": "teng_set_scale", "params": ["id: i32", "scale: f64"], "doc": "Gorsel olcek (fizik govdesi degismez)."},
     {"name": "eng_set_yaw", "symbol": "teng_set_yaw", "params": ["id: i32", "yaw_deg: f64"], "doc": "Y ekseni donusu (derece); dinamik govdede sim ezer."},
+    {"name": "eng_set_mirror", "symbol": "teng_set_mirror", "params": ["id: i32", "on: bool"], "doc": "Gorsel yatay ayna: model kendi X ekseninde cevrik cizilir (yan bakista yuz kameraya donuk kalir, yon degisir); fizik ve yaw degismez."},
     {"name": "eng_vx", "symbol": "teng_vx", "params": ["id: i32"], "returns": "f64", "doc": "Hiz x."},
     {"name": "eng_vy", "symbol": "teng_vy", "params": ["id: i32"], "returns": "f64", "doc": "Hiz y."},
     {"name": "eng_vz", "symbol": "teng_vz", "params": ["id: i32"], "returns": "f64", "doc": "Hiz z."},

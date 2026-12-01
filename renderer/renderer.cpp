@@ -2129,6 +2129,13 @@ void Renderer::set_camera(const Mat4 &view, const Mat4 &proj) {
 
 bool Renderer::set_mirror_x(bool on) {
   if (!on) { mirror_x_ = false; return true; }
+  if (!ensure_mirror_pipelines()) return false;
+  mirror_x_ = true;
+  mirror_err_ = "";
+  return true;
+}
+
+bool Renderer::ensure_mirror_pipelines() {
   if (!mirror_built_) {
     if (!scene_rp_) { mirror_err_ = "renderer kurulmadi"; return false; }
     if (*mirror_err_) return false; // bir kez basarisiz: yeniden denenmez (yarim kurulanlar kapanista birakilir)
@@ -2139,9 +2146,14 @@ bool Renderer::set_mirror_x(bool on) {
     if (!ok) { mirror_err_ = "sarimi ters boru hatlari kurulamadi"; return false; } // yarim kurulanlar kapanista birakilir
     mirror_built_ = true;
   }
-  mirror_x_ = true;
-  mirror_err_ = "";
   return true;
+}
+
+// Modelin 3x3 dogrusal kisminin determinanti negatif mi (aynali cizim: on yuz sarimi ters).
+static bool det_negatif(const Mat4 &m) {
+  const float *a = &m.m[0][0];
+  const float d = a[0] * (a[5] * a[10] - a[6] * a[9]) - a[4] * (a[1] * a[10] - a[2] * a[9]) + a[8] * (a[1] * a[6] - a[2] * a[5]);
+  return d < 0.0f;
 }
 void Renderer::set_light(Vec3 dir, Vec3 ambient, float diffuse_scale) { light_dir_ = dir; ambient_ = ambient; diffuse_scale_ = diffuse_scale; }
 
@@ -2531,6 +2543,7 @@ uint32_t Renderer::build_batches() {
     // kaybolmaz.
     if (d.skin_offset != kNoSkin) { cull_.cpu_draws++; continue; }
     if (!d.shadow) { cull_.cpu_draws++; continue; } // golgesiz: dolayli golge cizimine girmesin
+    if (d.flip) { cull_.cpu_draws++; continue; }    // aynali: kume boru hatti duz sarimli, CPU yolunda ikizle cizilir
     bool cont = false;
     if (cull_batches_n_ > 0) {
       const CullBatchCpu &L = batches_[cull_batches_n_ - 1];
@@ -2702,7 +2715,7 @@ void Renderer::record_scene_indirect(VkCommandBuffer cb) {
     for (uint32_t i = 0; i < draw_count_; i++) {
       const Draw &d = draws_[i];
       if (d.batch != kNoBatch) continue;
-      const VkPipeline want = scene_pipe(d.skin_offset != kNoSkin, pass);
+      const VkPipeline want = scene_pipe(d.skin_offset != kNoSkin, pass, d.flip);
       if (want != bound_pipe) { a.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, want); bound_pipe = want; }
       if (pass == 1 && d.material != bound_mat) {
         a.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 1, 1, &materials_[d.material].set, 0,
@@ -2884,6 +2897,7 @@ void Renderer::draw(MeshHandle mesh, MaterialHandle material, const Mat4 &model,
   if (meshes_[mesh.id].skinned) { stats_.dropped++; return; } // iskeletli mesh draw_skinned ister
   draws_[draw_count_++] = Draw{mesh.id,  material.id, model, Vec3{lc.x * mc.x, lc.y * mc.y, lc.z * mc.z}, kNoSkin,
                                prev_model ? *prev_model : model, reactive, kNoBatch, draw_shadow_};
+  draws_[draw_count_ - 1].flip = det_negatif(model);
 }
 
 void Renderer::draw_skinned(MeshHandle mesh, MaterialHandle material, const Mat4 &model, Vec3 color, const Mat4 *joints,
@@ -2899,6 +2913,7 @@ void Renderer::draw_skinned(MeshHandle mesh, MaterialHandle material, const Mat4
                                model,       Vec3{lc.x * mc.x, lc.y * mc.y, lc.z * mc.z},
                                skin_count_, prev_model ? *prev_model : model,
                                reactive,    kNoBatch, draw_shadow_};
+  draws_[draw_count_ - 1].flip = det_negatif(model);
   skin_count_ += n;
   stats_.skin_draws++;
   stats_.skin_verts += meshes_[mesh.id].vert_count;
@@ -2929,6 +2944,7 @@ void Renderer::draw_skinned_palette(MeshHandle mesh, MaterialHandle material, co
                                model,       Vec3{lc.x * mc.x, lc.y * mc.y, lc.z * mc.z},
                                palette,     prev_model ? *prev_model : model,
                                reactive,    kNoBatch, draw_shadow_};
+  draws_[draw_count_ - 1].flip = det_negatif(model);
   stats_.skin_draws++;
   stats_.skin_verts += meshes_[mesh.id].vert_count;
 }
@@ -2973,8 +2989,8 @@ void Renderer::record_scene(VkCommandBuffer cb) {
       const Draw &d = draws_[i];
       // VT malzemeli statik cizim (ayna kapali) renk gecisinde geri bildirim boru hattina; digerleri temel.
       const bool vt = pass == 1 && pipe_color_vt_ && d.skin_offset == kNoSkin && materials_[d.material].vt_id != ~0u &&
-                      !(mirror_x_ && !mirror_keep_winding_);
-      const VkPipeline want = vt ? pipe_color_vt_ : scene_pipe(d.skin_offset != kNoSkin, pass);
+                      !(mirror_x_ && !mirror_keep_winding_) && !d.flip;
+      const VkPipeline want = vt ? pipe_color_vt_ : scene_pipe(d.skin_offset != kNoSkin, pass, d.flip);
       if (want != bound_pipe) { a.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, want); bound_pipe = want; }
       if (pass == 1 && d.material != bound_mat) { // depth gecisi doku okumaz
         a.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 1, 1, &materials_[d.material].set, 0, nullptr);
@@ -4109,6 +4125,7 @@ void Renderer::record_motion_pass(VkCommandBuffer cb) {
   for (uint32_t i = 0; i < draw_count_; i++) {
     const Draw &dr = draws_[i];
     if (dr.skin_offset != kNoSkin) { atlanan++; continue; }
+    if (dr.flip) { atlanan++; continue; } // hareket boru hatti duz sarimli (aynali statik cizim nadir)
     inst[slot].model = dr.model;
     inst[slot].prev_model = dr.prev_model;
     inst[slot].misc[0] = dr.reactive;

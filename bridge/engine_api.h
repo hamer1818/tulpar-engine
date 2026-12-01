@@ -446,6 +446,7 @@ void teng_set_pos(int id, double x, double y, double z);
 void teng_set_color(int id, int64_t color);
 void teng_set_scale(int id, double s);
 void teng_set_yaw(int id, double yaw_deg); // gorsel donus (dinamik govdede sim ezer)
+void teng_set_mirror(int id, int on);      // gorsel yatay ayna: model yerel X'te cevrik cizilir (fizik/yaw ayni)
 double teng_vx(int id);
 double teng_vy(int id);
 double teng_vz(int id);

@@ -85,7 +85,9 @@ constexpr size_t kModelTmpBytes = size_t(32) << 20;
 // Oyun + 30 karakter: ~70 mesh, ~35 doku — 64 mesh'te upload_model dusuyordu.
 // Havuz yalniz tutamac dizisi (Mesh/Texture kaydi), GPU bellegi kullanildikca.
 constexpr uint32_t kRenderMaxMeshes = 512;   // 2026-11-30: oyunun cag cevreleri (morph yarilari) + cag kaleleri 256yi asiyordu
-constexpr uint32_t kRenderMaxTextures = 128;
+// 128 -> 256 (2026-12-01): Kupler ile Kureler arayuz turunda (dolap kostumleri + hikaye panelleri + cag
+// cevreleri + HUD atlasi) 128 doldu; panel ve cevre modeli yuklenemiyordu. Mesh havuzu gibi yalniz tutamac dizisi.
+constexpr uint32_t kRenderMaxTextures = 256;
 // Ses klibi tavani (dosya + sentetik ton + muzik yuvasi). 32 -> 128 (2026-10-09, M3):
 // hikaye modu ~88 klip (bugunku 23 + 40 SFX + 18 hece + 5 tek seferlik muzik + 2
 // muzik yuvasi, TASARIM §14). Yuva basina statik ~150 B; asil bedel PCM (arena).
@@ -326,6 +328,7 @@ struct Ent {
   float height = 1.8f;
   Vec3 pos{0, 0, 0}, half{0.5f, 0.5f, 0.5f}, color{1, 1, 1};
   float radius = 0.5f, scale = 1.0f, yaw_deg = 0;
+  bool mirror = false;   // teng_set_mirror: model yerel X'te aynali cizilir (yaw ve fizik ayni)
   float intensity = 1, light_radius = 5;
   int32_t asset = -1;
   sim::BodyId body;
@@ -360,7 +363,7 @@ struct HudCmd {
 // Arayuz RESMI (M1, 2026-10-09): PNG/JPG -> sRGB doku (mip yok) + malzeme; HUD'da
 // HudCmd tur 2 olarak kuyruklanir, flush'ta ui_set_atlas(malzeme) + ui_quad. Renderer
 // degismedi (ui_quad zaten dortgen basina malzeme tasiyor). Sabit yuva (A2): 32 idi, WoE (2026-11-08)
-// portre atlaslari + bina seviye arka planlari ile 20'yi gecti -> 96 (renderer doku havuzu 128, sahneyle ortak).
+// portre atlaslari + bina seviye arka planlari ile 20'yi gecti -> 96 (renderer doku havuzu 256, sahneyle ortak).
 constexpr uint32_t kMaxImages = 96;
 
 // ---------------------------------------------------------------------------
@@ -1375,7 +1378,7 @@ void render_frame() {
     case Kind::Model:
       if (e.asset >= 0 && (uint32_t)e.asset < b.model_count) {
         const content::Model &mdl = b.models[e.asset];
-        const Mat4 m = ent_matrix(e) * Mat4::scale({e.scale, e.scale, e.scale});
+        const Mat4 m = ent_matrix(e) * Mat4::scale({e.mirror ? -e.scale : e.scale, e.scale, e.scale});
         const content::UploadedModel *upm = morph_kare(b, e, mdl);   // A5: morph kopyasi (yoksa modelin ortagi)
         bool posed = false;
         if (e.animator >= 0 && (uint32_t)e.animator < Bridge::kAnimRts && b.anim_rts[e.animator].used) {   // A3: animator cikisi
@@ -1909,9 +1912,14 @@ int teng_init(const char *title, int width, int height) {
     const float ui_px = vis_h / 1080.0f * 28.0f;
     const char *adir = std::getenv("TULPAR_ENGINE_ASSETS");
     const char *font_env = std::getenv("TULPAR_ENGINE_FONT");
-    char cands[8][1024];
+    char cands[10][1024];
     uint32_t nc = 0;
     if (font_env && *font_env) std::snprintf(cands[nc++], sizeof cands[0], "%s", font_env);
+    // Oyunun KENDI yazi tipi (istege bagli): <oyun>/assets/fonts/oyun.ttf. Masaustunde cwd oyunun koku,
+    // Android'de APK varligi. Yoksa asagidaki motor fontu (DejaVuSans). NEDEN (2026-12-01): bir oyunun
+    // arayuzu kalin bir yazi tipi istedi; motorun tek fontu degistirilmeden oyun basina secilebilsin.
+    std::snprintf(cands[nc++], sizeof cands[0], "assets/fonts/oyun.ttf");
+    platform::asset_path(cands[nc], sizeof cands[0], "assets/fonts/oyun.ttf"); nc++;
     if (adir && *adir) {
       std::snprintf(cands[nc++], sizeof cands[0], "%s/DejaVuSans.ttf", adir);
       std::snprintf(cands[nc++], sizeof cands[0], "%s/fonts/DejaVuSans.ttf", adir);
@@ -4500,6 +4508,16 @@ void teng_set_scale(int id, double sc) {
   if (sc <= 0) { BERR("teng_set_scale: olcek pozitif olmali (%.2f)", sc); return; }
   g->ents[s].scale = (float)sc;
   if (g->ents[s].body.valid()) BDBG("teng_set_scale #%d: gorsel olcek degisti, fizik govdesi ayni kaldi", id);
+}
+void teng_set_mirror(int id, int on) {
+  CALLF("teng_set_mirror", "#%d %d", id, on);
+  const int32_t s = slot_of(id, "teng_set_mirror");
+  if (s < 0) return;
+  if (on && !g->ren.ensure_mirror_pipelines()) {
+    BERR("teng_set_mirror #%d: sarimi ters boru hatlari yok (%s) — aynasiz cizilir", id, g->ren.mirror_error());
+    return;
+  }
+  g->ents[s].mirror = on != 0;
 }
 void teng_set_yaw(int id, double yaw_deg) {
   CALLF("teng_set_yaw", "#%d %.1f", id, yaw_deg);
