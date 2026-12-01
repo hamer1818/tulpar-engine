@@ -456,7 +456,7 @@ sürücünün kendi `warn_if_prebuilt_archive_stale` listesinden okunur ki sür�
 desen tutmazsa denetim "temiz" demek yerine **kapsamını kaybettiğini** söyleyip kırmızı olur.
 
 ### 8ar. `rm -rf <ortak dizin>` komşunun türetilmiş çıktısını da siler — ve bunu kimse görmez
-`android/build_tame_android.sh` her koşumda `rm -rf "dist/$abi"` yapıyordu. O dizin yalnız kendisinin
+`android/build_tame_android.sh` (TulparLang'de bugün `build_runtime_android.sh`) her koşumda `rm -rf "dist/$abi"` yapıyordu. O dizin yalnız kendisinin
 değil: `tools/build_bridge_android.sh`'ın ürettiği **11 motor arşivi** de orada yaşıyor. Betiği
 koşturmak motorun bütün arşivlerini siliyor, `import "engine"` eden her Android derlemesi link'te ölüyor
 ve **masaüstünde hiçbir şey kızarmıyor** — çünkü masaüstü o arşivlere hiç bakmıyor. Betik artık yalnız
