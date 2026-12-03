@@ -3,7 +3,7 @@
 
 Bu sayfa motorun **bütün özelliklerinin** aranabilir haritasıdır: bir şey nerede, hangi köprü fonksiyonu, hangi editör komutu, hangi test, hangi belge. Kaynaktan üretilir (eskirse `tools/ozellik_haritasi.py --denetle` kırmızı döner). Hızlı arama: `python3 tools/ozellik_haritasi.py --ara <kelime>` ya da bu dosyada grep.
 
-**Sayılar:** köprü 455 fonksiyon · 925 `ENGINE_TEST` · ~32 editör komutu.
+**Sayılar:** köprü 458 fonksiyon · 925 `ENGINE_TEST` · ~32 editör komutu.
 
 ## 0. Zihin haritası (üst düzey)
 
@@ -49,7 +49,7 @@ mindmap
       prefab
     Köprü L6
       TulparLang C ABI
-      455 fonksiyon
+      458 fonksiyon
       Android / masaüstü host
     Editör
       panel + gizmo
@@ -171,7 +171,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `rhi/vk_api.cpp` — 
 - `rhi/vk_api.hpp` — Vulkan yukleyici. Loader (libvulkan) DLOPEN ile: link zamani
 
-### renderer — L3 (36 dosya, 10391 satır)
+### renderer — L3 (36 dosya, 10443 satır)
 
 - `renderer/cluster.cpp` — 
 - `renderer/cluster.hpp` — kumelenmis (clustered) isik atamasi, CPU tarafinda.
@@ -283,7 +283,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `sim/timers.hpp` — Zamanlayici: "N tick sonra su islevi cagir" (tek atislik
 - `sim/voxel_smoke.hpp` — CS2 Tarzi Duyarli Voksel Dumani (Responsive Eulerian-Lagrangian Voxel Smoke).
 
-### content — L6 (76 dosya, 18977 satır)
+### content — L6 (76 dosya, 18983 satır)
 
 - `content/clod_format.cpp` — 
 - `content/clod_format.hpp` — .clod dosya formati: CEVRIMDISI firinlanmis surekli LOD verisi.
@@ -444,7 +444,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `app/virtual_stick.cpp` — 
 - `app/virtual_stick.hpp` — sanal joystick: ekranin sol yarisi hareket cubugu (dokunulan
 
-### bridge — L6 (11 dosya, 11019 satır)
+### bridge — L6 (11 dosya, 11048 satır)
 
 - `bridge/android_host.cpp` — Android NativeActivity host: Tulpar oyununun (libtulpargame.so)
 - `bridge/android_lifecycle.hpp` — Android yasam dongusu: native_app_glue komutlarinin adlari.
@@ -458,7 +458,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `bridge/tulpar_kopru.cpp` — TulparLang yerel eklenti yapistiricisi (bkz. tulpar_kopru.h).
 - `bridge/tulpar_kopru.h` — TulparLang yerel eklenti yapistiricisi (K303, 2026-10-02).
 
-### tools — L7 (75 dosya, 17639 satır)
+### tools — L7 (75 dosya, 17649 satır)
 
 - `tools/android_adb_hazir.sh` — Tulpar Engine — adb cihazi HAZIR mi? (tools/android_*.sh kaynak olarak okur: `. android_adb_hazir.sh`)
 - `tools/android_google.py` — Tulpar Engine — Android yerli "Google ile giris" paketi (KOPRU §16) + motorun Java bilesenleri.
@@ -538,7 +538,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 
 ## 2. Köprü API (TulparLang ↔ motor)
 
-Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x` önüne `t` konmuş hali, Tulpar yüzü Türkçe `motor_ac`... + İngilizce ikiz). Tek kaynak: `tools/gen_engine_bindings.py` `SPEC`. Toplam **447** fonksiyon. Sözleşme: `docs/KOPRU.md`.
+Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x` önüne `t` konmuş hali, Tulpar yüzü Türkçe `motor_ac`... + İngilizce ikiz). Tek kaynak: `tools/gen_engine_bindings.py` `SPEC`. Toplam **450** fonksiyon. Sözleşme: `docs/KOPRU.md`.
 
 ### yasam dongusu (37)
 
@@ -623,7 +623,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `eng_scene_z(i:int)` → float — Sahne varliginin z'si.
 - `eng_scene_name(i:int)` → str — Sahne varliginin adi.
 
-### nesne ozellikleri (E4): editorde varliga verilen, betigin v… (34)
+### nesne ozellikleri (E4): editorde varliga verilen, betigin v… (36)
 
 - `eng_scene_prop_px()` → float — Son eng_scene_prop_point sonucunun x'i (dunya).
 - `eng_scene_prop_py()` → float — Son eng_scene_prop_point sonucunun y'si (dunya).
@@ -636,6 +636,8 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `eng_scene_is_dynamic(i:int)` → bool — Sahne varliginin govdesi dinamik mi (kuvvet uygulanabilir mi).
 - `eng_scene_set_visible(i:int, visible:flag)` → bool — Sahne varligini gizle/goster: gizli varlik cizilmez, isigi eklenmez, govdesi fizik dunyas…
 - `eng_scene_visible(i:int)` → bool — Sahne varligi gorunur mu.
+- `eng_scene_set_drawn(i:int, drawn:flag)` → bool — Yalniz cizimi ac/kapa: cizilmeyen varligin govdesi fizikte KALIR (carpisir, isin gorur),…
+- `eng_scene_drawn(i:int)` → bool — Sahne varligi ciziliyor mu (eng_scene_set_drawn).
 - `eng_scene_animator_trigger(i:int, name:str)` → bool — Sahne varliginin animatorune (.sahne `animator`, editorde Animasyon karti) TETIK gonderir…
 - `eng_scene_animator_param(i:int, name:str, v:num)` → bool — Sahne varliginin animator SAYI parametresini ayarlar. hiz/dikey hareketten her adim yenid…
 - `eng_scene_animator_state(i:int)` → str — Sahne varliginin animatorunun gecerli durum adi (\"\" = animator yok).
@@ -670,7 +672,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `eng_kinematic_move(id:int, x:num, y:num, z:num)` → void — Kinematik govdeyi hedefe surur: bu karenin sim adimlarinda varir, hiz turetilir (itme dog…
 - `eng_is_kinematic(id:int)` → bool — Varlik kinematik govde mi.
 
-### Carpisma gruplari (Geri bildirim #25): takim mermisi kendi… (54)
+### Carpisma gruplari (Geri bildirim #25): takim mermisi kendi… (55)
 
 - `eng_collision_group(id:int, group:int)` → bool — Govdeyi carpisma grubuna (0..15) alir; grup 0 varsayilan (grup atanmamis her sey: sahne,…
 - `eng_collision_group_of(id:int)` → int — Varligin carpisma grubu (0 varsayilan).
@@ -719,6 +721,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `eng_set_color(id:int, color:color)` → void — Varlik rengi.
 - `eng_set_scale(id:int, scale:num)` → void — Gorsel olcek (fizik govdesi degismez).
 - `eng_set_yaw(id:int, yaw_deg:num)` → void — Y ekseni donusu (derece); dinamik govdede sim ezer.
+- `eng_set_mirror(id:int, on:flag)` → void — Gorsel yatay ayna: model kendi X ekseninde cevrik cizilir (yan bakista yuz kameraya donuk…
 - `eng_vx(id:int)` → float — Hiz x.
 - `eng_vy(id:int)` → float — Hiz y.
 - `eng_vz(id:int)` → float — Hiz z.
@@ -1505,6 +1508,7 @@ Kurulum/paketleme: `tools/kurulum/*` (AppImage, Inno Setup), ortak oyun kiti: `t
 - `docs/MINDMAP.md` — Tulpar Engine — Yeni Motor Çekirdeği (2026-09-14 →)
 - `docs/MODEL-ANIMASYON-PLANI.md` — Model, poligon ve animasyon planı
 - `docs/MODEL-REHBERI.md` — Model rehberi — dışarıdan karakter ve eşya getirmek
+- `docs/MOTOR_DURUM_VE_BOSLUK_ANALIZI.md` — Tulpar Engine — mevcut durum ve mobil oyun motoru boşluk analizi
 - `docs/OYUN_GERI_BILDIRIM.md` — Oyun geri bildirimi — "Küpler ile Kürelerin Savaşı"
 - `docs/PARTIKUL_VE_VFX_MIMARISI.md` — TULPARENGINE — PARTİKÜL VE VFX SİSTEMİ MİMARİSİ
 - `docs/PLAN.md` — Tulpar Engine — Mimari ve Teknoloji Planı
@@ -1513,6 +1517,7 @@ Kurulum/paketleme: `tools/kurulum/*` (AppImage, Inno Setup), ortak oyun kiti: `t
 - `docs/TUZAKLAR.md` — Tuzaklar — Tulpar Engine
 - `docs/USTA-PLAN-BOSLUK.md` — Usta Plan — boşluk taraması
 - `docs/VIZYON.md` — Tulpar Engine — Vizyon: AAA Seviye Mobil Motor (2026 durumuna göre)
+- `docs/YAPILACAKLAR.md` — Yapılacaklar — tek liste
 
 ## 7. Tuzaklar dizini (`docs/TUZAKLAR.md`)
 

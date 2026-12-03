@@ -1,0 +1,275 @@
+# Yapılacaklar — tek liste
+
+> **Bu dosya motorun TEK yapılacaklar listesidir** (2026-12-03'te birleştirildi). Açık iş buraya
+> yazılır; DURUM.md, EDITOR-DURUM.md, FABRIKA.md, MODEL-ANIMASYON-PLANI.md gibi belgeler **ayrıntıyı
+> ve ölçümü** tutar, liste tutmaz. Hangi eski listenin nereye gittiği en altta (§ Kaynaklar).
+>
+> Her madde 2026-12-03'te kaynak koda karşı yeniden bakıldı. "Doğrulanmadı" yazan madde eski bir
+> listeden geldi ama bugün kodda sınanmadı — başlamadan önce sına.
+
+## Nasıl kullanılır
+
+- Madde biçimi: `- [ ] **KİMLİK** Başlık — durum/kanıt. *Kaynak:* … · **öncelik**`
+- Biten madde `[x]` olur, yanına tarih + commit/PR yazılır; ay sonunda § Bitenler'e taşınır, silinmez.
+- Kimlik kalıcıdır (yeniden numaralandırma yok; atıflar kırılmasın — TUZAKLAR'daki gibi).
+- Öncelik (ölçüt FABRIKA.md Aşama 0: "bir mobil oyunun buna **bugün** ihtiyacı var mı?"):
+
+| öncelik | anlamı |
+|---|---|
+| **ŞİMDİ** | sessiz veri kaybı ya da bir platformda bozuk davranış — kullanıcı fark etmeden zarar görür |
+| **SIRADA** | hedef oyun türü (CIHAZ-MATRISI: 3B aksiyon, arena, stilize) için gerekli ya da ucuz ve görünür |
+| **İHTİYAÇ** | ilk isteyen oyun gelince açılır (FABRIKA'daki ERTELE) |
+| **KULLANICI** | cihaz, hesap ya da karar kullanıcıda; ajan tek başına kapatamaz |
+
+---
+
+## H — Hatalar ve sessiz veri kaybı
+
+- [ ] **H1** Windows'ta ses çıkmıyor (kod okuması). `audio/miniaudio_impl.c` `MA_ENABLE_ONLY_SPECIFIC_BACKENDS`
+  kullanıyor; Windows `#else` dalına düşüp yalnız PulseAudio + ALSA'yı açıyor, `audio/device.cpp:66-71` arka
+  uç listesi de aynı kalıpta → Windows'ta yalnız null arka uç kalır. Düzeltme `#elif defined(_WIN32)` +
+  `MA_ENABLE_WASAPI` (yedek DirectSound). Pozitif kontrol: `teng_audio_backend()` Windows'ta "null" dönmesin
+  (CI runner'ında ses aygıtı olmayabilir — kapı bunu ayırmalı). **Windows'ta ölçülmedi.**
+  *Kaynak:* İnceleme 2026-12-03 (Antigravity #20; kapsamı bu oturumda düzeltildi) · **ŞİMDİ**
+- [ ] **H2** Hayalet bileşenler: Joint, Skybox, RefProbe, Reverb, NavAgent, Health, Ability, Inventory
+  `.sahne`'ye yazılıyor (`content/scene.cpp:380-404`) ama `scene_blob.cpp`, `scene_runtime.cpp` ve köprüde
+  **0 atıf** — derlenmiş oyunda yoklar. `tools/scene_check.py` bütün grubu eksik olanı bilerek saymıyor
+  ("v7 kuralı: okuyanı olmayan tablo yazılmaz"), editör de uyarmıyor (perde için uyarıyor: "oyunda henüz
+  yok"). Yapılacak: (a) her biri için editörde "oyunda henüz çalışmaz" rozeti, (b) kapı: her `kScene*` biti
+  ya blob'a girer ya `BLOB_MUAF` gibi **gerekçeli ve sayılan** bir listede durur, (c) sonra tek tek blob'a
+  taşı (NavAgent → yol bulma, Reverb → `audio/dsp.hpp`, Joint → F1).
+  *Kaynak:* EDITOR-DURUM A.4, D.3, D.4, D.6 · Copilot P0.5 · İnceleme · **ŞİMDİ** (a, b), **SIRADA** (c)
+- [ ] **H3** Arazi yontma kaydedilmiyor: `terrain_sculpt` yalnız editör belleğinde (`app/editor_app.cpp:596`,
+  `:1352`); sahne kapanınca yontma kaybolur, `.sahne`/`.sahneb`'ye yazan yol yok.
+  *Kaynak:* İnceleme · **ŞİMDİ**
+- [ ] **H4** Malzeme doku seçimleri yalnız editör önizlemesi, kaydedilmiyor (editör bunu söylüyor:
+  `app/editor_app.cpp:6959`). Kalıcı malzeme ataması gerekiyor.
+  *Kaynak:* İnceleme (Antigravity Ö2) · **SIRADA**
+- [ ] **H5** Rüzgâr blob'a yazılıyor ama okuyan yok (çalışma zamanında ve köprüde 0 atıf). Önce tüketici
+  (yaprak/vertex animasyonu), sonra bileşen.
+  *Kaynak:* EDITOR-DURUM C.7c, D.5 · **İHTİYAÇ**
+
+## G — Görüntü
+
+- [ ] **G1** 3B saydamlık yok: harmanlama yalnız arayüz boru hattında (`renderer/renderer.cpp:597-621`);
+  sahne boru hatları `cba{}` ile kapalı (`:1590`, `:4054`), hiçbir shader'da `discard` yok, glTF `alphaMode`
+  / `alphaCutoff` / `doubleSided` okunmuyor. Adımlar: (a) glTF alfa alanları → malzeme → blob (scene_check
+  kapsamı), (b) alpha-test varyantı (Faz 8.5 ailesine), (c) sıralı saydam geçiş render graph'ta,
+  (d) Mali-G72'de harmanlama maliyeti ölçümü (TBDR). WBOIT matematiği yazılmış ama yalnız testte
+  kullanılıyor (`renderer/wboit_pass.hpp`).
+  *Kaynak:* İnceleme (Antigravity'nin tek başına bulduğu) · PLAN AVBOIT ERTELE · **SIRADA**
+- [ ] **G2** Derlenmiş oyunda partiküller küp; şerit (ribbon) çizicisi yok (köprü bunu logluyor:
+  `bridge/engine_api.cpp:3428`). Kameraya bakan dokulu dörtgen (billboard), G1(a-c)'ye bağlı.
+  *Kaynak:* EDITOR-DURUM C.1 · İnceleme · PARTIKUL_VE_VFX_MIMARISI · **SIRADA**
+- [ ] **G3** Betikten partikül yok: `teng_particle_*` yok, yayıcılar yalnız sahneden kuruluyor
+  (`content/scene_runtime.cpp:275-285`).
+  *Kaynak:* İnceleme · **SIRADA**
+- [ ] **G4** Skybox renderer'da yok; editör HDRI yolunu kaydediyor ama çizen yok (H2'ye bağlı). IBL ayrı ve
+  daha düşük öncelikli: sanat yönü "PBR yok, basit BRDF + bake GI" (CIHAZ-MATRISI).
+  *Kaynak:* EDITOR-DURUM D.6 · TULPAR_TAM_DOKUMAN_KONTROL #5, #6 · İnceleme · **SIRADA** (skybox),
+  **İHTİYAÇ** (IBL)
+- [ ] **G5** Mesafe sisi yok. TULPAR_TAM_DOKUMAN_KONTROL #6 "sis yapıldı" diyor, ama bugün
+  `rhi/shaders` ve `renderer/` içinde sis yok — eski kayıt bayat ya da yol kaldırılmış.
+  *Kaynak:* TULPAR_TAM_DOKUMAN_KONTROL · İnceleme · **SIRADA** (ucuz, stilize görünüme uygun)
+- [ ] **G6** Spot ve alan ışığı, ışık başına gölge bayrağı ve godray çalışma zamanında yok; editörde alanları
+  var, blob kapısında gerekçeli muafiyetler (`tools/scene_check.py` `BLOB_MUAF`).
+  *Kaynak:* scene_check · İnceleme · **İHTİYAÇ** (spot: fener/projektör isteyen ilk oyunla)
+- [ ] **G7** GI kare başına tek ambient örneği, sahne merkezinden (`content/scene_runtime.cpp:452-461`);
+  piksel başına örnekleme "Tier 2 takip planında".
+  *Kaynak:* kod yorumu · İnceleme · **İHTİYAÇ**
+- [ ] **G8** SDF yazı oyunlarda kapalı: renderer hazır (`ui_set_sdf`), yalnız testler açıyor; köprü
+  çağırmıyor.
+  *Kaynak:* İnceleme · **SIRADA** (küçük iş)
+- [ ] **G9** `rhi/shaders/wip/` (SSAO, SSR, DoF, motion blur, color grading, deferred G-buffer) derlenmiyor:
+  ya bağlanır ya silinir + kapı (her shader'ın `_spv.h`'si ve renderer referansı var mı).
+  *Kaynak:* EDITOR-DURUM B.5, B.6 · **İHTİYAÇ**
+- [ ] **G10** MSAA, contact shadow, SSAO, otomatik pozlama, ACES/renk derecelendirme yok (Reinhard var).
+  Hepsi ölçüm sonrası.
+  *Kaynak:* TULPAR_TAM_DOKUMAN_KONTROL #8, #11, #12, #16 · İnceleme · **İHTİYAÇ**
+- [ ] **G11** Virtual texture: Mali'de örneklemenin daha da ucuzlatılması (bugün +6,5…+7,7 ms, P20 Pro),
+  kenar dikişi (karo kenarı ya da mip'ler arası süzme), disk akışı sağlayıcısı.
+  *Kaynak:* DURUM §6 Faz 6 "Açık" · FABRIKA (VT ERTELE) · **İHTİYAÇ**
+- [ ] **G12** VSM: örneklemenin ucuzlatılması, iskeletli dökümler atlasta, renderer'a bayrakla bağlama.
+  Varsayılan CSM kalır.
+  *Kaynak:* DURUM §6 Faz 9 "Açık" · FABRIKA (VSM ERTELE) · **İHTİYAÇ**
+- [ ] **G13** Metin shaping kalanı: editör (ImGui) bağlantısı, RTL'de "…" kısaltması, satır kırma,
+  ikiden fazla gömme düzeyi.
+  *Kaynak:* DURUM §6 Faz 4 "Açık" · **İHTİYAÇ**
+- [ ] **G14** Faz 8 kalanı: Tulpar derleyicisinin kendi tip sistemi (`uint` vb.), 8.5 reflection, yeni varyantlar.
+  *Kaynak:* DURUM §6 Faz 8 · FAZ8 · FABRIKA (ERTELE) · **İHTİYAÇ**
+
+## S — Ses
+
+- [ ] **S1** Perde (pitch) yok: mikser kaynak hızında çalıyor (`audio/mixer.hpp:108` "pitch 1"); editörde
+  "oyunda henüz yok" etiketiyle duruyor, blob alanı muaf.
+  *Kaynak:* scene_check `BLOB_MUAF` · İnceleme · **SIRADA**
+- [ ] **S2** Müzik akışı (stream) ve OGG/Vorbis yok; klipler belleğe tam açılıyor (`audio/mixer.hpp:8` "Akış
+  sonraki dilim"). APK boyutu ve bellek için.
+  *Kaynak:* İnceleme · **SIRADA**
+- [ ] **S3** AudioFocus yok (arama ya da başka uygulama ses alınca kısma).
+  *Kaynak:* İnceleme · **SIRADA**
+- [ ] **S4** Ses grupları (SFX / Müzik / Diyalog), reverb (H2c ile), mikserdeki oklüzyonun köprüye bağlanması
+  (`set_occlusion` var, köprüde çağıran yok).
+  *Kaynak:* EDITOR-DURUM D.4 · İnceleme · **İHTİYAÇ**
+
+## F — Fizik, köprü ve betik
+
+- [ ] **F1** Eklem (menteşe, yay, ragdoll) köprüde yok; `kSceneJoint` hayalet (H2).
+  *Kaynak:* İnceleme · **İHTİYAÇ**
+- [ ] **F2** Üçgen mesh / heightfield çarpıştırıcı ve shape cast / sweep sorgusu köprüde yok (kutu, küre,
+  dışbükey; raycast + overlap var).
+  *Kaynak:* İnceleme · **İHTİYAÇ**
+- [ ] **F3** 2B resim döndürme / pivot / ayna yok (`teng_image_*` ailesinde yok).
+  *Kaynak:* İnceleme · **İHTİYAÇ**
+- [ ] **F4** Betik hata ayıklayıcısı (breakpoint / adım / izleme) yok; ilk adım olarak canlı değişken izleyici.
+  *Kaynak:* İnceleme · **İHTİYAÇ**
+- [ ] **F5** Sabit köprü tavanları (`kMaxUiIds` 64, `kMaxSaveKeys` 64, `kMaxImages` 96 —
+  `bridge/engine_api.cpp:102-103, 367`) init yapılandırmasına bağlansın; tavan aşımı zaten sayılıyor.
+  *Kaynak:* İnceleme (Antigravity Ö2) · **İHTİYAÇ**
+
+## A — Android ve platform
+
+- [ ] **A1** Swappy oyun hedefinde (`tulpar_engine_android`) yok, yalnız test/demo hedefinde ve orada da
+  varsayılan kapalı. ADPF (`platform/perf_hint`), Thermal ve Gesture modüllerini **yalnız kendi testleri**
+  kullanıyor — hiçbir hedef çağırmıyor. Önce bağla (varsayılan kapalı), sonra cihazda A/B ölç (Ö3).
+  *Kaynak:* İnceleme (kapsamı bu oturumda düzeltildi) · BOSLUK-TARAMASI · **SIRADA**
+- [ ] **A2** Haptik/titreşim API'si yok (motorda `vibrat` 0 sonuç). Şablon APK'sı `VIBRATE` izni bekliyor
+  (`tulpar/sablonlar/ortak/apk_derle.sh:89`) — izni kullanan tarafı doğrula. Mobil aksiyon oyunu için ucuz
+  ve etkili.
+  *Kaynak:* İnceleme · **SIRADA**
+- [ ] **A3** `APP_CMD_LOW_MEMORY` yalnız sayılıyor (`bridge/android_host.cpp:230`), `onTrimMemory` eşlemesi yok.
+  Not: kapasiteler init'te (aksiyom A2); doğru yanıt RSS bütçesini ölçüp tutmak (Küp-Küre P20 Pro'da
+  211-212 MB düz), arka planda GPU dokusu bırakmak ancak yeniden yükleme yoluyla.
+  *Kaynak:* BOSLUK-TARAMASI · İnceleme · **İHTİYAÇ**
+- [ ] **A4** Gamepad (hedef tanımında "opsiyonel"), ivmeölçer/jiroskop, FCM jetonunun köprüye bağlanması
+  (bugün yalnız dosyaya yazılıyor: `Fcm.java`).
+  *Kaynak:* İnceleme · CIHAZ-MATRISI · **İHTİYAÇ**
+- [ ] **A5** GameActivity göçü (IME, insets), GameTextInput, Memory Advice, Performance Tuner.
+  *Kaynak:* BOSLUK-TARAMASI · FABRIKA (ERTELE) · **İHTİYAÇ**
+- [ ] **A6** `android/host/` Kotlin taslağı 2026-09-14'ten beri derlenmemiş; gerçek host NativeActivity
+  (`bridge/android_host.cpp`). Ya silinsin ya Y2 (AdMob, Gradle host) ile güncellensin — bayat taslak
+  yanıltıyor.
+  *Kaynak:* Copilot · android/host/README.md · **İHTİYAÇ**
+
+## E — Editör ve kullanım kolaylığı
+
+İlke (kullanıcı, 2026-11-16): her özellik editörden fareyle, belge okumadan, elle metin yazmadan yapılabilmeli.
+
+- [ ] **E1** "İlk kez kullanan" gezintisi kullanıcıyla + gerçek puan (son 8,5 sürücü gezintisiydi);
+  pencereli fare/klavye hissi kabul testi.
+  *Kaynak:* UX notu (2026-11-11/12) · EDITOR-UYGULAMA-PLANI §9 · **KULLANICI**
+- [ ] **E2** Geri al geçmişi paneli.
+  *Kaynak:* UX aday listesi · **SIRADA**
+- [ ] **E3** Klavye ile gezinme.
+  *Kaynak:* UX aday listesi · **SIRADA**
+- [ ] **E4** Şablonlarda sahne sıcak yüklemesi (`teng_scene_watch` var, şablonlar açmıyor; yeniden okununca
+  gizlenen nesneler geri görünür → `sahne_yenilendi()` ele alınmalı).
+  *Kaynak:* UX aday listesi (2026-11-12) · **SIRADA**
+- [ ] **E5** Kod paneli LSP: tanıma git, yeniden adlandır.
+  *Kaynak:* UX aday listesi · **SIRADA**
+- [ ] **E6** İşletim sisteminden sürükle-bırak: model için var (M2); diğer varlık türleri doğrulanmadı.
+  *Kaynak:* UX aday listesi · **SIRADA** (doğrulanmadı)
+- [ ] **E7** Animatör grafiğinde sürükleyerek düzenleme ve canlı vurgu; çokgene gövde bileşeni; navmesh
+  çokgeni görmüyor; editör fizik önizlemesinde geri sarma kök ofsetini geri almıyor.
+  *Kaynak:* MODEL-ANIMASYON-PLANI §2b · model notu (2026-11-17) · **İHTİYAÇ**
+- [ ] **E8** İçe aktarma kalanı: FBX'te morph ve çoklu UV, OBJ doku haritası, PLY; A6 yeniden hedeflemede
+  T↔A poz farkı; morph izi geçiş/animatör karışımına girmiyor (KOPRU §21).
+  *Kaynak:* MODEL-ANIMASYON-PLANI · KOPRU · **İHTİYAÇ**
+- [ ] **E9** Prefab: kaydetme/örnekleme var (`content/prefab.hpp`); örneklerin kaynağa bağlı kalıp
+  güncellenmesi doğrulanmadı.
+  *Kaynak:* EDITOR-DURUM E.8 · İnceleme · **İHTİYAÇ** (doğrulanmadı)
+- [ ] **E10** Büyük araçlar: Materyal Graph (bugün dürüst "Önizleme" rozetli tek düğüm), VFX grafiği,
+  zaman çizelgesi (Sequencer), arazi boyama/araçları, çoklu viewport, proje ayarları paneli (render ayarları
+  diske), konsolda komut girişi.
+  *Kaynak:* EDITOR-DURUM §4 Faz E, §9 · Copilot P2 · **İHTİYAÇ**
+- [ ] **E11** macOS `.app` paketi.
+  *Kaynak:* EDITOR-UYGULAMA-PLANI · **İHTİYAÇ**
+
+## İ — İçerik hattı
+
+- [ ] **İ1** `.tpak` oyun çalışma zamanında açılmıyor (köprü ve `SceneRuntime`'da 0 atıf; yalnız CLI/test).
+  Bağlanırsa APK içi varlık açma ve OTA içerik yaması.
+  *Kaynak:* İnceleme · DURUM §6 Faz 6 · **İHTİYAÇ**
+- [ ] **İ2** Lightmap bake hattı yok (GI sondası var).
+  *Kaynak:* FAZ3 · DURUM §6 Faz 6 · **İHTİYAÇ**
+- [ ] **İ3** Gerçek oyun varlıklarıyla paket boyutu, açılış süresi, tepe bellek, sahne değişimi ölçümü.
+  *Kaynak:* Copilot P1.1 · **SIRADA** (ilk fabrika oyunuyla)
+
+## Y — Fabrika ve yayın
+
+Kullanıcı kararı 2026-11-11: fabrika aşamaları 3-5 ertelendi, önce editör UX'i.
+
+- [ ] **Y1** Aşama 3 kalanı: gerçek Play yüklemesi — yalnız kullanıcı isteyince (MyTinyURL düzeni).
+  *Kaynak:* FABRIKA · **KULLANICI**
+- [ ] **Y2** Aşama 4: gerçek AdMob + Play Billing — Gradle host'a bağımlılıklar + JNI, `RequestConfiguration`
+  politika kancaları; bugün `"admob"`/`"play"` `false` döner (`bridge/engine_api.cpp:5960`). Hesap ve
+  kimlikler kullanıcıda; kullanıcı "reklamlı sürüm" deyince açılır.
+  *Kaynak:* FABRIKA · KOPRU §9 · İnceleme · **KULLANICI**
+- [ ] **Y3** Aşama 5: Taş Avı gerçek telefonda + Play dahili kanal + motor 1.0 etiketi (`Surum: major`).
+  *Kaynak:* FABRIKA · **KULLANICI**
+- [ ] **Y4** Yayın akışına çökme sembol eşlemesi (`tools/symbolize.py` var) ve sürüm sonrası izleme.
+  *Kaynak:* Copilot P1.4 · **İHTİYAÇ**
+- [ ] **Y5** Mağaza/servis kalemleri: Play Asset Delivery, Firebase crash/analytics, uygulama içi güncelleme,
+  bulut kayıt, UMP/rıza — hepsi hesap ister.
+  *Kaynak:* FAZ3 · DURUM §6.1 · **KULLANICI**
+- [ ] **Y6** iOS / Metal — rafta (macOS cihaz yok).
+  *Kaynak:* FABRIKA · DURUM §6 Faz 10 · **KULLANICI**
+
+## Ö — Ölçüm ve cihaz
+
+Kullanıcı kararı: üç fiziksel cihaz şimdilik pas. Bugünkü tek cihaz P20 Pro (Mali-G72); hedef sınıfları
+temsil etmiyor.
+
+- [ ] **Ö1** Üç cihaz sınıfı (düşük + orta/Adreno + yüksek) ve bunlara bağlı kapılar: Faz 1 G-buffer DRAM'e
+  inmedi, Faz 3 bant genişliği < 8 GB/s, Faz 5 10 dk sürekli + p99 < 18 ms, vis buffer A/B, FDM, stochastic
+  tile, Adreno tile memory heap; termal ölçüm.
+  *Kaynak:* DURUM §6 · FAZ3 · CIHAZ-MATRISI · Copilot P0.1-P0.2 · **KULLANICI**
+- [ ] **Ö2** 30/60 fps kalite profillerinin cihaz sınıfına göre seçilmesi ve eşik aşılınca kırmızı kapı.
+  *Kaynak:* Copilot P0.3 · **KULLANICI** (Ö1'e bağlı)
+- [ ] **Ö3** Varsayılan kapalı yolların cihazda A/B ölçümü: GPU culling / küme LOD, VRS, VSM, VT, Swappy
+  (A1). Yalnız kazandırırsa profile girer.
+  *Kaynak:* Copilot P1.3 · **KULLANICI**
+- [ ] **Ö4** Süreç canlıyken etkinliğin yeniden yaratılması fiziksel cihazda (Mali) ölçülmedi (emülatörde ölçüldü).
+  *Kaynak:* DURUM §6.2 · **KULLANICI**
+- [ ] **Ö5** CI özetinde masaüstü / emülatör / fiziksel cihaz kapıları ayrı gösterilsin.
+  *Kaynak:* Copilot P1.5 · **İHTİYAÇ**
+
+## Küçük işler
+
+- [ ] **K1** `docs/OZELLIK-HARITASI.md` yeniden üretilmiş ama commit edilmemiş (HEAD 455 fonksiyon diyor,
+  çalışma ağacı 458).
+  *Kaynak:* İnceleme · **ŞİMDİ** (tek commit)
+
+---
+
+## Bu listeye girmeyenler (başka yerde tutulur)
+
+| ne | nerede | neden burada değil |
+|---|---|---|
+| Küp-Küre işleri: mağaza görselleri, 1v1 tabanları, Play hesabı/anahtar/gizlilik (B1-B5), online 1v1 (N3), co-op, istatistik, telefonda fps/çentik testleri | `.claude/hikaye/YAPILACAKLAR.md` (gitignore'lu, motor deposunda) | oyunun işi; oyun 2026-10-26'dan beri ayrı özel depoda — liste oraya taşınmalı |
+| TulparLang dil eksikleri | TulparLang deposu `plans/09_eksik_envanteri.md` | ayrı depo |
+| Uzay simülasyonu | hafıza notu | yapılmayacak (şimdilik); fabrika şablonu adayı |
+
+## Kaynaklar — eski listelerin durumu
+
+| belge | son değişiklik | durum |
+|---|---|---|
+| FABRIKA.md | 2026-11-13 | Aşama 0 ERTELE kararları **İHTİYAÇ** olarak, aşama 3-5 kalanı Y1-Y3 olarak alındı. Belge karar kaydı olarak kalır |
+| DURUM.md §6, §6.1 | 2026-12-01 | her fazın "Açık:" satırı G11-G14, Ö1, Ö4, Y5'e alındı; ölçümler belgede kalır |
+| EDITOR-DURUM.md §4 | 2026-11-06 | Faz A-C'nin çoğu bitmiş (bileşenler `.sahne`'de, PBR paneli, çoklu seçim, düzen yükleme, Camera/Audio/Script blob'da); açıklar H2, H5, G2, G4, G9, E9, E10'a alındı. Faz F (depo yapısı) eski TulparLang deposuna ait, geçersiz |
+| MODEL-ANIMASYON-PLANI.md §2b | 2026-11-23 | "Yok" sütunları E7, E8'e alındı |
+| EDITOR-UYGULAMA-PLANI.md | 2026-11-13 | U0-U11 bitti; kalan E1, E11 |
+| UX ve model hafıza notları | 2026-11-17 | aday listeleri E1-E7'ye alındı |
+| MOTOR_DURUM_VE_BOSLUK_ANALIZI.md (Copilot, 2026-12-03) | izlenmiyor | P0-P2 maddeleri ilgili yerlere "Copilot" kaynağıyla alındı |
+| Tulpar_Inceleme_Karsilastirmasi.docx (GLM birleşimi: GLM + Antigravity + Copilot) | depoda değil | 40 iddia bu oturumda koda karşı sınandı; doğrular "İnceleme" kaynağıyla alındı. Düzeltilenler: maket paneller (Sequencer, Arazi Fırçası, Girdi, Profiler) zaten **silinmiş**; Swappy oyun hedefinde değil, ADPF/Thermal/Gesture hiçbir hedefte değil (yalnız testlerde); WASAPI eksiği "bayrak" değil, Windows'ta sessizlik (H1) |
+| BOSLUK-TARAMASI.md | 2026-10-08 | açıkları A1, A3, A5'e alındı; geri kalanı tarihsel |
+| TULPAR_TAM_DOKUMAN_KONTROL.md | 2026-09-19 | çoğu yapılmış (PBR, normal haritası, bloom, ORM); kalan G4, G5, G10'a alındı. "Sis yapıldı" kaydı bayat (G5) |
+| FAZ3.md "Açık kalanlar" | 2026-11-30 | bayat satırlar var (PBR, PSO, Faz 8 "başlanmadı" — üçü de yapıldı); kalan Ö1, Y5, Y6 |
+| PLAN.md, MIMARI.md | 2026-09-28 | mimari karar kaydı (AL/ADAPTE/ERTELE/ATLA), liste değil; ERTELE kalemleri yalnız bir oyun isteyince açılır |
+| MADDE-LISTESI-DURUM.md | 2026-09-19 | 500 maddelik dilek listesi, o günden beri üretilmemiş; 154 "TODO"nun önemli kısmı yapılmış (CSM, render graph, GPU culling, VRS, küme LOD …); IBL gibi bazıları hâlâ yok. Hedef oyunun gerektirdiği alındı, gerisi arşiv |
+| USTA-PLAN-BOSLUK, DEVAM_PLANI, DEVRIMSEL-YOL-HARITASI, VIZYON, EDITOR-PLAN, ENTEGRASYON-PLANI | 2026-09-19…22 | tarihsel; açık maddeleri yukarıdakilerle örtüşüyor |
+| `.claude/hikaye/SIRA_2026-11-02.md` | 2026-11-02 | 10/10 bitti |
+
+## Bitenler
+
+(Biten maddeler buraya taşınır: kimlik, tarih, commit/PR.)
