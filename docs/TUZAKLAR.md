@@ -2925,3 +2925,22 @@ kurar. Kapı `render_graph_vt_feedback_ignores_plain_materials`: düz + varsayı
 ölçüldü); KONTROL VT zemini → anahtar var. **Kural:** sıfırlı arena dizisinin elemanı ancak bütün varsayılanları 0 olan yapı için
 "kurulmuş" sayılır; sıfırdan farklı nöbetçi (`~0u`, `0xFFFFFFFF`, `-1`) taşıyan yapı kullanılmadan önce açıkça atanır. Bir kapı
 "başvuru = ölçülen" diyorsa başvurunun gerçekten farklı yoldan geldiğini ayrıca göster (burada: başvuruyu boz, sonuç değişmeli).
+
+### 8ey. Atlama gerekçesi ortam gibi görünen kod hatası — Windows'ta hiçbir ses arka ucu derlenmiyordu
+**Belirti (2026-12-03, dış incelemeden):** `audio/miniaudio_impl.c` arka uçları `MA_ENABLE_ONLY_SPECIFIC_BACKENDS` ile
+platform dallarından açıyordu: Android, Apple, `#else` (PulseAudio + ALSA). Windows `#else`'e düşüyordu; iki arka uç da
+Windows'ta derlenmez, `ma_context_init` **"No backend"** döner ve köprü "oyun SESSIZ devam eder" diye logluyordu — Windows
+editörü ve Windows oyunları baştan beri sessizdi. **Neden kimse görmedi:** gerçek aygıt kapısı `audio_default_device_opens`
+açılamayınca `skip("ses cihazi yok")` diyordu; Windows CI'ın her koşumunda (ör. run 46648556297, 2026-12-01) görünür
+**ATLANDI** olarak geçti ve CI runner'ında ses aygıtı olmaması kadar makul göründü. Atlama görünürdü ama gerekçesi yanlıştı:
+"aygıt yok" (ortam) ile "kod hiçbir arka ucu derlemiyor" aynı cümleye eziliyordu. **Düzeltme:** `#elif defined(_WIN32)` →
+WASAPI, DirectSound, WinMM (runtime'da LoadLibrary; link değişikliği yok); arka uç listesi tek kaynak
+(`audio/device.cpp` `fill_platform_backends`) ve `audio::platform_backends()` ile ölçülür (`ma_is_backend_enabled`).
+**Kapı** `audio_platform_backends_are_compiled_in`: listedeki her arka uç derlenmiş olmalı (donanım gerektirmez); KONTROL
+başka platformun arka ucu (AAudio / WASAPI) "derlenmemiş" döner. Pozitif kontrol ölçüldü (Linux, RTX 5080 makinesi):
+Linux listesi geçici olarak WASAPI + DirectSound yapılınca kapı 3 kontrolle KIRMIZI, gerçek aygıt kapısı CI'daki satırın
+aynısını bastı (`ma_context_init: No backend`). Gerçek aygıt kapısının atlama satırı artık hatayı içerir. **Windows'ta
+henüz koşturulmadı** — ilk gönderimde Windows CI işi kapıyı ve `[bilgi] arka uc 0: WASAPI derlenmis` satırını gösterir.
+**Kural:** bir `skip()` gerekçesi, atlamaya yol açan hatayı **olduğu gibi** taşır; "X yok" demeden önce "X'i deneyebiliyor
+muyuz" ayrı ve donanımsız bir kapıyla ölçülür. `#if` platform zincirinin `#else`'i "geri kalan her şey" değil, bir platformdur:
+yeni bir hedef eklenince zincirin her kopyası (burada iki dosya) aynı anda güncellenmeli — ya da tek kaynaktan okunmalı.

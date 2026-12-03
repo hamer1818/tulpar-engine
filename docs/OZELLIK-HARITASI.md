@@ -3,7 +3,7 @@
 
 Bu sayfa motorun **bütün özelliklerinin** aranabilir haritasıdır: bir şey nerede, hangi köprü fonksiyonu, hangi editör komutu, hangi test, hangi belge. Kaynaktan üretilir (eskirse `tools/ozellik_haritasi.py --denetle` kırmızı döner). Hızlı arama: `python3 tools/ozellik_haritasi.py --ara <kelime>` ya da bu dosyada grep.
 
-**Sayılar:** köprü 458 fonksiyon · 925 `ENGINE_TEST` · ~32 editör komutu.
+**Sayılar:** köprü 458 fonksiyon · 926 `ENGINE_TEST` · ~32 editör komutu.
 
 ## 0. Zihin haritası (üst düzey)
 
@@ -210,7 +210,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `renderer/vt_cache.hpp` — SANAL DOKU (VT) SAYFA ONBELLEGI (Faz 6 "Acik: virtual texture", ilk dilim: 2026-11-23).
 - `renderer/wboit_pass.hpp` — WBOIT (Weighted Blended Order-Independent Transparency) & Hareket Vektorleri.
 
-### audio — L3 (12 dosya, 2161 satır)
+### audio — L3 (12 dosya, 2211 satır)
 
 - `audio/clip.cpp` — 
 - `audio/clip.hpp` — klip yukleme: WAV/FLAC/MP3 (miniaudio decoder) -> PCM float Arena'da,
@@ -1142,7 +1142,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 
 ## 4. Testler ve kapılar
 
-`./yapi/engine_tests [alt dize]` — adın ALT DİZE eşleşmesi. Toplam **925** `ENGINE_TEST` (koşan sayı için özet satırı: `M atlandi`'yı oku). Yeni test dosyası `CMakeLists.txt` `ENGINE_TEST_SOURCES`'a ELLE eklenir.
+`./yapi/engine_tests [alt dize]` — adın ALT DİZE eşleşmesi. Toplam **926** `ENGINE_TEST` (koşan sayı için özet satırı: `M atlandi`'yı oku). Yeni test dosyası `CMakeLists.txt` `ENGINE_TEST_SOURCES`'a ELLE eklenir.
 
 ### Ad önekine göre (öne göre süz: `engine_tests <önek>`)
 
@@ -1153,7 +1153,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `content` — 31
 - `updater` — 20
 - `render` — 18
-- `audio` — 16
+- `audio` — 17
 - `cluster` — 16
 - `physics` — 16
 - `math` — 14
@@ -1282,7 +1282,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `tests/test_animation.cpp` — 6 test
 - `tests/test_animator.cpp` — 8 test
 - `tests/test_anticheat.cpp` — 4 test
-- `tests/test_audio.cpp` — 15 test
+- `tests/test_audio.cpp` — 16 test
 - `tests/test_behavior_tree.cpp` — 7 test
 - `tests/test_boids.cpp` — 1 test
 - `tests/test_bridge.cpp` — 52 test
@@ -1677,6 +1677,7 @@ Kaynak yorumları buraya "Tuzaklar 8l" diye atıf yapar. Bir şey kırıldığı
 - **8ev** — Sabit `/tmp` ve kayıp cihazdan sonra devam eden ölçüm — iki ayrı "koşmuş gibi görünme"
 - **8ew** — Testin kendi sunucusu SIGPIPE ile bütün koşumu öldürür — özet satırı hiç basılmaz
 - **8ex** — `alloc_array_zeroed` kurucu çalıştırmaz — üye varsayılanı (`= ~0u`) sessizce 0 olur
+- **8ey** — Atlama gerekçesi ortam gibi görünen kod hatası — Windows'ta hiçbir ses arka ucu derlenmiyordu
 
 ## 8. Ortam değişkenleri (`TULPAR_*`)
 
@@ -1846,6 +1847,7 @@ Kapasiteler init'te alınır; dolunca geçersiz handle döner ve SAYILIR (sessiz
 - `renderer/particle_gpu_indirect.hpp`: `kTbdrTileSize`=16
 - `renderer/vsm_pages.hpp`: `kVsmKeyLevelMax`=14
 - `rhi/tile_budget.hpp`: `kTileMaxAttachments`=8, `kTileMaxColorBits`=128
+- `audio/device.hpp`: `kMaxPlatformBackends`=4
 - `audio/hrtf_kemar.h`: `kMaxDelay`=32
 - `app/editor_console.hpp`: `kConsoleCapacity`=512, `kConsoleMsgLen`=256, `kConsoleTagLen`=16, `kConsoleAliasCount`=2
 - `app/editor_files.hpp`: `kFilePathLen`=1024, `kFileNameLen`=128, `kFileListMax`=512, `kFileCrumbMax`=32, `kFileTreeMaxDepth`=8, `kFileTreeMaxDirs`=128, `kRecentMax`=10

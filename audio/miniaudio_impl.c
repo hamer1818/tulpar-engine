@@ -13,6 +13,14 @@
 #define MA_ENABLE_OPENSL   /* yedek */
 #elif defined(__APPLE__)
 #define MA_ENABLE_COREAUDIO
+#elif defined(_WIN32)
+/* WASAPI -> DirectSound -> WinMM. Bu dal 2026-12-03'e kadar YOKTU: Windows #else'e
+   dusuyor, yalniz PulseAudio + ALSA aciliyordu (ikisi de Windows'ta derlenmez) ve
+   ma_context_init "No backend" donuyordu -> oyun ve editor SESSIZ (Tuzaklar 8ey).
+   Uclu de runtime'da LoadLibrary ile yuklenir; ek link kutuphanesi gerekmez. */
+#define MA_ENABLE_WASAPI
+#define MA_ENABLE_DSOUND
+#define MA_ENABLE_WINMM
 #else
 #define MA_ENABLE_PULSEAUDIO
 #define MA_ENABLE_ALSA

@@ -25,11 +25,12 @@
 
 ## H — Hatalar ve sessiz veri kaybı
 
-- [ ] **H1** Windows'ta ses çıkmıyor (kod okuması). `audio/miniaudio_impl.c` `MA_ENABLE_ONLY_SPECIFIC_BACKENDS`
-  kullanıyor; Windows `#else` dalına düşüp yalnız PulseAudio + ALSA'yı açıyor, `audio/device.cpp:66-71` arka
-  uç listesi de aynı kalıpta → Windows'ta yalnız null arka uç kalır. Düzeltme `#elif defined(_WIN32)` +
-  `MA_ENABLE_WASAPI` (yedek DirectSound). Pozitif kontrol: `teng_audio_backend()` Windows'ta "null" dönmesin
-  (CI runner'ında ses aygıtı olmayabilir — kapı bunu ayırmalı). **Windows'ta ölçülmedi.**
+- [ ] **H1** Windows'ta ses çıkmıyordu — **kodda düzeltildi 2026-12-03, Windows'ta doğrulanmayı bekliyor.**
+  CI kaydı kanıtladı (run 46648556297, 2026-12-01): Windows işinde `ma_context_init: No backend`, gerçek aygıt kapısı
+  her koşumda "ses cihazi yok" diye ATLANDI (Tuzaklar 8ey). Düzeltme: `audio/miniaudio_impl.c` Windows dalı (WASAPI →
+  DirectSound → WinMM), arka uç listesi tek kaynak, kapı `audio_platform_backends_are_compiled_in` (pozitif kontrol
+  Linux'ta ölçüldü: hata geri getirilince KIRMIZI). Kapatma ölçütü: Windows CI'da kapı yeşil + `arka uc 0: WASAPI
+  derlenmis` satırı; gerçek hoparlörden ses bir Windows makinesinde (kullanıcıda).
   *Kaynak:* İnceleme 2026-12-03 (Antigravity #20; kapsamı bu oturumda düzeltildi) · **ŞİMDİ**
 - [ ] **H2** Hayalet bileşenler: Joint, Skybox, RefProbe, Reverb, NavAgent, Health, Ability, Inventory
   `.sahne`'ye yazılıyor (`content/scene.cpp:380-404`) ama `scene_blob.cpp`, `scene_runtime.cpp` ve köprüde

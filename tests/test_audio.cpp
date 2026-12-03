@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 #include <unistd.h>
 
@@ -129,6 +130,40 @@ ENGINE_TEST(audio_device_pause_stops_callbacks_resume_restarts) {
   CHECK(!dev.paused() && !dev.pause() && !dev.resume()); // kapali cihaz: false, cokme yok
 }
 
+// KAPI (Tuzaklar 8ey): bu platformun denedigi HER arka uc miniaudio'da derlenmis
+// olmali. Donanim gerektirmez — "cihaz yok" ile "kod sesi hic acamiyor" burada
+// ayrilir. 2026-12-03'e kadar Windows listesi PulseAudio + ALSA idi (#else dali);
+// ikisi de Windows'ta derlenmez, ma_context_init "No backend" donuyordu ve asagidaki
+// gercek cihaz kapisi her CI kosumunda "ses cihazi yok" diye ATLANDI — ortam eksigi
+// gibi gorundu, kod hatasiydi.
+// KONTROL: baska platformun arka ucu "derlenmemis" donmeli (olcum gercekten false
+// gorebiliyor), bilinmeyen ad false, Null her yerde derlenmis.
+ENGINE_TEST(audio_platform_backends_are_compiled_in) {
+  audio::PlatformBackend pb[audio::kMaxPlatformBackends];
+  const uint32_t n = audio::platform_backends(pb, audio::kMaxPlatformBackends);
+  CHECK(n >= 1 && n <= audio::kMaxPlatformBackends);
+  uint32_t derlenmis = 0;
+  for (uint32_t i = 0; i < n && i < audio::kMaxPlatformBackends; i++) {
+    std::printf("    [bilgi] arka uc %u: %s %s\n", i, pb[i].name ? pb[i].name : "?",
+                pb[i].compiled ? "derlenmis" : "DERLENMEMIS -> bu platformda ses yok");
+    CHECK(pb[i].name != nullptr);
+    CHECK(pb[i].compiled);
+    if (pb[i].compiled) derlenmis++;
+    CHECK(!pb[i].name || std::strcmp(pb[i].name, "Null") != 0); // null gercek arka uc sayilmaz
+  }
+  CHECK(derlenmis == n);
+  // KONTROLLER
+  CHECK(audio::backend_compiled("Null"));
+  CHECK(!audio::backend_compiled("boyle-bir-arka-uc-yok"));
+#if defined(__ANDROID__)
+  const char *yabanci = "WASAPI";
+#else
+  const char *yabanci = "AAudio";
+#endif
+  CHECK(!audio::backend_compiled(yabanci));
+  std::printf("    [bilgi] kontrol: %s bu ikilide derlenmemis (beklenen)\n", yabanci);
+}
+
 ENGINE_TEST(audio_default_device_opens) {
   static SystemArena sys;
   if (!sys.reserve(8u << 20, "audio_real")) { CHECK(false); return; }
@@ -136,8 +171,11 @@ ENGINE_TEST(audio_default_device_opens) {
   audio::AudioDevice dev;
   audio::DeviceConfig cfg;
   if (!dev.init(mx, cfg)) {
-    std::printf("    [bilgi] ses cihazi: %s\n", dev.last_error());
-    skip("ses cihazi yok (arka uc acilamadi) — gercek cihaz yolu kosmadi");
+    // Sebep atlama satirina GIRER: "No backend" (kod) ile "aygit yok" (ortam) CI
+    // ozetinde ayni cumleye ezilmesin (Tuzaklar 8ey). Kod tarafi yukaridaki kapida.
+    static char neden[192];
+    std::snprintf(neden, sizeof neden, "ses cihazi acilamadi (%s) — gercek cihaz yolu kosmadi", dev.last_error());
+    skip(neden);
     return;
   }
   // GENLIK BILEREK DUYULMAZ.
