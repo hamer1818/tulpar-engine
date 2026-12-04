@@ -236,6 +236,11 @@ size_t scene_blob_compile_ex(const SceneDesc &d, const SceneBlobExtras *x, void 
   h.poly_count = p.polys; h.poly_offset = (uint32_t)p.off_poly;         // v12
   h.texture_count = d.texture_count; h.texture_offset = (uint32_t)p.off_texture; // v16
   h.material_count = p.materials; h.material_offset = (uint32_t)p.off_material;
+  h.fog_type = d.fog_type; h.fog_flags = d.fog_enabled ? kSceneBlobFogOn : 0u; // v17
+  h.fog_density = d.fog_density; h.fog_scattering = d.fog_scattering;
+  h.fog_start = d.fog_start; h.fog_end = d.fog_end;
+  h.fog_height_falloff = d.fog_height_falloff; h.fog_base_height = d.fog_base_height;
+  put3(h.fog_color, d.fog_color);
   if (x) {
     h.resident_cpu = x->resident_cpu; h.resident_gpu = x->resident_gpu;
     h.peak_transient = x->peak_transient; h.peak_bytes = x->peak_bytes;
@@ -550,6 +555,7 @@ bool scene_blob_open(const void *data, size_t size, SceneBlobView *out, SceneErr
   if (!table_ok(h->audio_offset, h->audio_count, sizeof(SceneBlobAudio), size)) return E.fail("ses tablosu sinir disi");
   if (!table_ok(h->poly_offset, h->poly_count, sizeof(SceneBlobPoly), size)) return E.fail("cokgen tablosu sinir disi"); // v12
   if (h->poly_count > h->entity_count) return E.fail("cokgen tablo sayisi varlik sayisindan buyuk");
+  if (h->fog_flags & ~kSceneBlobFogKnownFlags) return E.fail("sis bayraklari tanimsiz"); // v17
   if (h->texture_count > kSceneMaxTextures) return E.fail("doku tablosu kapasite asimi"); // v16
   if (!table_ok(h->texture_offset, h->texture_count, sizeof(SceneBlobTexture), size)) return E.fail("doku tablosu sinir disi");
   if (!table_ok(h->material_offset, h->material_count, sizeof(SceneBlobMaterial), size)) return E.fail("malzeme tablosu sinir disi");
@@ -793,6 +799,11 @@ SceneWorld SceneBlobView::world() const {
   w.shadow_center = get3(h->shadow_center); w.shadow_depth = h->shadow_depth;
   w.cam_target = get3(h->cam_target); w.cam_yaw = h->cam_yaw;
   w.cam_pitch = h->cam_pitch; w.cam_radius = h->cam_radius;
+  w.fog_enabled = (h->fog_flags & kSceneBlobFogOn) != 0; w.fog_type = h->fog_type; // v17
+  w.fog_density = h->fog_density; w.fog_scattering = h->fog_scattering;
+  w.fog_start = h->fog_start; w.fog_end = h->fog_end;
+  w.fog_height_falloff = h->fog_height_falloff; w.fog_base_height = h->fog_base_height;
+  w.fog_color = get3(h->fog_color);
   return w;
 }
 Mat4 SceneBlobView::entity_matrix(uint32_t i) const {

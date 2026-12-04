@@ -4714,6 +4714,74 @@ ENGINE_TEST(bridge_large_text_draws_sharp_with_sdf) {
   CHECK(oran_sdf * 2.0 < oran_bmp);          // SDF kenari belirgin dar
 }
 
+// --- SIS oyunda (G5, Tuzaklar 8fd) ---------------------------------------------------------------------------
+// Sis eskiden yalniz editorde vardi: blob'a girmiyordu, oyun hic gormuyordu. Olcu kopru yolunun kendisi: sisli sahne
+// yuklenince (1) renderer'in sisi sahnedeki degerlerle acik, (2) arka plan (penceresiz: offscreen temizligi) sis rengi;
+// sahne bosaltilinca (3) sis KAPANIR ve arka plan bos kareninkine bit-tam doner. Nesne pikselleri (yakin degismez /
+// uzak sislenir) renderer_fog_fades_far_keeps_near'da. KONTROL: sissiz sahne yuklemek sisi acmaz (arka plan ayni).
+namespace siskopru {
+bool kose(const char *ad, uint8_t out[3]) {
+  static uint8_t px[kW * kH * 3];
+  char shot[512];
+  tmp_template(shot, sizeof shot, ad);
+  const int fd = mkstemp(shot);
+  if (fd >= 0) close(fd);
+  teng_frame_begin();
+  teng_frame_end();
+  uint32_t w = 0, h = 0;
+  const bool ok = teng_screenshot(shot) == 1 && read_ppm(shot, px, kW * kH, &w, &h) == kW * kH;
+  std::remove(shot);
+  if (ok) std::memcpy(out, px, 3); // sol ust kose: sahne bos, yalniz arka plan
+  return ok;
+}
+bool sahne(const char *ad, bool sis, char *yol, size_t cap) {
+  static SystemArena arena;
+  if (arena.capacity() == 0) arena.reserve(8u << 20, "kopru_sis");
+  static content::SceneDesc d;
+  content::scene_desc_reset(d);
+  d.fog_enabled = sis;
+  d.fog_type = 1; // ustel
+  d.fog_density = 0.04f;
+  d.fog_color = Vec3{0.2f, 0.6f, 0.9f};
+  std::snprintf(yol, cap, "%s/%s", assets_dir(), ad);
+  content::SceneError err{};
+  return content::scene_blob_save(arena, d, yol, &err);
+}
+} // namespace siskopru
+
+ENGINE_TEST(bridge_scene_fog_reaches_game) {
+  rhi::VkApi api;
+  if (!rhi::vk_api_load(api)) { skip("Vulkan loader yok"); return; }
+  teng_log_level(1);
+  teng_set_headless(100000, nullptr);
+  if (!teng_init("sis kapisi", kW, kH)) { std::printf("    [bilgi] kurulum: %s\n", teng_last_error()); skip("Vulkan cihazi/kurulum yok"); return; }
+  char sisli[800], sissiz[800];
+  CHECK(siskopru::sahne("_kopru_sisli.sahneb", true, sisli, sizeof sisli));
+  CHECK(siskopru::sahne("_kopru_sissiz.sahneb", false, sissiz, sizeof sissiz));
+  uint8_t bos[3] = {}, kontrol[3] = {}, sis[3] = {}, sonra[3] = {};
+  const bool k0 = siskopru::kose("sis_bos", bos);
+  CHECK(teng_scene_load(sissiz) == 1);
+  const bool k1 = siskopru::kose("sis_kontrol", kontrol);
+  CHECK(teng_debug_fog(0) == 0.0); // KONTROL: sissiz sahne sisi acmaz
+  CHECK(teng_scene_unload() == 1);
+  CHECK(teng_scene_load(sisli) == 1);
+  CHECK(teng_debug_fog(0) == 2.0 && teng_debug_fog(1) == (double)0.04f && teng_debug_fog(3) == (double)0.6f); // ustel, sahnedeki deger
+  const bool k2 = siskopru::kose("sis_acik", sis);
+  CHECK(teng_scene_unload() == 1);
+  CHECK(teng_debug_fog(0) == 0.0); // bosaltma sisi kapatir
+  const bool k3 = siskopru::kose("sis_sonra", sonra);
+  teng_shutdown();
+  std::remove(sisli);
+  std::remove(sissiz);
+  CHECK(k0 && k1 && k2 && k3);
+  std::printf("    [bilgi] arka plan: bos (%d,%d,%d), sissiz sahne (%d,%d,%d), sisli (%d,%d,%d), bosaltinca (%d,%d,%d)\n", bos[0], bos[1],
+              bos[2], kontrol[0], kontrol[1], kontrol[2], sis[0], sis[1], sis[2], sonra[0], sonra[1], sonra[2]);
+  if (test::gpu_is_virtual(teng_gpu_name())) { skip("sanal GPU (Apple Paravirtual, CI macOS): arka plan PIKSELI gercek cihazda olculur"); return; }
+  CHECK(!std::memcmp(bos, kontrol, 3) && !std::memcmp(bos, sonra, 3));
+  // Sis rengi (0.2, 0.6, 0.9) dogrusal; offscreen sRGB: ~(124, 203, 243). 8 bit temizlik yuvarlamasi icin +-3.
+  CHECK(std::abs(sis[0] - 124) <= 3 && std::abs(sis[1] - 203) <= 3 && std::abs(sis[2] - 243) <= 3);
+}
+
 // --- METIN SHAPING kopruye bagli (2026-11-25) ----------------------------------
 // Oyun ceviri metnini teng_text_table_add ile verir, teng_text_table_load shaping'li atlasi kurar; teng_text metnin
 // butun glifleri atlastaysa shaping'le cizer. Olcu: (1) "سلام" (4 kod noktasi) yuklemeden ONCE bir kez cizilir: eski

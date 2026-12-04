@@ -510,6 +510,56 @@ def blob_carry_text(scene_src, blob_src, muaf):
     return out, used
 
 
+# --------------------------------------------------------------------------
+# Dunya alanlari blob'a giriyor mu (G5, Tuzaklar 8fd).
+#
+# NEDEN (2026-12-04): sis (SceneWorld::fog_*) editorde ayarlaniyor, .sahne'ye
+# yaziliyor, geri okunuyordu; editor sisi ortam isigini karistirarak TAKLIT
+# ediyordu. Blob derleyicisi sis alanlarinin HICBIRINI tasimiyordu: oyunda sis
+# yoktu. Yukaridaki kismi tasima kapisi yalniz write_entity'nin `e.<alan>`larini
+# olcuyordu; dunya (`d.<alan>`, scene_write'in varlik dongusunden onceki kismi)
+# kapinin tamamen DISINDAYDI. Olcu: scene_write'in yazdigi her `d.<alan>`
+# content/scene_blob.cpp'de (yorum disinda) `d.<alan>` olarak gecmeli; gecmeyen
+# DUNYA_MUAF'ta gerekcesiyle yazili olmali. Blob'a giren alan muafta kalirsa
+# KIRMIZI (bayat muafiyet "oyunda yok" yalanini surdurur).
+# --------------------------------------------------------------------------
+DUNYA_MUAF = {
+    "godrays_enabled": "oyunda isik huzmesi baglanmiyor: SceneRuntime set_godrays cagirmiyor (YAPILACAKLAR G6)",
+    "godray_density": "oyunda isik huzmesi baglanmiyor (YAPILACAKLAR G6)",
+    "godray_weight": "oyunda isik huzmesi baglanmiyor (YAPILACAKLAR G6)",
+    "godray_decay": "oyunda isik huzmesi baglanmiyor (YAPILACAKLAR G6)",
+    "godray_exposure": "oyunda isik huzmesi baglanmiyor (YAPILACAKLAR G6)",
+    "time_of_day": "gun dongusu / gokyuzu cizicisi yok: editorde de yalniz alan (YAPILACAKLAR G4)",
+    "sky_turbidity": "gun dongusu / gokyuzu cizicisi yok: editorde de yalniz alan (YAPILACAKLAR G4)",
+}
+
+
+def world_carry_text(scene_src, blob_src, muaf):
+    """Blob'a girmeyen dunya alanlari. Donus: (sorunlar, kullanilan muafiyetler)."""
+    a = scene_src.index("size_t scene_write(")
+    b = scene_src.index("write_entity(o, d.entities[i])", a)
+    written = sorted(set(re.findall(r"\bd\.([a-z][a-z0-9_]*)", strip_comments(scene_src[a:b]))))
+    carried = set(re.findall(r"\bd\.([a-z][a-z0-9_]*)", strip_comments(blob_src)))
+    out, used = [], []
+    for f in written:
+        if f in carried:
+            if f in muaf:
+                out.append("DUNYA_MUAF['%s'] bayat: alan artik blob'a giriyor -> muafiyeti sil" % f)
+            continue
+        if f in muaf:
+            used.append(f)
+            continue
+        out.append("SceneWorld::%s .sahne'ye yaziliyor ama blob'a GIRMIYOR (%s) -> derlenmis oyunda sessizce "
+                   "varsayilan; editor onizlemesi oyundan ayrisir" % (f, BLOB_SRC))
+    return out, used
+
+
+def world_carry(root, src):
+    with open(os.path.join(root, BLOB_SRC), encoding="utf-8") as f:
+        blob = f.read()
+    return world_carry_text(src, blob, DUNYA_MUAF)
+
+
 def blob_carry(root, src):
     with open(os.path.join(root, BLOB_SRC), encoding="utf-8") as f:
         blob = f.read()
@@ -688,6 +738,31 @@ def oz_sinama():
             fails += 1
             for x in probs:
                 print("    " + x)
+    # Dunya tasima (G5, 8fd): 2026-12-04 oncesi durum (sis yaziliyor, blob'a girmiyor) KIRMIZI.
+    ws = ('size_t scene_write(const SceneDesc &d, char *buf, size_t cap) {\n  o.num(d.sun_diffuse);\n'
+          '  o.num(d.fog_density); o.vec(d.fog_color);\n  for (;;) write_entity(o, d.entities[i]);\n}\n')
+    wc_cases = [
+        ("sis blob'a girmiyor -> KIRMIZI (pozitif kontrol, 2026-12-04 oncesi)", "h.sun_diffuse = d.sun_diffuse;", {}, 2, 0,
+         "fog_density"),
+        ("hepsi giriyor -> YESIL", "h.sun_diffuse = d.sun_diffuse; h.fog_density = d.fog_density; put3(h.c, d.fog_color);",
+         {}, 0, 0, None),
+        ("yalniz YORUMDA geciyor -> yine KIRMIZI", "h.sun_diffuse = d.sun_diffuse; // d.fog_density d.fog_color sonra", {}, 2,
+         0, "fog_color"),
+        ("gerekceli muaf -> YESIL, 2 muaf sayilir", "h.sun_diffuse = d.sun_diffuse;",
+         {"fog_density": "x", "fog_color": "x"}, 0, 2, None),
+        ("tasinan alan muafta kaldi -> KIRMIZI (bayat)",
+         "h.sun_diffuse = d.sun_diffuse; h.fog_density = d.fog_density; put3(h.c, d.fog_color);", {"fog_color": "x"}, 1, 0,
+         "bayat"),
+    ]
+    for name, blob, muaf, want_n, want_used, want_sub in wc_cases:
+        probs, used = world_carry_text(ws, blob, muaf)
+        ok = (len(probs) == want_n and len(used) == want_used and (want_sub is None or any(want_sub in p for p in probs)))
+        print("scene_check --oz-sinama: dunya tasima, %s: %d sorun, %d muaf %s" % (name, len(probs), len(used),
+                                                                                "OK" if ok else "HATA"))
+        if not ok:
+            fails += 1
+            for x in probs:
+                print("    " + x)
     # Oyunda etkisi olmayan bilesen (8ez): 2026-12-03 oncesi durum (maske yok ya
     # da eksik) KIRMIZI; maske dogru YESIL; tasinan bit maskede KIRMIZI.
     hdr3 = ("enum SceneComponentBits : uint32_t {\n  kSceneModel = 1u << 0,\n  kSceneHealth = 1u << 18,\n"
@@ -719,7 +794,7 @@ def oz_sinama():
             fails += 1
             for x in probs:
                 print("    " + x)
-    total = len(cases) + 1 + len(me_cases) + len(bc_cases) + len(ng_cases)
+    total = len(cases) + 1 + len(me_cases) + len(bc_cases) + len(wc_cases) + len(ng_cases)
     print("scene_check --oz-sinama: %d/%d sinama tuttu" % (total - fails, total))
     return 1 if fails else 0
 
@@ -743,6 +818,10 @@ def main():
     carry, muaf_used = blob_carry(root, src)
     problems.extend(carry)
 
+    # 6b) Dunya alanlari blob'a giriyor mu (G5, Tuzaklar 8fd)
+    wcarry, wmuaf = world_carry(root, src)
+    problems.extend(wcarry)
+
     # 7) Oyunda etkisi olmayan bilesen editorde isaretli mi (Tuzaklar 8ez)
     ng, ng_n = not_in_game(root)
     problems.extend(ng)
@@ -751,6 +830,8 @@ def main():
           % (len(w), len(p), len(bits), cap))
     print("sahne bicim kapisi: blob tasima: %d kismi tasima, %d gerekceli muaf (%s)"
           % (len(carry), len(muaf_used), ", ".join(muaf_used) if muaf_used else "-"))
+    print("sahne bicim kapisi: dunya tasima: %d eksik, %d gerekceli muaf (%s)"
+          % (len(wcarry), len(wmuaf), ", ".join(wmuaf) if wmuaf else "-"))
     print("sahne bicim kapisi: oyunda etkisi olmayan %d bilesen editorde isaretli (%d okuyansiz: %s)"
           % (ng_n, len(OKUYANSIZ), ", ".join(sorted(OKUYANSIZ))))
     if not problems:

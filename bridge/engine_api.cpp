@@ -1583,6 +1583,23 @@ void render_frame() {
     g_log.warnings++;
   }
   b.last_draws = drawn; b.last_lights = lights + b.srt.stats().lights;
+  // G5: sis acikken arka plan sis rengi (editorle ayni kural). Post yolunda (parlama acik) renderer HDR hedefini
+  // kendisi boyar; burada cagiranin gecisi: pencerede swapchain, penceresizde offscreen temizligi.
+  {
+    const renderer::Renderer::FogParams &fg = b.ren.fog();
+    const bool sis = fg.mode != renderer::Renderer::FogMode::Off;
+    if (b.headless) {
+      const rhi::OffscreenConfig kOc{};
+      for (int k = 0; k < 3; k++) {
+        const float c = (&fg.color.x)[k];
+        b.oc.clear[k] = sis ? (uint8_t)std::lround(std::fmin(std::fmax(c, 0.0f), 1.0f) * 255.0f) : kOc.clear[k];
+      }
+    } else if (sis) {
+      b.swap.set_clear_color(fg.color.x, fg.color.y, fg.color.z);
+    } else {
+      b.swap.set_clear_color(rhi::Swapchain::kDefaultClear[0], rhi::Swapchain::kDefaultClear[1], rhi::Swapchain::kDefaultClear[2]);
+    }
+  }
   RecordCtx rc{&b.ren};
   const GpuScope gs; // kayit + gonderim + sunum / offscreen okuma (surucu)
   if (b.headless) {
@@ -4155,6 +4172,7 @@ int teng_scene_unload(void) {
   b.nav_near_ok = false;
   b.nav_ray_t = 1.0f;
   b.scene_ok = false; // cizim + sorgular durur; teng_scene_load yeniden kabul eder
+  b.ren.set_fog(renderer::Renderer::FogParams{}); // G5: sis sahnenin; bos ekran / sonraki bolum sisi devralmaz
   b.tetik_n = 0;      // bu karenin tetik olaylari silinen govdeleri gosteriyordu
   std::memset(b.prop_n, 0, sizeof b.prop_n); // ozellik araliklari eski blob'u gosteriyordu
   // Betik bosalttiysa izleme hedefi de duser: bosaltilmis bir sahne, dosyasi
@@ -5041,6 +5059,18 @@ int teng_debug_clip_channels(int clip) {
   return (int)g->clips[clip].clip.channels;
 }
 long long teng_debug_sys_arena_used(void) { return g ? (long long)g->sys.used() : -1; }
+double teng_debug_fog(int what) {
+  if (!g) return -1.0;
+  const renderer::Renderer::FogParams &f = g->ren.fog();
+  switch (what) {
+  case 0: return (double)(uint32_t)f.mode;
+  case 1: return f.density;
+  case 2: return f.color.x;
+  case 3: return f.color.y;
+  case 4: return f.color.z;
+  default: return -1.0;
+  }
+}
 void teng_debug_app_pause(int paused) {
   if (!g) return;
   g->app_pause_debug = true;

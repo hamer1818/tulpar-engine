@@ -3026,3 +3026,19 @@ K047 birleşince dört dosya IYILESME çıkar. Bu yol, sonekleri silip asıl iki
 4 iyileşme + "known_gaps() bayat" UYARISI.
 **Kural:** bir boşluğu "kapandı" diye kaydetmeden önce ölçümün **yayınlanmış** bir sürümle (PATH'teki `tulpar` ya da
 etiket) yapıldığını doğrula. Kardeş depodaki ikili bir geliştirme dalı olabilir.
+
+### 8fd. Dünya ayarları kapının dışındaydı — sis editörde "vardı", oyunda hiç yoktu
+**Belirti (2026-12-04, YAPILACAKLAR G5):** editörün Dünya sekmesinde 16 türlü sis kartı, hazır ayarlar ve görünür bir
+sis vardı; `.sahne` sisi yazıp geri okuyordu. Derlenmiş oyunda sis yoktu. `rhi/shaders` ve `renderer/` içinde tek satır
+sis kodu yoktu: editör "sisi" ortam ışığını ve arka planı sis rengine karıştırarak taklit ediyordu.
+**Kök sebep:** iki katman. (1) Blob derleyicisi `SceneWorld`'ün yalnız güneş/ortam/gölge/kamera alanlarını taşıyordu.
+(2) `scene_check`'in blob taşıma kapısı (8ez'nin kardeşi) yalnız `write_entity`'nin `e.<alan>`larını ölçüyordu;
+`scene_write`'ın dünya kısmı (`d.<alan>`) kapının tamamen dışındaydı. Aynı kör noktada godray ve gün saati alanları da
+var (editörde çalışıyor, oyunda yok).
+**Düzeltme:** gerçek sis (`apply_fog`, blob v17, `scene_world_fog` tek eşleme, köprüde yükle/boşalt). Editördeki taklit
+kalktı; editör de aynı shader'ı ve eşlemeyi kullanıyor. `scene_check`'e dünya kuralı: `scene_write`'ın yazdığı her
+`d.<alan>` blob derleyicisinde (yorum dışında) geçmeli ya da `DUNYA_MUAF`'ta gerekçeli olmalı. Blob'a giren alan muafta
+kalırsa da KIRMIZI. Pozitif kontrol: eski blob derleyicisine karşı 9 sis alanı KIRMIZI. Öz sınama 5 vaka. Godray (G6)
+ve gün saati (G4) gerekçeli muaf; her koşumda sayılır.
+**Kural:** "editörde görünüyor" kaydedildiği anlamına gelmez, kaydedildiği de oyunda olduğu anlamına gelmez. Bir
+özelliğin önizlemesi oyunun kullandığı yoldan geçmiyorsa (burada: ortam ışığı karıştırması), önizleme bir yalandır.

@@ -2274,6 +2274,20 @@ void Renderer::begin_frame(uint32_t frame_index) {
   u.shadow_params[1] = cfg_.shadow_bias;
   u.shadow_params[2] = shadow_info_.enabled ? 1.0f : 0.0f;
   u.shadow_params[3] = cfg_.shadow_normal_offset;
+  // G5: sis. Gecersiz model / NaN kapali sayilir (shader'da "x < 0.5" kapali dal).
+  {
+    const FogParams &f = fog_;
+    const uint32_t m = (uint32_t)f.mode;
+    const bool on = m >= 1 && m <= 4;
+    u.fog_params[0] = on ? (float)m : 0.0f;
+    u.fog_params[1] = f.density > 0.0f ? f.density : 0.0f;
+    u.fog_params[2] = f.start;
+    u.fog_params[3] = f.end;
+    u.fog_color[0] = f.color.x; u.fog_color[1] = f.color.y; u.fog_color[2] = f.color.z;
+    u.fog_color[3] = f.scattering > 0.0f ? f.scattering : 0.0f;
+    u.fog_height[0] = f.height_falloff; u.fog_height[1] = f.base_height;
+    u.fog_height[2] = u.fog_height[3] = 0.0f;
+  }
   std::memcpy(ubo_mem_[frame_].mapped, &u, sizeof u);
   // --- Hareket gecisinin kare bloku ----------------------------------------
   // Ilk karede onceki viewproj YOK: bu karenin matrisi kullanilir -> MV 0
@@ -3630,9 +3644,12 @@ bool Renderer::make_post(VkRenderPass target_rp) {
 void Renderer::record_hdr_scene(VkCommandBuffer cb) {
   rhi::VkApi &a = dev_->api();
   VkClearValue clears[2]{};
-  clears[0].color.float32[0] = cfg_.post_clear.x;
-  clears[0].color.float32[1] = cfg_.post_clear.y;
-  clears[0].color.float32[2] = cfg_.post_clear.z;
+  // G5: sis acikken arka plan sis rengi (sonsuz uzaklik tam sislidir; uzak nesne arka plana karisir).
+  const uint32_t fm = (uint32_t)fog_.mode;
+  const Vec3 clr = (fm >= 1 && fm <= 4) ? fog_.color : cfg_.post_clear;
+  clears[0].color.float32[0] = clr.x;
+  clears[0].color.float32[1] = clr.y;
+  clears[0].color.float32[2] = clr.z;
   clears[0].color.float32[3] = 1.0f;
   clears[1].depthStencil = {1.0f, 0};
   VkRenderPassBeginInfo rbi{};

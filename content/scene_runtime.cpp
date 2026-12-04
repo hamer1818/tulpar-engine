@@ -582,6 +582,21 @@ bool SceneRuntime::wind_at(float x, float z, Vec2 *out) const {
   return wind_.n > 0;
 }
 
+renderer::Renderer::FogParams scene_world_fog(const SceneWorld &w) {
+  using FM = renderer::Renderer::FogMode;
+  renderer::Renderer::FogParams f;
+  if (!w.fog_enabled) return f; // Off
+  f.mode = w.fog_type == 0 ? FM::Linear : w.fog_type == 1 ? FM::Exp : w.fog_type == 2 ? FM::Exp2 : FM::Height;
+  f.density = w.fog_density;
+  f.start = w.fog_start;
+  f.end = w.fog_end;
+  f.height_falloff = w.fog_height_falloff;
+  f.base_height = w.fog_base_height;
+  f.color = w.fog_color;
+  f.scattering = w.fog_scattering;
+  return f;
+}
+
 void SceneRuntime::apply_world(renderer::Renderer &r) const {
   const SceneWorld w = view_.world();
   Vec3 ambient = w.ambient;
@@ -595,6 +610,7 @@ void SceneRuntime::apply_world(renderer::Renderer &r) const {
   }
   r.set_light(normalize(w.sun_dir), ambient, w.sun_diffuse);
   r.set_shadow_volume(w.shadow_center, w.shadow_radius, w.shadow_depth);
+  r.set_fog(scene_world_fog(w)); // G5
 }
 
 uint32_t SceneRuntime::spawn(sim::Physics &ph) {

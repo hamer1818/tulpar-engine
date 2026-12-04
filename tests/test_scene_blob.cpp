@@ -995,7 +995,7 @@ ENGINE_TEST(scene_blob_rejects_older_version) {
   if (!bad) return;
   std::memcpy(bad, good, n);
   auto *h = reinterpret_cast<SceneBlobHeader *>(bad);
-  CHECK(h->version == kSceneBlobVersion && kSceneBlobVersion == 16);
+  CHECK(h->version == kSceneBlobVersion && kSceneBlobVersion == 17);
   // Her ESKI surum ayni anlamli hatayla reddedilmeli: 1 (Faz 6 oncesi),
   // 2 (yerlesik kume + navmesh, kume DAG YOK), 3 (GI sonda bolumu YOK),
   // 4 (SceneBlobDraw 24 bayt: ilkel + malzeme alanlari YOK), 5 (v6 bilesen
@@ -1008,6 +1008,7 @@ ENGINE_TEST(scene_blob_rejects_older_version) {
   // (SceneBlobAnim 16 bayt: calma kipi YOK; v10 blobu okunsaydi animasyon tablosunun adimi 16 sanilip kayitlar kayardi).
   // 11 (cokgen tablosu YOK) ve 12 (A8: SceneBlobAnim 20 bayt, animator yolu YOK: adim 28 sanilip kayitlar kayardi) ve 13
   // (P2 duzenleme: SceneBlobPoly 272 bayt, delik/kose yuksekligi YOK: adim 544 sanilip cokgen kayitlari kayardi).
+  // 16 (G5: sis alanlari YOK; v16 basligi 48 bayt kisa, header_size reddeder).
   // Dongu kSceneBlobVersion'a kadar gittigi icin yeni surumler
   // kendiliginden kapsanir; yalniz yukaridaki sabit guncellenir.
   SceneBlobView v;
@@ -1026,6 +1027,61 @@ ENGINE_TEST(scene_blob_rejects_older_version) {
   // Pozitif kontrol: dogru surum hala acilir.
   std::memcpy(bad, good, n);
   CHECK(scene_blob_open(bad, n, &v, &err));
+}
+
+// G5 (Tuzaklar 8fd): dunya SIS alanlari blob'a girip bit-tam geri geliyor mu; editorun 16 turu cizim modeline DORT
+// modelle eslesiyor mu (scene_world_fog: editor onizlemesi ve oyun ayni fonksiyon). KONTROL: kapali sis Off verir,
+// tanimsiz sis bayragi blob'u REDDETTIRIR.
+ENGINE_TEST(scene_blob_carries_world_fog) {
+  static SceneDesc d;
+  fill(d);
+  d.fog_enabled = true;
+  d.fog_type = 7;
+  d.fog_density = 0.0375f;
+  d.fog_start = 3.5f;
+  d.fog_end = 77.0f;
+  d.fog_height_falloff = 0.125f;
+  d.fog_base_height = -2.5f;
+  d.fog_color = {0.25f, 0.5f, 0.75f};
+  d.fog_scattering = 1.25f;
+  size_t n = 0;
+  void *buf = compile_to(d, &n);
+  CHECK(buf && n);
+  if (!buf) return;
+  SceneBlobView v;
+  SceneError err{};
+  CHECK(scene_blob_open(buf, n, &v, &err));
+  const SceneWorld w = v.world();
+  CHECK(w.fog_enabled && w.fog_type == 7 && feq(w.fog_density, 0.0375f) && feq(w.fog_start, 3.5f) &&
+        feq(w.fog_end, 77.0f) && feq(w.fog_height_falloff, 0.125f) && feq(w.fog_base_height, -2.5f) &&
+        feq(w.fog_color.x, 0.25f) && feq(w.fog_color.y, 0.5f) && feq(w.fog_color.z, 0.75f) && feq(w.fog_scattering, 1.25f));
+  // Esleme: 0/1/2 kendi modeli, 3..15 yukseklik; parametreler aynen.
+  using FM = renderer::Renderer::FogMode;
+  renderer::Renderer::FogParams f = scene_world_fog(w);
+  CHECK(f.mode == FM::Height && feq(f.density, 0.0375f) && feq(f.base_height, -2.5f) && feq(f.scattering, 1.25f));
+  SceneWorld t = w;
+  t.fog_type = 0; CHECK(scene_world_fog(t).mode == FM::Linear);
+  t.fog_type = 1; CHECK(scene_world_fog(t).mode == FM::Exp);
+  t.fog_type = 2; CHECK(scene_world_fog(t).mode == FM::Exp2);
+  t.fog_type = 3; CHECK(scene_world_fog(t).mode == FM::Height);
+  t.fog_type = 15; CHECK(scene_world_fog(t).mode == FM::Height);
+  // KONTROL: kapali sis -> Off (tur ne olursa olsun); sissiz blob da kapali okunur.
+  t.fog_enabled = false; CHECK(scene_world_fog(t).mode == FM::Off);
+  static SceneDesc d2;
+  fill(d2);
+  size_t n2 = 0;
+  void *buf2 = compile_to(d2, &n2);
+  SceneBlobView v2;
+  CHECK(buf2 && scene_blob_open(buf2, n2, &v2, &err) && !v2.world().fog_enabled && scene_world_fog(v2.world()).mode == FM::Off);
+  // KONTROL: tanimsiz sis bayragi -> REDDEDILIR (ozet yeniden hesaplanir: red bayraktan, ozetten degil).
+  auto *h = reinterpret_cast<SceneBlobHeader *>(buf);
+  h->fog_flags |= 4u;
+  const size_t from = offsetof(SceneBlobHeader, header_size);
+  const uint64_t hv = scene_blob_fnv1a(static_cast<uint8_t *>(buf) + from, n - from);
+  h->hash_lo = (uint32_t)(hv & 0xFFFFFFFFu);
+  h->hash_hi = (uint32_t)(hv >> 32);
+  CHECK(!scene_blob_open(buf, n, &v, &err) && std::strstr(err.msg, "sis"));
+  std::printf("    [bilgi] tanimsiz sis bayragi reddi: %s\n", err.msg);
 }
 
 // Faz 9 — KUME (cluster) DAG blob'a bake ediliyor mu: derleyici tarafinda

@@ -1976,3 +1976,27 @@ kenar/dolu piksel oranı SDF 0,535, bitmap 10,0. `eng_text_width` aynı kuralla 
 Kapılar: `bridge_large_text_draws_sharp_with_sdf`: ölçek 1 SDF'e girmez, kapalıyken sayaç 0. Mutasyon: `ui_set_sdf`
 çağrısı kaldırılınca kapı KIRMIZI (dolu 0 / ara 10 135). Ayrıca `content_sdf_atlas_is_sharper_when_magnified` ve
 `renderer_ui_sdf_sampling_keeps_edge_sharp`.
+
+## 27. Sahne sisi oyunda — kendiliğinden (G5, 2026-12-04)
+
+Betik için yeni çağrı yok: editörün Dünya sekmesindeki sis (`.sahne` `sis` satırı) blob'a (v17) girer ve
+`eng_scene_load` onu açar. Eskiden sis yalnız editördeydi: blob'a girmiyordu ve editör onu ortam ışığını karıştırarak
+taklit ediyordu. Oyunda sis hiç yoktu (Tuzaklar 8fd).
+
+- Çizim `mesh.frag` / `mesh_vtfb.frag` `apply_fog`: ışımadan sonra, sRGB'den önce, doğrusal renkte. Editörün 16 türü
+  dört modelle çizilir: 0 doğrusal (başlangıç–bitiş), 1 üstel, 2 üstel kare, 3–15 yükseklik sisi (Inigo Quilez'in
+  analitik integrali; taban kotu + düşüş katsayısı). Güneşe bakan ışınlar sıcak renge kayar (saçılım çarpanı). Eşleme
+  tek fonksiyonda (`content::scene_world_fog`): editör önizlemesi ve oyun aynı.
+- Sis açıkken arka plan sis rengidir (sonsuz uzaklık tam sislidir): pencerede swapchain temizliği, penceresizde
+  offscreen temizliği, parlama açıkken HDR hedefi.
+- `eng_scene_unload` sisi kapatır: boş ekran ve sonraki bölüm sisi devralmaz. Sissiz sahne yüklemek de kapatır.
+- Kapalıyken shader rengi değiştirmez: sissiz sahnenin karesi bit-tam eskisidir (ölçüldü: kapalı sis + uçuk
+  parametreler 0 piksel fark).
+- TEST kancası (SPEC'te yok): `teng_debug_fog(what)`: 0 model, 1 yoğunluk, 2..4 renk.
+
+Ölçüldü (RTX 5080, 2026-12-04, `renderer_fog_fades_far_keeps_near`): doğrusal 10..40'ta yakın küre bit-tam aynı, uzak
+küre sis rengine %67 yaklaşır (beklenen %52–72, kürenin uzaklığından). Üstel 0,03'te uzak değişim yakınınkinin 4,9 katı.
+Yükseklik sisi taban 0'da uzak fark 84; taban −50'de (y=0'da yoğunluk a·e^−25) 0 piksel fark. Mutasyon: `apply_fog`
+çağrısı kaldırılınca 4 kontrol KIRMIZI. `bridge_scene_fog_reaches_game`: arka plan boş (56,79,96) → sisli
+(124,203,244) → boşaltınca yine (56,79,96); `apply_world`'den `set_fog` kaldırılınca KIRMIZI. Mali-G72'de maliyeti
+**ölçülmedi** (parça başına yaklaşık 20 ALU işlemi, dal kare başına tekdüze).

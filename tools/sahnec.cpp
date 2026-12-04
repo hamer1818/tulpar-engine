@@ -40,6 +40,12 @@ void dump(const SceneBlobView &v) {
               h.sun_dir[0], h.sun_dir[1], h.sun_dir[2], h.sun_diffuse, h.ambient[0], h.ambient[1], h.ambient[2], h.shadow_center[0],
               h.shadow_center[1], h.shadow_center[2], h.shadow_radius, h.shadow_depth, h.cam_target[0], h.cam_target[1], h.cam_target[2],
               h.cam_yaw, h.cam_pitch, h.cam_radius);
+  if (h.fog_flags & tulpar::engine::content::kSceneBlobFogOn) // v17 (G5)
+    std::printf("  sis: tur %u yogunluk %g baslangic %g bitis %g dusus %g taban %g renk (%g %g %g) sacilim %g\n", h.fog_type,
+                h.fog_density, h.fog_start, h.fog_end, h.fog_height_falloff, h.fog_base_height, h.fog_color[0], h.fog_color[1],
+                h.fog_color[2], h.fog_scattering);
+  else
+    std::printf("  sis: kapali\n");
   std::printf("  sinir: (%g %g %g) - (%g %g %g)\n", h.bounds_lo[0], h.bounds_lo[1], h.bounds_lo[2], h.bounds_hi[0], h.bounds_hi[1], h.bounds_hi[2]);
   std::printf("  tablolar: kaynak %u @%u, varlik %u @%u, cizim %u @%u, animasyon %u @%u, isik %u @%u, govde %u @%u, metin %u @%u\n",
               h.asset_count, h.asset_offset, h.entity_count, h.entity_offset, h.draw_count, h.draw_offset, h.anim_count, h.anim_offset,

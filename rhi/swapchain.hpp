@@ -87,10 +87,14 @@ public:
   // kaydedilebilsin — bir render pass icinde baska pass baslatilamaz.
   bool acquire(FrameContext *out);
   void begin_render_pass(const FrameContext &fc);
+  // Ana gecisin temizleme rengi (DOGRUSAL; sRGB yuzeyde donanim kodlar). Varsayilan koyu lacivert. Kopru sis
+  // acikken (G5) sis rengini verir: sonsuz uzaklik tam sislidir, arka plan sisle ayni renkte kalir.
+  void set_clear_color(float r, float g, float b) { clear_[0] = r; clear_[1] = g; clear_[2] = b; }
   // Render pass bitir + gonder + sun. false = OUT_OF_DATE (recreate).
   bool end_frame(const FrameContext &fc);
 
   VkRenderPass render_pass() const { return rp_; }
+  static constexpr float kDefaultClear[3] = {0.05f, 0.06f, 0.09f};
   VkFormat color_format() const { return format_; }
   bool srgb_output() const { return format_ == VK_FORMAT_B8G8R8A8_SRGB || format_ == VK_FORMAT_R8G8B8A8_SRGB; }
   // Goruntu (framebuffer) olcusu: viewport/scissor bunu kullanir. On-dondurmede
@@ -116,6 +120,7 @@ public:
   uint64_t frames_presented() const { return frames_; }
 
 private:
+  float clear_[3] = {kDefaultClear[0], kDefaultClear[1], kDefaultClear[2]};
   bool create_swapchain(uint32_t w, uint32_t h);
   void destroy_swapchain();
   bool create_render_pass();

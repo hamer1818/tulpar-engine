@@ -88,15 +88,25 @@
   "Çarpınca parçacık patlat" hazırı kartı kendisi ekler. Yolda bulunan: `engine_api.h`'de H5 rüzgâr bloğu
   `teng_screen_ray` yorumunu ikiye bölmüştü (düzeltildi).
   *Kaynak:* İnceleme · **SIRADA**
-- [ ] **G4** Skybox renderer'da yok; editör HDRI yolunu kaydediyor ama çizen yok (H2'ye bağlı). IBL ayrı ve
+- [ ] **G4** Skybox renderer'da yok; editör HDRI yolunu kaydediyor ama çizen yok (H2'ye bağlı). Dünyanın gün saati
+  ve atmosfer bulanıklığı (`time_of_day`, `sky_turbidity`) da yalnız alan: çizen yok, blob'a girmiyor (`DUNYA_MUAF`). IBL ayrı ve
   daha düşük öncelikli: sanat yönü "PBR yok, basit BRDF + bake GI" (CIHAZ-MATRISI).
   *Kaynak:* EDITOR-DURUM D.6 · TULPAR_TAM_DOKUMAN_KONTROL #5, #6 · İnceleme · **SIRADA** (skybox),
   **İHTİYAÇ** (IBL)
-- [ ] **G5** Mesafe sisi yok. TULPAR_TAM_DOKUMAN_KONTROL #6 "sis yapıldı" diyor, ama bugün
+- [x] **G5** Mesafe sisi yok. TULPAR_TAM_DOKUMAN_KONTROL #6 "sis yapıldı" diyor, ama bugün
   `rhi/shaders` ve `renderer/` içinde sis yok — eski kayıt bayat ya da yol kaldırılmış.
   *Kaynak:* TULPAR_TAM_DOKUMAN_KONTROL · İnceleme · **SIRADA** (ucuz, stilize görünüme uygun)
+  **Bitti (2026-12-04, Tuzaklar 8fd):** sis editörde vardı, `.sahne`'ye yazılıyordu ama blob'a girmiyordu; editör onu
+  ortam ışığını karıştırarak taklit ediyordu, oyunda hiç yoktu. Şimdi `mesh.frag` / `mesh_vtfb.frag` `apply_fog`
+  (ışımadan sonra, sRGB'den önce): doğrusal, üstel, üstel kare, IQ yükseklik sisi + ucuz Mie. Editörün 16 türü dört
+  modelle çizilir (`content::scene_world_fog`; editör ve oyun aynı fonksiyon). Blob v17 sis alanlarını taşır; köprü
+  sahne yüklenince açar, boşaltınca kapatır; sis açıkken arka plan sis rengi. `scene_check` dünya alanlarını da
+  denetliyor (pozitif kontrol: eski blob derleyicisinde 9 sis alanı KIRMIZI). Kapılar: `renderer_fog_fades_far_keeps_near`
+  (yakın bit-tam aynı, uzak %67 sis rengine; mutasyonla 4 kontrol KIRMIZI), `bridge_scene_fog_reaches_game`,
+  `scene_blob_carries_world_fog`. Mali-G72 maliyeti **ölçülmedi** (parça başına ~20 ALU işlemi, dalı kare başına tekdüze).
 - [ ] **G6** Spot ve alan ışığı, ışık başına gölge bayrağı ve godray çalışma zamanında yok; editörde alanları
-  var, blob kapısında gerekçeli muafiyetler (`tools/scene_check.py` `BLOB_MUAF`).
+  var, blob kapısında gerekçeli muafiyetler (`tools/scene_check.py` `BLOB_MUAF`; dünya godray alanları
+  `DUNYA_MUAF`, G5 ile).
   *Kaynak:* scene_check · İnceleme · **İHTİYAÇ** (spot: fener/projektör isteyen ilk oyunla)
 - [ ] **G7** GI kare başına tek ambient örneği, sahne merkezinden (`content/scene_runtime.cpp:452-461`);
   piksel başına örnekleme "Tier 2 takip planında".
@@ -313,7 +323,7 @@ temsil etmiyor.
 | MOTOR_DURUM_VE_BOSLUK_ANALIZI.md (Copilot, 2026-12-03) | izlenmiyor | P0-P2 maddeleri ilgili yerlere "Copilot" kaynağıyla alındı |
 | Tulpar_Inceleme_Karsilastirmasi.docx (GLM birleşimi: GLM + Antigravity + Copilot) | depoda değil | 40 iddia bu oturumda koda karşı sınandı; doğrular "İnceleme" kaynağıyla alındı. Düzeltilenler: maket paneller (Sequencer, Arazi Fırçası, Girdi, Profiler) zaten **silinmiş**; Swappy oyun hedefinde değil, ADPF/Thermal/Gesture hiçbir hedefte değil (yalnız testlerde); WASAPI eksiği "bayrak" değil, Windows'ta sessizlik (H1) |
 | BOSLUK-TARAMASI.md | 2026-10-08 | açıkları A1, A3, A5'e alındı; geri kalanı tarihsel |
-| TULPAR_TAM_DOKUMAN_KONTROL.md | 2026-09-19 | çoğu yapılmış (PBR, normal haritası, bloom, ORM); kalan G4, G5, G10'a alındı. "Sis yapıldı" kaydı bayat (G5) |
+| TULPAR_TAM_DOKUMAN_KONTROL.md | 2026-09-19 | çoğu yapılmış (PBR, normal haritası, bloom, ORM); kalan G4, G5, G10'a alındı. "Sis yapıldı" kaydı bayattı; G5 2026-12-04'te bitti |
 | FAZ3.md "Açık kalanlar" | 2026-11-30 | bayat satırlar var (PBR, PSO, Faz 8 "başlanmadı" — üçü de yapıldı); kalan Ö1, Y5, Y6 |
 | PLAN.md, MIMARI.md | 2026-09-28 | mimari karar kaydı (AL/ADAPTE/ERTELE/ATLA), liste değil; ERTELE kalemleri yalnız bir oyun isteyince açılır |
 | MADDE-LISTESI-DURUM.md | 2026-09-19 | 500 maddelik dilek listesi, o günden beri üretilmemiş; 154 "TODO"nun önemli kısmı yapılmış (CSM, render graph, GPU culling, VRS, küme LOD …); IBL gibi bazıları hâlâ yok. Hedef oyunun gerektirdiği alındı, gerisi arşiv |

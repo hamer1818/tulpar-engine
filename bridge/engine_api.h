@@ -530,6 +530,9 @@ double teng_debug_audio_peak_channel(int ch);
 int teng_debug_clip_channels(int clip);
 // TEST: sistem arenasinin dolulugu (bayt). Klip/model/muzik yuvasi bedelini olcmek icin; SPEC'te yok.
 long long teng_debug_sys_arena_used(void);
+// TEST: renderer'in o anki sis durumu (G5). what 0: model (0 kapali, 1 dogrusal, 2 ustel, 3 ustel kare, 4 yukseklik),
+// 1: yogunluk, 2..4: renk r/g/b. Kopru kurulu degilse -1. SPEC'te yok.
+double teng_debug_fog(int what);
 int teng_touch_count(void);
 int teng_touch_id(int i); // i. basili parmagin KIMLIGI (dizin kayar, kimlik kalir; M6); yoksa -1
 // TEST: dokunus enjekte eder (penceresiz kapilar; SPEC'te yok). down 0 = parmak kalkar.

@@ -94,7 +94,10 @@ constexpr uint32_t kSceneBlobMagic = 0x4E485354u;   // "TSHN" (LE)
 // v16 (H4, 2026-12-04): malzeme DOKULARI. Doku yolu tablosu (SceneBlobTexture, metin tablosunda; sahne dizinine gore PNG/
 // JPG) + varlik basina malzeme kaydi (SceneBlobMaterial: 4 yuva + normal olcegi + AO). Baslik SONUNA 4 u32. Okuyani ayni
 // degisiklikte: SceneRuntime dokulari yukler, ilkel/cokgen/arazi malzemesine baglar. Eski v15 REDDEDILIR.
-constexpr uint32_t kSceneBlobVersion = 16;
+// v17 (G5, 2026-12-04): SIS. Dunya sis alanlari basligin SONUNA (48 B). Eskiden sis yalniz .sahne metninde ve editorde
+// yasiyordu: blob'a girmedigi icin oyunda hic yoktu (scene_check dunya alanlarini denetlemiyordu, Tuzaklar 8fd).
+// Okuyani ayni degisiklikte: SceneBlobView::world + SceneRuntime::apply_world -> Renderer::set_fog. Eski v16 REDDEDILIR.
+constexpr uint32_t kSceneBlobVersion = 17;
 constexpr uint32_t kSceneBlobEndian = 0x01020304u;
 constexpr uint32_t kSceneBlobAlign = 16;
 constexpr uint32_t kGiBlobMaxProbes = 32768; // GI sonda tablosu ust siniri (dosya formati)
@@ -171,7 +174,15 @@ struct SceneBlobHeader {
   // --- v16: malzeme dokulari (H4) ---
   uint32_t texture_count, texture_offset;     // SceneBlobTexture[] (SceneDesc::textures sirasi)
   uint32_t material_count, material_offset;   // SceneBlobMaterial[] (varlik sirasiyla; yalniz dokulu varliklar)
+  // --- v17: sis (G5). SceneWorld::fog_* HAM degerleri (editorun 16 turu dahil); cizim modeline esleme
+  // content::scene_world_fog'da. 12 x 4 = 48 bayt, hiza korunur. ---
+  uint32_t fog_type, fog_flags;               // fog_flags: kSceneBlobFogOn
+  float fog_density, fog_scattering;
+  float fog_start, fog_end, fog_height_falloff, fog_base_height;
+  float fog_color[3], fog_reserved0;
 };
+constexpr uint32_t kSceneBlobFogOn = 1u;
+constexpr uint32_t kSceneBlobFogKnownFlags = kSceneBlobFogOn;
 // v10 kamera: konum/yon varligin DUNYA matrisinden (SceneBlobEntity::world; ileri -Z, yukari +Y —
 // editorun Oyun sekmesi ve kamera govdesi cizimiyle ayni kural). fov DERECE (SceneEntity::cam_fov).
 struct SceneBlobCamera {

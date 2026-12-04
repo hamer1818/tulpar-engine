@@ -6748,7 +6748,7 @@ int editor_run(const EditorOptions &opts, const EditorHost *host) {
 
       section_label("S\xC4\xB0S");
       if (prop_begin("sis_lab")) {
-        prop_help("16 farkl\xC4\xB1 sis t\xC3\xBCr\xC3\xBC (Inigo Quilez analitik \xC3\xBCstel y\xC3\xBCkseklik sisi, Beer-Lambert mesafesi, Exp\xC2\xB2, \xC3\x87ift kademeli UE5). Mobilde 0 FPS d\xC3\xBC\xC5\x9F\xC3\xBC\xC5\x9F\xC3\xBC.");
+        prop_help("Uzaktaki nesneleri sis rengine kar\xC4\xB1\xC5\x9Ft\xC4\xB1r\xC4\xB1r; arka plan sis rengini al\xC4\xB1r. 16 haz\xC4\xB1r t\xC3\xBCr d\xC3\xB6rt modelle \xC3\xA7izilir: 0 do\xC4\x9Frusal (ba\xC5\x9Flang\xC4\xB1\xC3\xA7-biti\xC5\x9F), 1 \xC3\xBCstel, 2 \xC3\xBCstel kare, 3 ve sonras\xC4\xB1 y\xC3\xBCkseklik sisi (yere yak\xC4\xB1n yo\xC4\x9Fun). Oyunda da ayn\xC4\xB1 g\xC3\xB6r\xC3\xBCn\xC3\xBCr.");
         bool fog_on = st.scene.fog_enabled;
         if (prop_check("Sis etkin", &fog_on).changed) {
           st.scene.fog_enabled = fog_on;
@@ -11495,17 +11495,14 @@ int editor_run(const EditorOptions &opts, const EditorHost *host) {
     // ayni granulerlikte kullanir, bkz. scene_runtime.cpp apply_world).
     Vec3 preview_ambient = st.scene.ambient;
     if (st.gi_preview && st.gi_baked && st.gi.ok()) preview_ambient = st.gi.sample(camera_eye(cam), {0, 1, 0});
-    if (st.scene.fog_enabled) {
-      const float blend = std::min(st.scene.fog_density * 10.0f, 0.65f);
-      preview_ambient = preview_ambient * (1.0f - blend) + st.scene.fog_color * blend;
-      float bg_fog = std::clamp(st.scene.fog_density * 1.5f, 0.0f, 1.0f);
-      if (st.scene.fog_type == 0) bg_fog = std::clamp(st.scene.fog_density, 0.0f, 1.0f);
-      const Vec3 base_clear{0.05f, 0.06f, 0.08f};
-      const Vec3 cur_clear = base_clear * (1.0f - bg_fog) + st.scene.fog_color * bg_fog;
-      vp.set_clear_color(cur_clear.x, cur_clear.y, cur_clear.z, 1.0f);
-      ren.set_post_clear(cur_clear);
-    } else {
-      vp.set_clear_color(0.05f, 0.06f, 0.08f, 1.0f);
+    // G5: sis GERCEK: mesh.frag apply_fog, oyunla ayni esleme (content::scene_world_fog). Eskiden burada sis
+    // TAKLIT ediliyordu (ortam isigi ve arka plan sis rengine karistiriliyordu): editorde "sis var" gorunuyor,
+    // oyunda hic yoktu (Tuzaklar 8fd). Sis acikken arka plan sis rengidir (sonsuz uzaklik tam sisli); post
+    // yolunda renderer kendisi boyar, post kapali yolda viewport'un temizleme rengi.
+    ren.set_fog(view_mode == 1 ? renderer::Renderer::FogParams{} : content::scene_world_fog(st.scene));
+    {
+      const Vec3 bg = (st.scene.fog_enabled && view_mode != 1) ? st.scene.fog_color : Vec3{0.05f, 0.06f, 0.08f};
+      vp.set_clear_color(bg.x, bg.y, bg.z, 1.0f);
       ren.set_post_clear(Vec3{0.05f, 0.06f, 0.08f});
     }
     ren.set_light(normalize(st.scene.sun_dir), preview_ambient, st.scene.sun_diffuse);

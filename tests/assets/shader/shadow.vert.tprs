@@ -1,6 +1,6 @@
-// kaynak-ozet: 2f35d7672a0c  (engine/rhi/shaders/shadow.vert)
-// kaynak-ozet: ded42b3a1ccb  (engine/rhi/shaders/shadow_skin.vert)
-// kaynak-ozet: f78d3197f8d8  (engine/rhi/shaders/shadow_cull.vert)
+// kaynak-ozet: e16119927b71  (engine/rhi/shaders/shadow.vert)
+// kaynak-ozet: d02ef981a8c9  (engine/rhi/shaders/shadow_skin.vert)
+// kaynak-ozet: 05697cefe2b9  (engine/rhi/shaders/shadow_cull.vert)
 // kaynak-ozet: 229222340545  (engine/rhi/shaders/shadow_vsm.vert)
 // Golge haritasi vertex AILESI (Faz 8.5): yalniz derinlik. Uc elle yazilmis shader'in ORTAK kaynagi;
 // her varyantin SPIR-V'si kendi GLSL'iyle bayt aynidir (tpr_shader.py --check).
@@ -31,6 +31,9 @@ struct Frame {
   vec4 cluster_params;
   uvec4 cluster_grid;
   vec4 cascade_params;
+  vec4 fog_params;
+  vec4 fog_color;
+  vec4 fog_height;
 }
 Frame u = tekduze(0, 0);
 }

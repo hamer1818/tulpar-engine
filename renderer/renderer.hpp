@@ -513,6 +513,23 @@ public:
   void debug_mirror_keep_winding(bool on) { mirror_keep_winding_ = on; }
   void set_light(Vec3 dir, Vec3 ambient, float diffuse_scale);
   Vec3 ambient() const { return ambient_; } // son set_light degeri (GI kapisi okur)
+  // G5: mesafe sisi (mesh.frag / mesh_vtfb.frag apply_fog). Kare basina tekduze; kare DISINDA ya da
+  // begin_frame'den once cagrilir (UBO begin_frame'de yazilir). Kapaliyken (mode Off) shader `c`'yi
+  // degistirmez: sissiz kare bit-tam eskisidir. Sis acikken HDR hedefinin temizleme rengi (post yolu)
+  // sis rengidir: sonsuz uzaklik tam sislidir, arka plan sisle ayni renkte kalir. Post KAPALI yolda
+  // arka plan cagiranin gecisinin temizleme rengidir (editor onu da sis rengine boyar).
+  enum class FogMode : uint32_t { Off = 0, Linear = 1, Exp = 2, Exp2 = 3, Height = 4 };
+  struct FogParams {
+    FogMode mode = FogMode::Off;
+    float density = 0.0f;           // Exp / Exp2 / Height
+    float start = 0.0f, end = 1.0f; // Linear (dunya birimi)
+    float height_falloff = 0.1f;    // Height: yogunluk a * exp(-falloff * (y - base))
+    float base_height = 0.0f;
+    Vec3 color{0.7f, 0.76f, 0.84f}; // DOGRUSAL
+    float scattering = 0.0f;        // gunese bakan isinlar sicak renge kayar (0 = yok)
+  };
+  void set_fog(const FogParams &f) { fog_ = f; }
+  const FogParams &fog() const { return fog_; }
   // Kume gridi framebuffer uzayinda: hedefin olcusu (swapchain goruntusu / offscreen).
   void set_render_size(uint32_t width, uint32_t height);
   // Nokta isiklar (kare basina en cok 32; kumelenmis, CPU atamali). begin_frame'de atanir.
@@ -890,6 +907,9 @@ private:
     float cluster_params[4]; // x: dilim olcegi, y: dilim sapmasi, z: tile genisligi(px), w: tile yuksekligi(px)
     uint32_t cluster_grid[4]; // x, y, z, isik sayisi
     float cascade_params[4]; // x: kademe sayisi, y: 1/kademe, z: atlas texel x, w: atlas texel y
+    float fog_params[4];     // G5: x model (FogMode), y yogunluk, z baslangic, w bitis
+    float fog_color[4];      // rgb DOGRUSAL, a gunes sacilimi (Mie)
+    float fog_height[4];     // x yukseklik dusus katsayisi, y taban kotu, zw 0
   };
   // The Forge SRT ilkesi (CPU-GPU tek kaynak tablosu): GLSL std140 blogu ile bu
   // struct'in ofsetleri DERLEME zamaninda eslesir; kayma = derleme hatasi.
@@ -902,7 +922,10 @@ private:
   static_assert(offsetof(FrameUbo, cluster_params) == offsetof(FrameUbo, shadow_params) + 16, "std140: cluster_params");
   static_assert(offsetof(FrameUbo, cluster_grid) == offsetof(FrameUbo, cluster_params) + 16, "std140: cluster_grid");
   static_assert(offsetof(FrameUbo, cascade_params) == offsetof(FrameUbo, cluster_grid) + 16, "std140: cascade_params");
-  static_assert(sizeof(FrameUbo) == 128 + 64 * kMaxCascades + 96, "std140: Frame blogu boyutu (6 x vec4 kuyruk)");
+  static_assert(offsetof(FrameUbo, fog_params) == offsetof(FrameUbo, cascade_params) + 16, "std140: fog_params");
+  static_assert(offsetof(FrameUbo, fog_color) == offsetof(FrameUbo, fog_params) + 16, "std140: fog_color");
+  static_assert(offsetof(FrameUbo, fog_height) == offsetof(FrameUbo, fog_color) + 16, "std140: fog_height");
+  static_assert(sizeof(FrameUbo) == 128 + 64 * kMaxCascades + 144, "std140: Frame blogu boyutu (9 x vec4 kuyruk)");
   struct GpuPointLight { // GLSL PointLight { vec4 pos_radius; vec4 color_intensity; } = 32 bayt
     float pos_radius[4];
     float color_intensity[4];
@@ -983,6 +1006,7 @@ private:
   Mat4 view_{}, proj_{};
   Vec3 light_dir_{0.4f, 1.0f, 0.3f}, ambient_{0.12f, 0.13f, 0.16f};
   float diffuse_scale_ = 0.9f;
+  FogParams fog_{};
   Vec3 shadow_center_{0, 0, 0};
   float shadow_radius_ = 16.0f, shadow_depth_ = 60.0f;
   float godray_density_ = 1.0f, godray_decay_ = 0.98f, godray_weight_ = 0.05f, godray_exposure_ = 1.0f;

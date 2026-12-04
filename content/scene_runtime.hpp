@@ -23,6 +23,11 @@
 
 namespace tulpar::engine::content {
 
+// G5: sahnenin sis alanlari -> cizim modeli. Editorun 16 turu DORT modelle cizilir: 0 dogrusal, 1 ustel, 2 ustel kare,
+// 3..15 yukseklik sisi (3'ten sonraki adlar renk/yogunluk hazirligidir, modelleri ayni). Kapali sis -> Off. Editor
+// onizlemesi ve oyun (SceneRuntime::apply_world) AYNI fonksiyonu kullanir: ikisi ayrisamaz.
+renderer::Renderer::FogParams scene_world_fog(const SceneWorld &w);
+
 // --- Prosedurel mesh ureticileri (v6) ---------------------------------------
 // SceneRuntime yukleme aninda, EDITOR ise varlik duzenlenince cagirir. ORTAK
 // olmalari sart: editor canli SceneDesc'ten, runtime derlenmis blobtan cizer;
@@ -113,7 +118,8 @@ public:
   // duz SceneWorld.ambient yerine sahne sinirlarinin ORTASINDA orneklenen
   // probe degeri kullanilir (kaba -- kare basina TEK ornek, per-pixel DEGIL;
   // bkz. gi.hpp'nin runtime sorgu sozlesmesi). Bake yoksa davranis eskisiyle
-  // BIT-TAM ayni (pozitif kontrol: gi_.ok() false doner).
+  // BIT-TAM ayni (pozitif kontrol: gi_.ok() false doner). Sis (G5) da buradan: sissiz sahne onceki
+  // sahnenin sisini KAPATIR (bolum gecisi).
   void apply_world(renderer::Renderer &r) const;
   // Govdeler fizige (bir kez). Donus: eklenen govde.
   uint32_t spawn(sim::Physics &ph);
