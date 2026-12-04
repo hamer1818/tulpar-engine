@@ -6,6 +6,9 @@
 
 #include <stb_truetype.h> // govde: content/vendored_impl.c
 
+#include "platform/fs.hpp"
+#include "platform/fs_ops.hpp"
+
 namespace tulpar::engine::content {
 
 namespace {
@@ -198,10 +201,129 @@ bool font_build_sdf_atlas(Arena &arena, const char *ttf_path, float pixel_height
   }
 }
 
+// --- SDF atlas disk onbellegi (G8) -------------------------------------------
+namespace {
+constexpr uint32_t kSdfCacheMagic = 0x46445354u; // "TSDF"
+constexpr uint32_t kSdfCacheVersion = 1;
+constexpr uint32_t kSdfCacheEndian = 0x01020304u;
+struct SdfCacheHeader {
+  uint32_t magic, version, endian, glyph_total;
+  uint64_t key;
+  uint32_t size, padding, glyph_count, on_edge;
+  float pixel_dist_scale, px, line, ascent;
+  uint32_t range_offset[kFontRanges];
+  uint32_t reserved[3];
+};
+static_assert(sizeof(SdfCacheHeader) % 8 == 0, "baslik 8'in kati (Glyph dizisi hizali)");
+uint64_t fnv64(uint64_t h, const void *p, size_t n) {
+  const unsigned char *b = static_cast<const unsigned char *>(p);
+  for (size_t i = 0; i < n; i++) { h ^= b[i]; h *= 1099511628211ull; }
+  return h;
+}
+bool finite01(float v) { return v == v && v >= 0.0f && v <= 1.0f; }
+bool finite(float v) { return v == v && v > -1e6f && v < 1e6f; }
+} // namespace
+
+const char *sdf_cache_result_name(SdfCacheResult r) {
+  switch (r) {
+    case SdfCacheResult::Off: return "onbellek kapali";
+    case SdfCacheResult::Hit: return "diskten";
+    case SdfCacheResult::Built: return "kuruldu + yazildi";
+    case SdfCacheResult::Rejected: return "gecersiz onbellek reddedildi, kuruldu + yazildi";
+    case SdfCacheResult::NotSaved: return "kuruldu, YAZILAMADI";
+  }
+  return "?";
+}
+
+bool font_sdf_atlas_cached(Arena &arena, const char *ttf_path, float pixel_height, uint32_t atlas_size, uint32_t padding,
+                           const char *cache_dir, SdfAtlas *out, SdfCacheResult *res, char *path_out, size_t path_cap) {
+  SdfCacheResult dummy;
+  if (!res) res = &dummy;
+  *res = SdfCacheResult::Off;
+  if (path_out && path_cap) path_out[0] = 0;
+  if (!cache_dir || !*cache_dir) return font_build_sdf_atlas(arena, ttf_path, pixel_height, atlas_size, padding, out);
+  size_t n = 0;
+  unsigned char *ttf = read_all(ttf_path, &n);
+  if (!ttf) return false;
+  uint64_t key = fnv64(14695981039346656037ull, ttf, n);
+  std::free(ttf);
+  key = fnv64(key, &pixel_height, sizeof pixel_height);
+  key = fnv64(key, &atlas_size, sizeof atlas_size);
+  key = fnv64(key, &padding, sizeof padding);
+  key = fnv64(key, kFontRangeFirst, sizeof kFontRangeFirst);
+  key = fnv64(key, kFontRangeCount, sizeof kFontRangeCount);
+  key = fnv64(key, &kSdfCacheVersion, sizeof kSdfCacheVersion);
+  char path[1100];
+  std::snprintf(path, sizeof path, "%s/sdf_%016llx.bin", cache_dir, (unsigned long long)key);
+  if (path_out && path_cap) std::snprintf(path_out, path_cap, "%s", path);
+
+  bool existed = false;
+  if (FILE *f = std::fopen(path, "rb")) {
+    existed = true;
+    SdfCacheHeader h{};
+    bool ok = std::fread(&h, sizeof h, 1, f) == 1 && h.magic == kSdfCacheMagic && h.version == kSdfCacheVersion &&
+              h.endian == kSdfCacheEndian && h.key == key && h.glyph_total == kFontGlyphTotal && h.padding == padding &&
+              (h.size == 512 || h.size == 1024 || h.size == 2048) && h.size >= atlas_size && h.on_edge <= 255 &&
+              h.glyph_count <= kFontGlyphTotal && finite(h.pixel_dist_scale) && h.pixel_dist_scale > 0 && finite(h.px) &&
+              finite(h.line) && finite(h.ascent) && h.reserved[0] == 0 && h.reserved[1] == 0 && h.reserved[2] == 0;
+    for (uint32_t i = 0; ok && i < kFontRanges; i++) ok = h.range_offset[i] < kFontGlyphTotal;
+    Glyph *glyphs = nullptr;
+    uint8_t *pix = nullptr;
+    if (ok) {
+      std::fseek(f, 0, SEEK_END);
+      const long len = std::ftell(f);
+      const size_t want = sizeof h + sizeof(Glyph) * kFontGlyphTotal + (size_t)h.size * h.size;
+      ok = len > 0 && (size_t)len == want; // kisa / uzun dosya: reddedilir
+      std::fseek(f, (long)sizeof h, SEEK_SET);
+    }
+    if (ok) {
+      glyphs = arena.alloc_array_zeroed<Glyph>(kFontGlyphTotal);
+      pix = arena.alloc_array_zeroed<uint8_t>((size_t)h.size * h.size);
+      ok = glyphs && pix && std::fread(glyphs, sizeof(Glyph), kFontGlyphTotal, f) == kFontGlyphTotal &&
+           std::fread(pix, 1, (size_t)h.size * h.size, f) == (size_t)h.size * h.size;
+    }
+    for (uint32_t i = 0; ok && i < kFontGlyphTotal; i++) {
+      const Glyph &g = glyphs[i];
+      ok = finite01(g.u0) && finite01(g.v0) && finite01(g.u1) && finite01(g.v1) && finite(g.xoff) && finite(g.yoff) &&
+           finite(g.w) && finite(g.h) && finite(g.advance);
+    }
+    std::fclose(f);
+    if (ok) {
+      *out = SdfAtlas{};
+      out->pixels = pix; out->size = h.size; out->padding = h.padding; out->glyph_count = h.glyph_count;
+      out->on_edge = (uint8_t)h.on_edge; out->pixel_dist_scale = h.pixel_dist_scale; out->glyphs = glyphs;
+      out->px = h.px; out->line = h.line; out->ascent = h.ascent;
+      for (uint32_t i = 0; i < kFontRanges; i++) out->range_offset[i] = h.range_offset[i];
+      *res = SdfCacheResult::Hit;
+      return true;
+    }
+  }
+  if (!font_build_sdf_atlas(arena, ttf_path, pixel_height, atlas_size, padding, out)) return false;
+  *res = existed ? SdfCacheResult::Rejected : SdfCacheResult::Built;
+  SdfCacheHeader h{};
+  h.magic = kSdfCacheMagic; h.version = kSdfCacheVersion; h.endian = kSdfCacheEndian; h.glyph_total = kFontGlyphTotal;
+  h.key = key; h.size = out->size; h.padding = out->padding; h.glyph_count = out->glyph_count; h.on_edge = out->on_edge;
+  h.pixel_dist_scale = out->pixel_dist_scale; h.px = out->px; h.line = out->line; h.ascent = out->ascent;
+  for (uint32_t i = 0; i < kFontRanges; i++) h.range_offset[i] = out->range_offset[i];
+  char tmp[1200];
+  std::snprintf(tmp, sizeof tmp, "%s.tmp%u", path, platform::fs_process_id());
+  bool saved = platform::fs_mkdir_p(cache_dir);
+  if (saved) {
+    FILE *f = std::fopen(tmp, "wb");
+    saved = f && std::fwrite(&h, sizeof h, 1, f) == 1 && std::fwrite(out->glyphs, sizeof(Glyph), kFontGlyphTotal, f) == kFontGlyphTotal &&
+            std::fwrite(out->pixels, 1, (size_t)out->size * out->size, f) == (size_t)out->size * out->size;
+    if (f && std::fclose(f) != 0) saved = false;
+    saved = saved && platform::fs_replace_file(tmp, path) == 0;
+    if (!saved) std::remove(tmp);
+  }
+  if (!saved) *res = SdfCacheResult::NotSaved;
+  return true;
+}
+
 bool Font::load_sdf(Arena &arena, renderer::Renderer &r, const char *ttf_path, float pixel_height, uint32_t atlas_size,
-                    uint32_t padding) {
+                    uint32_t padding, const char *cache_dir, SdfCacheResult *res) {
   SdfAtlas a;
-  if (!font_build_sdf_atlas(arena, ttf_path, pixel_height, atlas_size, padding, &a)) return false;
+  if (!font_sdf_atlas_cached(arena, ttf_path, pixel_height, atlas_size, padding, cache_dir, &a, res)) return false;
   glyphs_ = a.glyphs;
   for (uint32_t i = 0; i < kRanges; i++) range_offset_[i] = a.range_offset[i];
   px_ = a.px;

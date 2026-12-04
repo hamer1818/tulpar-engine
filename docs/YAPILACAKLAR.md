@@ -101,8 +101,9 @@
 - [ ] **G7** GI kare başına tek ambient örneği, sahne merkezinden (`content/scene_runtime.cpp:452-461`);
   piksel başına örnekleme "Tier 2 takip planında".
   *Kaynak:* kod yorumu · İnceleme · **İHTİYAÇ**
-- [ ] **G8** SDF yazı oyunlarda kapalı: renderer hazır (`ui_set_sdf`), yalnız testler açıyor; köprü
-  çağırmıyor.
+- [x] **G8** SDF yazı oyunlarda kapalı: renderer hazır (`ui_set_sdf`), yalnız testler açıyor; köprü
+  çağırmıyor. **Yapıldı 2026-12-04** (KOPRU §26): `eng_text` ölçek ≥ 1,5'te SDF atlasıyla. Kenar/dolu oranı 0,535'e
+  karşı bitmap 10,0. Atlas disk önbellekli: ilk açılış ~55 ms, sonra ~2 ms. Telefonda ilk açılış süresi ölçülmedi.
   *Kaynak:* İnceleme · **SIRADA** (küçük iş)
 - [ ] **G9** `rhi/shaders/wip/` (SSAO, SSR, DoF, motion blur, color grading, deferred G-buffer) derlenmiyor:
   ya bağlanır ya silinir + kapı (her shader'ın `_spv.h`'si ve renderer referansı var mı).

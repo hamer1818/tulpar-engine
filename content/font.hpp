@@ -62,6 +62,24 @@ struct SdfAtlas {
 // false: dosya okunamadi, arena dolu ya da glifler sigmadi.
 bool font_build_sdf_atlas(Arena &arena, const char *ttf_path, float pixel_height, uint32_t atlas_size, uint32_t padding, SdfAtlas *out);
 
+// SDF ATLAS DISK ONBELLEGI (G8). Kurulum stb'nin glif basina SDF hesabi yuzunden pahali (236 glif, 32 px, pay 8:
+// 57,7 ms, 2026-12-04 RTX 5080 makinesinin CPU'su; telefonda katlari beklenir, OLCULMEDI). Atlas bir kez kurulur,
+// `<cache_dir>/sdf_<anahtar>.bin`e yazilir. Anahtar: TTF ICERIGI + px + atlas kenari + pay + aralik tablolari + bicim
+// surumu (FNV-1a 64), yani yazi tipi ya da ayar degisince eski dosya kendiliginden gecersiz. Okuma her alani dogrular
+// (sihir, surum, anahtar, boyut tam esit, uv [0,1], sonlu sayilar); uymayan dosya REDDEDILIR ve atlas yeniden kurulup
+// uzerine yazilir. Yazma gecici dosya + atomik yerine koyma.
+enum class SdfCacheResult : uint8_t {
+  Off = 0,      // cache_dir yok: kuruldu, yazilmadi
+  Hit,          // diskten okundu
+  Built,        // yoktu: kuruldu + yazildi
+  Rejected,     // vardi ama gecersizdi (bozuk / baska anahtar): kuruldu + uzerine yazildi
+  NotSaved,     // kuruldu ama yazilamadi (dizin yok / disk dolu) — atlas yine gecerli
+};
+const char *sdf_cache_result_name(SdfCacheResult r);
+// cache_dir null/bos: font_build_sdf_atlas ile ayni. path_out (istege bagli): onbellek dosyasinin yolu.
+bool font_sdf_atlas_cached(Arena &arena, const char *ttf_path, float pixel_height, uint32_t atlas_size, uint32_t padding,
+                           const char *cache_dir, SdfAtlas *out, SdfCacheResult *res, char *path_out = nullptr, size_t path_cap = 0);
+
 // SDF KALITE OLCUMU (CPU; GPU gerekmez). Ayni glifi ayni hedef cozunurlukte
 // iki yolla yeniden kurar ve yuksek cozunurluklu GERCEK rasterle karsilastirir:
 //   1. bitmap atlas: kapsama degeri bilineer buyutulur (bugunku yol),
@@ -84,8 +102,9 @@ public:
   // SDF atlasi yukler (dortgen geometrisi ayni; DOKU ARTIK KAPSAMA DEGIL).
   // Cizim icin SDF'i cozen bir shader gerekir — sdf() true iken bitmap
   // shader'i kullanmak metni sismis/bulanik gosterir.
+  // cache_dir verilirse atlas disk onbelleginden (font_sdf_atlas_cached); res neyin oldugunu soyler.
   bool load_sdf(Arena &arena, renderer::Renderer &r, const char *ttf_path, float pixel_height, uint32_t atlas_size = 1024,
-                uint32_t padding = 8);
+                uint32_t padding = 8, const char *cache_dir = nullptr, SdfCacheResult *res = nullptr);
   bool sdf() const { return sdf_; }
   uint8_t sdf_on_edge() const { return sdf_on_edge_; }
   float sdf_pixel_dist_scale() const { return sdf_pixel_dist_scale_; }

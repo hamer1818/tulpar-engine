@@ -590,7 +590,7 @@ double teng_text_width(const char *s, double scale);
 // Ceviri metni tablosu + shaping'li font (OpenType bitisik bicim, bidi). add'ler ONCE, load bir kez, kare disinda.
 int teng_text_table_add(const char *s);       // 1 eklendi, 0 hata (dolu / zaten yuklu)
 int teng_text_table_load(void);               // 1 kuruldu; sonra eng_text kapsanan metni shaping'le cizer
-int teng_text_shaped_stat(int which);         // 0 shaping'le cizilen, 1 eski fonta dusen, 2 atlas glif sayisi
+int teng_text_shaped_stat(int which);         // 0 shaping'le cizilen, 1 eski fonta dusen, 2 atlas glif sayisi, 3 SDF'le cizilen buyuk metin (G8)
 
 // --- anlik-kip (immediate mode) arayuz: menu / ayar / duraklat ---------------
 // Motorda YENI cizim yolu YOK: her sey teng_rect + teng_text uzerine kurulur.

@@ -478,6 +478,16 @@ struct Bridge {
   content::Font font;
   bool font_ok = false;
   char font_path[512] = {};
+  // G8 SDF METIN: buyutulmus HUD metni (olcek >= kSdfTextMinScale: baslik, skor) bitmap atlasin buyutulmesiyle
+  // BULANIK cizilirdi. Ayni yazi tipinin SDF atlasi init'te kurulur, o metinler SDF boru hattiyla cizilir
+  // (content_sdf_atlas_is_sharper_when_magnified: 8x'te kenar 0,12 px / bitmap 1,91 px). Normal boy bitmap'te kalir.
+  // TULPAR_ENGINE_SDF_TEXT=0 kapatir (pozitif kontrol).
+  content::Font font_sdf;
+  bool font_sdf_ok = false;
+  bool sdf_reason_warned = false;
+  uint64_t sdf_text_draws = 0;
+  float sdf_build_ms = 0;
+  content::SdfCacheResult sdf_cache = content::SdfCacheResult::Off;
   // SHAPING'LI FONT (2026-11-25, KOPRU §metin): oyunun ceviri tablosu teng_text_table_add ile toplanir,
   // teng_text_table_load o metinlerin gliflerinden ShapedFont kurar (Arapca bitisik bicim, sagdan sola sira). HUD
   // metninin BUTUN glifleri bu atlastaysa shaping'le cizilir, degilse kod noktasi fontuna (font) duser.
@@ -855,6 +865,18 @@ struct Bridge {
   uint32_t last_draws = 0, last_lights = 0;
 };
 Bridge *g = nullptr; // teng_init'te statik depodan kurulur (buyuk nesne; yigina sigmaz)
+
+// G8 SDF metin. 32 px atlas + 8 px pay: 1,5x'ten itibaren bitmap buyutmesi gozle bulaniklasiyor, SDF kenari 8x'te bile
+// ~0,1 px (content_sdf_atlas_is_sharper_when_magnified). Esik altinda bitmap: 1x'te SDF'in kazanci yok, ince glifte
+// kenar hafif kalinlasir.
+constexpr float kSdfTextPx = 32.0f;
+constexpr uint32_t kSdfTextPad = 8;
+constexpr float kSdfTextMinScale = 1.5f;
+static bool hud_text_sdf(const Bridge &b, float scale) { return b.font_sdf_ok && scale >= kSdfTextMinScale; }
+static uint32_t font_missing(const Bridge &b) { return b.font.missing_count() + (b.font_sdf_ok ? b.font_sdf.missing_count() : 0u); }
+static uint32_t font_first_missing(const Bridge &b) {
+  return b.font.missing_count() ? b.font.first_missing() : (b.font_sdf_ok ? b.font_sdf.first_missing() : 0u);
+}
 alignas(16) unsigned char g_storage[sizeof(Bridge)];
 // Son kapanista cihaz yikilmadan HEMEN once canli havuzsuz Vulkan nesnesi
 // (teng_vk_live). Bridge'in DISINDA: kapanis Bridge'i sifirliyor (Tuzaklar 8ct).
@@ -1519,7 +1541,14 @@ void render_frame() {
       b.ren.ui_set_atlas(b.font_ok ? b.font.atlas() : renderer::MaterialHandle{}); // ui_rect fontun beyaz texel'ini ister
     } else if (b.font_ok) {
       if (b.shaped_ok) b.shaped_fallbacks++;
-      b.font.draw(b.ren, c.x, c.y, b.hud_text + c.text_off, c.rgba, c.scale);
+      if (hud_text_sdf(b, c.scale)) {
+        b.ren.ui_set_atlas(b.font_sdf.atlas());
+        b.ren.ui_set_sdf(true);
+        b.font_sdf.draw(b.ren, c.x, c.y, b.hud_text + c.text_off, c.rgba, c.scale * b.font.height() / b.font_sdf.height());
+        b.ren.ui_set_sdf(false);
+        b.ren.ui_set_atlas(b.font.atlas());
+        b.sdf_text_draws++;
+      } else b.font.draw(b.ren, c.x, c.y, b.hud_text + c.text_off, c.rgba, c.scale);
     }
   }
   if (clip_n > 0) { BERR("teng_ui_clip: kare sonunda %u kirpma acik kaldi (teng_ui_clip_end eksik)", clip_n); }
@@ -1541,10 +1570,16 @@ void render_frame() {
       }
     }
   }
-  // Fontta olmayan kod noktasi '?' cizildi (Geri bildirim #20): ILK seferde UYARI.
-  if (b.font_ok && b.font.missing_count() && !b.font_missing_warned) {
+  // Fontta olmayan kod noktasi '?' cizildi (Geri bildirim #20): ILK seferde UYARI. Iki atlas (bitmap + SDF) TEK sayac.
+  if (b.font_ok && font_missing(b) && !b.font_missing_warned) {
     b.font_missing_warned = true;
-    blog(1, "UYARI font: U+%04X fontta yok, '?' cizildi (kapsam: ASCII, Latin-1, Turkce, U+2010..U+2026; content/font.hpp)", b.font.first_missing());
+    blog(1, "UYARI font: U+%04X fontta yok, '?' cizildi (kapsam: ASCII, Latin-1, Turkce, U+2010..U+2026; content/font.hpp)", font_first_missing(b));
+    g_log.warnings++;
+  }
+  // SDF istendi ama boru hatti kurulamadi: metin bitmap boru hattiyla SDF atlasini ornekler (sisman). Bir kez soyle.
+  if (b.font_sdf_ok && !b.sdf_reason_warned && b.ren.ui_stats().sdf_reason[0]) {
+    b.sdf_reason_warned = true;
+    blog(1, "UYARI font SDF: %s — buyuk metin dogru cizilmiyor", b.ren.ui_stats().sdf_reason);
     g_log.warnings++;
   }
   b.last_draws = drawn; b.last_lights = lights + b.srt.stats().lights;
@@ -1957,6 +1992,36 @@ int teng_init(const char *title, int width, int height) {
       BDBG("font adayi %u/%u: %s -> %s", i + 1, nc, cands[i], b.font_ok ? "YUKLENDI" : "yok");
     }
     if (b.font_ok) BINFO("font: %.0f px (HUD metni acik)", b.font.height());
+    // G8: SDF atlasi INIT'TE (kare icinde arenadan ayirmak yasak; teng_text_table_load ile ayni kural).
+    if (b.font_ok) {
+      const char *se = std::getenv("TULPAR_ENGINE_SDF_TEXT");
+      if (se && se[0] == '0') BINFO("font SDF: KAPALI (TULPAR_ENGINE_SDF_TEXT=0) — buyuk metin bitmap'ten buyutulur");
+      else {
+        // Onbellek PSO onbelleginin dizininde (ayni kok: $XDG_CACHE_HOME / ~/.cache / Android TMPDIR); PSO onbellegi
+        // kapaliysa atlas her acilista kurulur.
+        char sdf_dir[1024] = {0};
+        if (const char *pp = b.dev.pso_cache_path(); pp && *pp) {
+          std::snprintf(sdf_dir, sizeof sdf_dir, "%s", pp);
+          char *bol = std::strrchr(sdf_dir, '/');
+          if (char *ters = std::strrchr(sdf_dir, '\\'); ters && (!bol || ters > bol)) bol = ters; // Windows yolu
+          if (bol) *bol = 0; else sdf_dir[0] = 0;
+        }
+        const uint64_t t0 = platform::now_ns();
+        b.font_sdf_ok = b.font_sdf.load_sdf(b.sys, b.ren, b.font_path, kSdfTextPx, 1024, kSdfTextPad, sdf_dir, &b.sdf_cache);
+        b.sdf_build_ms = (float)((double)(platform::now_ns() - t0) / 1e6);
+        if (!b.font_sdf_ok) {
+          blog(1, "UYARI font SDF atlasi kurulamadi (%s): buyuk metin bitmap'ten buyutulur (bulanik)", b.font_path);
+          g_log.warnings++;
+        } else {
+          BINFO("font SDF: %.0f px atlas %.1f ms (%s; olcek >= %.1f metin SDF'le)", b.font_sdf.height(), b.sdf_build_ms,
+                content::sdf_cache_result_name(b.sdf_cache), kSdfTextMinScale);
+          if (b.sdf_cache == content::SdfCacheResult::NotSaved) {
+            blog(1, "UYARI font SDF: atlas onbellege yazilamadi (%s) — her acilista yeniden kurulur", sdf_dir);
+            g_log.warnings++;
+          }
+        }
+      }
+    }
     else { blog(1, "UYARI font bulunamadi (%u aday denendi): eng_text cizmez, eng_rect calisir (TULPAR_ENGINE_FONT ile yol ver)", nc); g_log.warnings++; }
   }
   b.cam_eye = {0, 8, 14}; b.cam_target = {0, 0, 0};
@@ -2955,8 +3020,9 @@ void teng_shutdown(void) {
   if (b.fsb_frames || b.dim_frames_compose || b.dim_frames_quad)
     BINFO("kapanis (arayuz katmani): %u karede tam ekran YARI SAYDAM katman (en cok %u/kare); sahne karartma %u kare compose'da (bedava), %u kare yedek dortgenle",
           b.fsb_frames, b.fsb_max, b.dim_frames_compose, b.dim_frames_quad);
-  if (b.font_ok && b.font.missing_count())
-    BINFO("kapanis (font): %u kod noktasi fontta yoktu ve '?' cizildi (ilki U+%04X)", b.font.missing_count(), b.font.first_missing());
+  if (b.font_ok && font_missing(b))
+    BINFO("kapanis (font): %u kod noktasi fontta yoktu ve '?' cizildi (ilki U+%04X)", font_missing(b), font_first_missing(b));
+  if (b.font_sdf_ok) BINFO("kapanis (font SDF): %llu buyuk metin SDF'le cizildi (atlas %.1f ms)", (unsigned long long)b.sdf_text_draws, b.sdf_build_ms);
   BINFO("kapanis (ek): sahne yukleme %u, ses %s (%u cal, %u klip, %u yok sayilan cagri)", b.scene_loads,
         b.audio_ok ? b.audio_desc : "KAPALI", b.audio_plays, b.clip_count, b.audio_off_reports);
   if (b.audio_plays_3d) {
@@ -5305,11 +5371,14 @@ void teng_image_cell(int h, int index, double x, double y, double w, double hh, 
   teng_image_uv(h, x, y, w, hh, u0, v0, u1, v1, color);
 }
 
-// HUD metin genisligi: cizimle AYNI kural (shaping'li atlas metni tamamen kapsiyorsa onun genisligi, degilse font).
+// HUD metin genisligi: cizimle AYNI kural (shaping'li atlas metni tamamen kapsiyorsa onun genisligi, degilse font;
+// buyuk olcekte SDF fontu — ortalanan baslik cizilenle ayni genislikte olculsun).
 static float hud_text_width(Bridge &b, const char *s, float sc) {
   float w = 0;
   if (b.shaped_ok && b.shaped.width_covered(s, sc, &w)) return w;
-  return b.font_ok ? b.font.text_width(s, sc) : 0.0f;
+  if (!b.font_ok) return 0.0f;
+  if (hud_text_sdf(b, sc)) return b.font_sdf.text_width(s, sc * b.font.height() / b.font_sdf.height());
+  return b.font.text_width(s, sc);
 }
 double teng_text_width(const char *s, double scale) { return g && s ? hud_text_width(*g, s, (float)(scale > 0 ? scale : 1.0)) : 0; }
 int teng_text_table_add(const char *s) {
@@ -5348,6 +5417,7 @@ int teng_text_shaped_stat(int which) {
     case 0: return (int)b.shaped_draws;
     case 1: return (int)b.shaped_fallbacks;
     case 2: return b.shaped_ok ? (int)b.shaped.atlas_glyphs() : 0;
+    case 3: return (int)b.sdf_text_draws; // G8: olcek >= kSdfTextMinScale, SDF atlasiyla
     default: return 0;
   }
 }

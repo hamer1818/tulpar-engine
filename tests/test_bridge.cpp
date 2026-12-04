@@ -4642,6 +4642,78 @@ ENGINE_TEST(bridge_font_draws_typographic_punctuation) {
   CHECK(sw > 5 && sh > sw);      // KONTROL: '?' uzun (olcu sekli ayirt ediyor)
 }
 
+// --- G8: buyuk HUD metni SDF'le (2026-12-04) --------------------------------------
+// Olcek >= 1,5 metin SDF atlasiyla cizilir. Olcu: "BOS" olcek 6'da (12 px font -> 72 px) sari; zemine gore ARA tonlu
+// (kenar) piksellerin dolu piksellere orani. SDF'te kenar ~1 px, bitmap buyutmesinde ~olcek kadar: oran belirgin
+// kucuk olmali. KONTROL: TULPAR_ENGINE_SDF_TEXT=0 ile ayni kare bitmap'ten (SDF sayaci 0, oran buyuk). Olcek 1 metin
+// SDF'e girmez; genislik iki yolda da yakin (ortalanan baslik kaymaz).
+namespace sdfkapi {
+struct Olcu { int dolu = 0, ara = 0; };
+Olcu olc(const char *ad) {
+  static uint8_t px[kW * kH * 3];
+  char shot[512];
+  tmp_template(shot, sizeof shot, ad);
+  const int fd = mkstemp(shot);
+  if (fd >= 0) close(fd);
+  uint32_t w = 0, h = 0;
+  Olcu o;
+  if (teng_screenshot(shot) == 1 && read_ppm(shot, px, kW * kH, &w, &h) == kW * kH) {
+    const int zemin = px[0]; // sol ust kose: metin yok
+    for (uint32_t i = 0; i < w * h; i++) {
+      const int r = px[i * 3], b = px[i * 3 + 2];
+      if (b > 90) continue; // sari ailesi (R=G, B~0) disi
+      if (r >= 235) o.dolu++;
+      else if (r > zemin + 25) o.ara++;
+    }
+  }
+  std::remove(shot);
+  return o;
+}
+void ciz(double olcek) {
+  teng_frame_begin();
+  teng_text("BOS", 20, 40, olcek, 0xffff00ff);
+  teng_frame_end();
+}
+} // namespace sdfkapi
+
+ENGINE_TEST(bridge_large_text_draws_sharp_with_sdf) {
+  rhi::VkApi api;
+  if (!rhi::vk_api_load(api)) { skip("Vulkan loader yok"); return; }
+  teng_log_level(1);
+  sdfkapi::Olcu o[2];
+  double gen[2] = {0, 0}, gen1[2] = {0, 0};
+  bool sdf_say[2] = {false, false};
+  for (int k = 0; k < 2; k++) {
+    if (k == 1) setenv("TULPAR_ENGINE_SDF_TEXT", "0", 1);
+    teng_set_headless(100000, nullptr);
+    if (!teng_init(k ? "sdf metin kontrol" : "sdf metin kapisi", kW, kH)) {
+      std::printf("    [bilgi] kurulum: %s\n", teng_last_error());
+      unsetenv("TULPAR_ENGINE_SDF_TEXT");
+      skip("Vulkan cihazi/kurulum yok");
+      return;
+    }
+    gen[k] = teng_text_width("BOS", 6.0);
+    gen1[k] = teng_text_width("BOS", 1.0);
+    sdfkapi::ciz(1.0); // olcek 1: SDF'e girmez (sayac 0 kalmali)
+    const int sdf1 = teng_text_shaped_stat(3);
+    sdfkapi::ciz(6.0);
+    o[k] = sdfkapi::olc(k ? "sdf_kapali" : "sdf_acik");
+    sdf_say[k] = sdf1 == 0 && teng_text_shaped_stat(3) == 1;
+    teng_shutdown();
+    if (k == 1) unsetenv("TULPAR_ENGINE_SDF_TEXT");
+  }
+  const double oran_sdf = o[0].dolu ? (double)o[0].ara / o[0].dolu : 99.0, oran_bmp = o[1].dolu ? (double)o[1].ara / o[1].dolu : 99.0;
+  std::printf("    [bilgi] olcek 6 \"BOS\": SDF dolu %d / ara %d (oran %.3f), bitmap dolu %d / ara %d (oran %.3f); genislik %.1f / %.1f px\n",
+              o[0].dolu, o[0].ara, oran_sdf, o[1].dolu, o[1].ara, oran_bmp, gen[0], gen[1]);
+  CHECK(sdf_say[0]);   // tam BIR buyuk metin SDF'le (olcek 1 cizimi sayilmadi)
+  CHECK(!sdf_say[1]);  // KONTROL: kapali -> SDF yok (sayac 0)
+  CHECK(gen1[0] == gen1[1]); // olcek 1: ayni (bitmap) yol
+  CHECK(gen[0] > 0 && std::fabs(gen[0] - gen[1]) < 0.05 * gen[1]); // ortalanan baslik kaymaz
+  if (test::gpu_is_virtual(teng_gpu_name())) { skip("sanal GPU (Apple Paravirtual, CI macOS): kenar PIKSELI gercek cihazda olculur"); return; }
+  CHECK(o[0].dolu > 500 && o[1].dolu > 300); // metin gercekten cizildi
+  CHECK(oran_sdf * 2.0 < oran_bmp);          // SDF kenari belirgin dar
+}
+
 // --- METIN SHAPING kopruye bagli (2026-11-25) ----------------------------------
 // Oyun ceviri metnini teng_text_table_add ile verir, teng_text_table_load shaping'li atlasi kurar; teng_text metnin
 // butun glifleri atlastaysa shaping'le cizer. Olcu: (1) "سلام" (4 kod noktasi) yuklemeden ONCE bir kez cizilir: eski

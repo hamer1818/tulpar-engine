@@ -1953,3 +1953,26 @@ Kapılar: `tests/test_particle_script.cpp` (renk/konum sahneden, yoğunluk 0 →
 satırı kaldırılınca KIRMIZI ölçüldü), `bridge_runs_a_scripted_game_headless` (`teng_particle_*`, hatalı çağrı başına bir
 HATA), `tools/arayuz_kapi.sh` "hazirlar" (editörde hazır seçilir → kart eklenir → oyunda 25 parçacık; kontrol: eşik 100
 → 0). Yok: derlenmiş oyunda parçacıklar hâlâ küp çiziliyor (G2).
+
+## 26. Büyük HUD metni SDF'le — kendiliğinden (G8, 2026-12-04)
+
+Betik için yeni çağrı yok: `eng_text(s, x, y, olcek, renk)` **ölçek ≥ 1,5** iken metni aynı yazı tipinin SDF atlasıyla
+çizer (başlık, skor, geri sayım). Altında bitmap atlas kalır: 1x'te SDF'in kazancı yok. HUD fontu ekran
+yüksekliğinden ölçeklenir (1080p'de 28 px, 200 px headless'te 12 px), bu yüzden büyük başlık bitmap büyütmesiyle
+bulanıklaşıyordu. Ölçüldü (RTX 5080, 2026-12-04, `bridge_large_text_draws_sharp_with_sdf`): "BOS" ölçek 6'da
+kenar/dolu piksel oranı SDF 0,535, bitmap 10,0. `eng_text_width` aynı kuralla ölçer: iki yolda genişlik aynı
+(130,4 px), ortalanan başlık kaymaz.
+
+- Atlas init'te kurulur (kare içinde arenadan ayırmak yasak): 32 px, 8 px pay, 1024². Kurulum stb'nin glif başına
+  SDF hesabı yüzünden ~55 ms (236 glif, masaüstü CPU). Bu yüzden **disk önbelleği** var:
+  `<PSO önbellek dizini>/sdf_<anahtar>.bin` (anahtar: TTF içeriği + ayarlar). Sonraki açılış diskten 1,4–2,5 ms.
+  Bozuk ya da kısa dosya reddedilir ve yeniden yazılır. PSO önbelleği kapalıysa (`TULPAR_ENGINE_PSO_CACHE=0`) atlas
+  her açılışta kurulur. Telefonda ilk açılış süresi ÖLÇÜLMEDİ.
+- `TULPAR_ENGINE_SDF_TEXT=0` kapatır (pozitif kontrolün yolu). `eng_text_shaped_stat(3)`: SDF'le çizilen büyük metin
+  sayısı.
+- Shaping'li çeviri metni (§23) SDF'e girmez (kendi atlası). Eksik glif uyarısı iki atlası tek sayaçla sayar.
+- SDF boru hattı kurulamazsa bir kez UYARI basılır (`UiStats::sdf_reason`).
+
+Kapılar: `bridge_large_text_draws_sharp_with_sdf`: ölçek 1 SDF'e girmez, kapalıyken sayaç 0. Mutasyon: `ui_set_sdf`
+çağrısı kaldırılınca kapı KIRMIZI (dolu 0 / ara 10 135). Ayrıca `content_sdf_atlas_is_sharper_when_magnified` ve
+`renderer_ui_sdf_sampling_keeps_edge_sharp`.
