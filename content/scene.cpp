@@ -224,6 +224,13 @@ void write_entity(Out &o, const SceneEntity &e) {
     // asagidaki `ilkel` satirindaki prosedurel mesh'ten cizilir.
     o.puts("  model kaynak "); o.num(e.asset); o.ch(' '); o.vec(e.tint); o.ch('\n');
   }
+  // E13 (Tuzaklar 8fe): modelsiz yuzeyin (arazi / voksel / su / cokgen) rengi. Oyun v18'den beri bu rengi cizer;
+  // satir yokken renk YALNIZ model satirinda yaziliyordu, yani arazi rengi kaydet-ac'ta sessizce beyaza donuyordu.
+  // Yalniz varsayilandan (beyaz) farkliysa: eski sahnelerin baytlari degismez.
+  if (!(e.components & kSceneModel) && (e.components & (kSceneTerrain | kSceneVoxel | kSceneWater | kScenePoly)) &&
+      (e.tint.x != 1.0f || e.tint.y != 1.0f || e.tint.z != 1.0f)) {
+    o.puts("  renk "); o.vec(e.tint); o.ch('\n');
+  }
   // `ilkel` ve `malzeme` bir bilesen DEGIL, model alanlarinin uzantisi — ve
   // ikisi de yalniz VARSAYILANDAN FARKLIYSA yazilir. Sebep kanonik bicim
   // kapisi (scene_file_editor_sahne_is_canonical): mevcut editor.sahne'de her
@@ -466,7 +473,9 @@ bool scene_entity_equal(const SceneEntity &a, const SceneEntity &b) {
       a.parent != b.parent || a.flags != b.flags || a.components != b.components)
     return false;
   const uint32_t c = a.components;
-  if ((c & kSceneModel) && (a.asset != b.asset || !veq(a.tint, b.tint))) return false;
+  if ((c & kSceneModel) && a.asset != b.asset) return false;
+  // E13: modelsiz yuzeyin rengi de kaydedilir (`renk` satiri), yani esitlikte de olculur.
+  if ((c & (kSceneModel | kSceneTerrain | kSceneVoxel | kSceneWater | kScenePoly)) && !veq(a.tint, b.tint)) return false;
   if ((c & kSceneAnim) && (a.clip != b.clip || !feq(a.phase, b.phase) || !feq(a.speed, b.speed) || a.anim_mode != b.anim_mode ||
                            std::strcmp(a.anim_ctrl, b.anim_ctrl) != 0)) return false;
   if ((c & kSceneLight) && (!veq(a.light_color, b.light_color) || !feq(a.light_intensity, b.light_intensity) || !feq(a.light_radius, b.light_radius) ||
@@ -802,7 +811,7 @@ bool scene_parse(const char *text, size_t len, SceneDesc *out, SceneError *err) 
   uint32_t seen_keys = 0; // bilesen olmayan satirlar (yineleme yasak)
   enum : uint32_t {
     kKonum = 1u << 0, kDonus = 1u << 1, kOlcek = 1u << 2, kEbeveyn = 1u << 3,
-    kBayrak = 1u << 4, kIlkel = 1u << 5, kMalzeme = 1u << 6, kMalzemeDoku = 1u << 7
+    kBayrak = 1u << 4, kIlkel = 1u << 5, kMalzeme = 1u << 6, kMalzemeDoku = 1u << 7, kRenk = 1u << 8
   };
   // Ebeveyn satirlari: ILERI referans serbest oldugu icin gecerlilik ancak
   // dosya bitince olculebilir; hata yine de DOGRU satiri gostersin diye her
@@ -832,6 +841,9 @@ bool scene_parse(const char *text, size_t len, SceneDesc *out, SceneError *err) 
     if (in_entity) {
       if (tok_is(t[0], "son")) {
         if (n != 1) return p.fail("'son' tek basina olmali");
+        // `renk` yalniz modelsiz yuzeyde: model rengini `model` satiri tasir, iki kaynak birbirini sessizce ezmesin.
+        if ((seen_keys & kRenk) && ((seen_comp & kSceneModel) || !(seen_comp & (kSceneTerrain | kSceneVoxel | kSceneWater | kScenePoly))))
+          return p.fail("renk satiri yalniz modelsiz arazi/voksel/su/cokgende (model rengi model satirinda)");
         const uint32_t at = out->entity_count;
         if (!out->insert_entity(at, cur)) return p.fail("cok fazla varlik");
         parent_line[at] = cur_parent_line;
@@ -906,6 +918,10 @@ bool scene_parse(const char *text, size_t len, SceneDesc *out, SceneError *err) 
         if (!p.num(t[1], &cur.metallic) || !p.num(t[2], &cur.roughness) || !p.num(t[3], &cur.reflectance) ||
             !p.vec(t + 4, &cur.emissive) || !p.num(t[7], &cur.emissive_strength))
           return false;
+      } else if (tok_is(t[0], "renk")) {
+        if (n != 4 || (seen_keys & kRenk)) return p.fail("renk r g b (bir kez)");
+        seen_keys |= kRenk;
+        if (!p.vec(t + 1, &cur.tint)) return false;
       } else if (tok_is(t[0], "malzeme_doku")) {
         if (n != 7 || (seen_keys & kMalzemeDoku)) return p.fail("malzeme_doku renk normal orm isima normal_olcek ao (bir kez)");
         seen_keys |= kMalzemeDoku;

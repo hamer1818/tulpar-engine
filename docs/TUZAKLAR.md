@@ -3042,3 +3042,22 @@ kalırsa da KIRMIZI. Pozitif kontrol: eski blob derleyicisine karşı 9 sis alan
 ve gün saati (G4) gerekçeli muaf; her koşumda sayılır.
 **Kural:** "editörde görünüyor" kaydedildiği anlamına gelmez, kaydedildiği de oyunda olduğu anlamına gelmez. Bir
 özelliğin önizlemesi oyunun kullandığı yoldan geçmiyorsa (burada: ortam ışığı karıştırması), önizleme bir yalandır.
+
+### 8fe. Malzeme kartı arazide "çalışıyordu" — oyun tür başına sabit malzeme çiziyordu, renk dosyaya bile yazılmıyordu
+**Belirti (2026-12-04, YAPILACAKLAR E13):** editörde arazi, voksel, su ve modelsiz çokgen varlığın rengi ve PBR
+değerleriyle çiziliyordu. Arazi oluşturulunca yeşil, su mavi geliyordu. Derlenmiş oyunda hepsi tür başına sabit
+malzemeyle çiziliyordu (arazi gri 0,7): malzeme kartının bu bileşenlerde oyunda hiçbir etkisi yoktu.
+**Kök sebep:** dört kat, her biri ötekini gizliyordu. (1) Blob yalnız model çizim kaydına (`SceneBlobDraw`) renk/PBR
+yazıyordu; yüzey bileşenleri için kayıt yoktu. (2) `.sahne` yazıcısı `tint`i yalnız `model` satırında yazıyordu: blob
+taşısa bile modelsiz arazinin rengi kaydet-aç'ta sessizce beyaza dönerdi. Blob testi `SceneDesc`'ten derlediği için bunu
+göremezdi; metin yolu ayrıca ölçülmeli. (3) Oyun ışıma rengini sRGB'de şiddetle çarpıp tek alana koyuyordu, editör
+doğrusal uzayda çarpıyordu: aynı değerler iki yerde farklı parlaklık veriyordu. (4) `hidden_` / `undrawn_` denetimi yalnız
+model dalındaydı: gizlenen arazi, voksel ve su oyunda çizilmeye devam ediyordu.
+**Düzeltme:** blob v18 `SceneBlobSurface` (varlık sırasında, düşmanca kayıt reddi: sonlu olmayan değer, sıra, ayrılmış
+alan); `scene_blob_has_surface` editör/derleyici/test için tek kural. `SceneRuntime` her yüzeye kendi malzemesini kurar
+(tür malzemesi yalnız yedek), ışıma rengi ve şiddeti ayrı. `.sahne`'ye `renk r g b` satırı (yalnız modelsiz yüzeyde ve
+beyaz değilse; modelli varlıkta ya da yüzeysiz varlıkta RED: iki renk kaynağı birbirini sessizce ezmesin). Editörün doku
+kuralı (`doku_uygulanir`) runtime'la aynı. Pozitif kontroller: sabit malzeme + eski ışıma kuralına dönünce 3 kontrol
+KIRMIZI (iki arazi de 168,168); yazıcıdan `renk` satırı kalkınca 3 kontrol KIRMIZI.
+**Kural:** editör bir alanı düzenletiyorsa üç yolu da ayrı ölç: metne yazılıyor mu (kaydet-aç), blob'a giriyor mu,
+oyun onu çiziyor mu. Biri eksikse kart bir yalandır (8fd'nin kardeşi: orada dünya alanları, burada varlık alanları).

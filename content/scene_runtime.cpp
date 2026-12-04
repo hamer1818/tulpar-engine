@@ -19,17 +19,24 @@ namespace {
 Vec3 v3(const float *f) { return {f[0], f[1], f[2]}; }
 Quat q4(const float *f) { return {f[0], f[1], f[2], f[3]}; }
 
-// Cizim kaydindaki malzeme alanlari -> renderer::PbrParams. DIKKAT: PbrParams'ta
-// `emissive_strength` YOK (emissive dogrudan dogrusal terim olarak ekleniyor),
-// o yuzden siddet burada renge CARPILIR — degeri ayri bir alanda tasiyip
-// kullanmamak sessiz veri kaybi olurdu.
-renderer::PbrParams pbr_of(const SceneBlobDraw &d) {
+// Kayittaki malzeme alanlari -> renderer::PbrParams. Isima rengi YAZAR sRGB'si, siddet AYRI alan: renderer rengi
+// dogrusala cevirip siddetle DOGRUSAL uzayda carpar (write_material_ubo) — editor de boyle verir. Eskiden burada
+// siddet sRGB renge carpiliyordu (yorum "PbrParams'ta siddet yok" diyordu, bayatti): siddet 1 degilken oyunun
+// isimasi editordekinden farkliydi (srgb_to_linear dogrusal degil; Tuzaklar 8fe).
+renderer::PbrParams pbr_fields(float metallic, float roughness, float reflectance, const float *emissive, float strength) {
   renderer::PbrParams p;
-  p.metallic = d.metallic;
-  p.roughness = d.roughness;
-  p.reflectance = d.reflectance;
-  p.emissive = Vec3{d.emissive[0], d.emissive[1], d.emissive[2]} * d.emissive_strength;
+  p.metallic = metallic;
+  p.roughness = roughness;
+  p.reflectance = reflectance;
+  p.emissive = Vec3{emissive[0], emissive[1], emissive[2]};
+  p.emissive_strength = strength;
   return p;
+}
+renderer::PbrParams pbr_of(const SceneBlobDraw &d) {
+  return pbr_fields(d.metallic, d.roughness, d.reflectance, d.emissive, d.emissive_strength);
+}
+renderer::PbrParams pbr_of(const SceneBlobSurface &s) {
+  return pbr_fields(s.metallic, s.roughness, s.reflectance, s.emissive, s.emissive_strength);
 }
 
 } // namespace
@@ -307,7 +314,6 @@ bool SceneRuntime::init(Arena &arena, renderer::Renderer &r, const SceneBlobView
     water_meshes_[i] = renderer::MeshHandle{};
     poly_meshes_[i] = renderer::MeshHandle{};
     entity_mats_[i] = renderer::MaterialHandle{};
-    terrain_own_mat_[i] = false;
   }
 
   // Buradan asagisi TAMAMEN GPU: prosedurel mesh'ler ve malzemeler. Cihazsiz
@@ -447,20 +453,23 @@ bool SceneRuntime::init(Arena &arena, renderer::Renderer &r, const SceneBlobView
     doku_bagla(entity_mats_[d.entity], view.material_of(d.entity));
     k++;
   }
+  // v18 (E13): arazi / voksel / su / modelsiz cokgen VARLIGIN kendi malzemesiyle (renk + PBR; arazi ve cokgende dokular).
+  // Editor ayni kuralla cizer. Eskiden tur basina sabit malzeme vardi (arazi gri 0,7): kart oyunda etkisizdi (8fe).
+  // Model kaydi olan varligin malzemesi yukarida kuruldu (ayni degerler), yeniden kurulmaz.
+  for (uint32_t i = 0; i < view.h->surface_count; i++) {
+    const SceneBlobSurface &su = view.surfaces[i];
+    if (su.entity >= kSceneMaxEntities || entity_mats_[su.entity].valid()) continue;
+    if (k >= kSceneMaxEntities) { stats_.materials_failed++; continue; }
+    entity_mats_[su.entity] = malzeme(mat_pool_[k++], pbr_of(su));
+    // H4: voksel / suya doku UYGULANMAZ (editor de uygulamaz); yalniz arazi ve cokgen. nullptr havuz yuvasini temizler.
+    const uint32_t c = view.entities[su.entity].components;
+    doku_bagla(entity_mats_[su.entity], (c & (kSceneTerrain | kScenePoly)) ? view.material_of(su.entity) : nullptr);
+  }
+  // Yedek: yuzey kaydi kurulamayan (havuz dolu) varlik eski tur malzemesiyle cizilir (sayildi: materials_failed).
   if (view.h->terrain_count) {
     renderer::PbrParams p; p.metallic = 0.1f; p.roughness = 0.9f;
     terrain_mat_ = malzeme(terrain_pool_, p);
     doku_bagla(terrain_mat_, nullptr); // ortak arazi malzemesi hep dokusuz (havuz yuvasi onceki sahneden kalmis olabilir)
-    // H4: dokulu arazi ortak malzemeyi BOZMASIN diye kendi yuvasini havuzdan alir (ayni sabit PBR, yalniz dokular farkli).
-    for (uint32_t i = 0; i < view.h->terrain_count; i++) {
-      const uint32_t ent = view.terrains[i].entity;
-      const SceneBlobMaterial *ma = view.material_of(ent);
-      if (!ma || ent >= kSceneMaxEntities) continue;
-      if (k >= kSceneMaxEntities) { stats_.materials_failed++; continue; }
-      const renderer::MaterialHandle tm = malzeme(mat_pool_[k++], p);
-      doku_bagla(tm, ma);
-      if (tm.valid()) { terrain_own_[ent] = tm; terrain_own_mat_[ent] = true; }
-    }
   }
   if (k > mat_pool_n_) mat_pool_n_ = k;
   if (view.h->voxel_count) {
@@ -868,31 +877,26 @@ void SceneRuntime::draw(renderer::Renderer &r, Vec3 cam_pos, float time_s, const
   }
   // --- v6: prosedurel mesh'ler. Tablolar bossa hicbir sey degismez, yani
   // bilesensiz bir sahnenin kare cikisi v4 ile BIT-TAM ayni kalir.
-  for (uint32_t i = 0; i < view_.h->terrain_count; i++) {
-    const SceneBlobTerrain &t = view_.terrains[i];
-    if (!terrain_meshes_[t.entity].valid()) continue;
-    r.draw(terrain_meshes_[t.entity], terrain_own_mat_[t.entity] ? terrain_own_[t.entity] : terrain_mat_, entity_matrix(t.entity, ph),
-           Vec3{0.7f, 0.7f, 0.7f});
+  // v18 (E13): varligin kendi malzemesi + rengi (yuzey kaydi); kurulamadiysa eski tur malzemesi + sabit renk.
+  // Gizlenen (eng_set_visible) varligin arazisi / vokseli / suyu da CIZILMEZ (eskiden yalniz modeller ve cokgen gizleniyordu).
+  auto yuzey = [&](uint32_t ent, const renderer::MeshHandle &mesh, renderer::MaterialHandle yedek, Vec3 yedek_renk) {
+    if (ent >= kSceneMaxEntities || hidden_[ent] || undrawn_[ent] || !mesh.valid()) return;
+    const SceneBlobSurface *su = view_.surface_of(ent);
+    if (su && entity_mats_[ent].valid()) r.draw(mesh, entity_mats_[ent], entity_matrix(ent, ph), v3(su->tint));
+    else r.draw(mesh, yedek, entity_matrix(ent, ph), yedek_renk);
     stats_.draws++;
-  }
-  for (uint32_t i = 0; i < view_.h->voxel_count; i++) {
-    const SceneBlobVoxel &v = view_.voxels[i];
-    if (!voxel_meshes_[v.entity].valid()) continue;
-    r.draw(voxel_meshes_[v.entity], voxel_mat_, entity_matrix(v.entity, ph), Vec3{0.8f, 0.8f, 0.8f});
-    stats_.draws++;
-  }
+  };
+  for (uint32_t i = 0; i < view_.h->terrain_count; i++)
+    yuzey(view_.terrains[i].entity, terrain_meshes_[view_.terrains[i].entity], terrain_mat_, Vec3{0.7f, 0.7f, 0.7f});
+  for (uint32_t i = 0; i < view_.h->voxel_count; i++)
+    yuzey(view_.voxels[i].entity, voxel_meshes_[view_.voxels[i].entity], voxel_mat_, Vec3{0.8f, 0.8f, 0.8f});
   for (uint32_t i = 0; i < view_.h->poly_count; i++) {   // P2: model bileşeni olmayan çokgen (olan yukarıda kendi malzemesiyle)
     const uint32_t ent = view_.polys[i].entity;
-    if (ent >= kSceneMaxEntities || hidden_[ent] || undrawn_[ent] || !poly_meshes_[ent].valid() || view_.entities[ent].draw >= 0) continue;
-    r.draw(poly_meshes_[ent], poly_mat_, entity_matrix(ent, ph), Vec3{0.75f, 0.75f, 0.75f});
-    stats_.draws++;
+    if (ent >= kSceneMaxEntities || view_.entities[ent].draw >= 0) continue;
+    yuzey(ent, poly_meshes_[ent], poly_mat_, Vec3{0.75f, 0.75f, 0.75f});
   }
-  for (uint32_t i = 0; i < view_.h->water_count; i++) {
-    const SceneBlobWater &w = view_.waters[i];
-    if (!water_meshes_[w.entity].valid()) continue;
-    r.draw(water_meshes_[w.entity], water_mat_, entity_matrix(w.entity, ph), Vec3{0.1f, 0.4f, 0.8f});
-    stats_.draws++;
-  }
+  for (uint32_t i = 0; i < view_.h->water_count; i++)
+    yuzey(view_.waters[i].entity, water_meshes_[view_.waters[i].entity], water_mat_, Vec3{0.1f, 0.4f, 0.8f});
   // Parcaciklar kup ilkeliyle (prims_[kPrimParticle]); malzeme varsayilan —
   // her parcacik icin ayri malzeme tutmak kare icinde ayirma demek olurdu.
   if (prims_[kPrimParticle].valid()) {

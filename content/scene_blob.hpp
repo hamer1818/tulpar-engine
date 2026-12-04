@@ -97,7 +97,9 @@ constexpr uint32_t kSceneBlobMagic = 0x4E485354u;   // "TSHN" (LE)
 // v17 (G5, 2026-12-04): SIS. Dunya sis alanlari basligin SONUNA (48 B). Eskiden sis yalniz .sahne metninde ve editorde
 // yasiyordu: blob'a girmedigi icin oyunda hic yoktu (scene_check dunya alanlarini denetlemiyordu, Tuzaklar 8fd).
 // Okuyani ayni degisiklikte: SceneBlobView::world + SceneRuntime::apply_world -> Renderer::set_fog. Eski v16 REDDEDILIR.
-constexpr uint32_t kSceneBlobVersion = 17;
+// v18 (E13, 2026-12-04): YUZEY malzemesi tablosu (SceneBlobSurface; baslik SONUNA 4 u32). Okuyani ayni degisiklikte:
+// SceneRuntime arazi/voksel/su/modelsiz cokgeni varligin kendi rengi + PBR'iyle cizer. Eski v17 REDDEDILIR.
+constexpr uint32_t kSceneBlobVersion = 18;
 constexpr uint32_t kSceneBlobEndian = 0x01020304u;
 constexpr uint32_t kSceneBlobAlign = 16;
 constexpr uint32_t kGiBlobMaxProbes = 32768; // GI sonda tablosu ust siniri (dosya formati)
@@ -180,6 +182,9 @@ struct SceneBlobHeader {
   float fog_density, fog_scattering;
   float fog_start, fog_end, fog_height_falloff, fog_base_height;
   float fog_color[3], fog_reserved0;
+  // --- v18: yuzey malzemesi (E13). Arazi / voksel / su ve modelsiz cokgen varliklarinin rengi + PBR'i. 16 bayt. ---
+  uint32_t surface_count, surface_offset;     // SceneBlobSurface[] (varlik sirasiyla)
+  uint32_t surface_reserved0, surface_reserved1;
 };
 constexpr uint32_t kSceneBlobFogOn = 1u;
 constexpr uint32_t kSceneBlobFogKnownFlags = kSceneBlobFogOn;
@@ -283,6 +288,18 @@ struct SceneBlobMaterial {
   uint32_t reserved;
 }; // 32 bayt
 static_assert(sizeof(SceneBlobMaterial) == 32, "v16 malzeme kaydi 32 bayt (dosya formati)");
+// v18 (E13): model bileseni OLMADAN cizilen yuzeylerin (arazi, voksel, su, modelsiz cokgen) rengi + PBR'i. SceneBlobDraw'in
+// malzeme alanlariyla ayni anlam (tint yazar rengi, isima siddeti ayri). Eskiden bu varliklar oyunda TUR BASINA sabit
+// malzemeyle ciziliyordu (arazi gri 0,7), editor ise varligin rengiyle: kart oyunda etkisizdi (Tuzaklar 8fe).
+struct SceneBlobSurface {
+  uint32_t entity;
+  float tint[3];
+  float metallic, roughness, reflectance;
+  float emissive[3];
+  float emissive_strength;
+  uint32_t reserved; // 0 (12 x 4 = 48 bayt, 16 hizali)
+}; // 48 bayt
+static_assert(sizeof(SceneBlobSurface) == 48, "v18 yuzey kaydi 48 bayt (dosya formati)");
 struct SceneBlobAnim {
   uint32_t entity, clip;
   float phase, speed;
@@ -482,6 +499,7 @@ struct SceneBlobView {
   const SceneBlobPoly *polys = nullptr;     // v12 (bossa nullptr)
   const SceneBlobTexture *textures = nullptr;   // v16 (bossa nullptr)
   const SceneBlobMaterial *materials = nullptr; // v16 (bossa nullptr; varlik sirasiyla)
+  const SceneBlobSurface *surfaces = nullptr;   // v18 (bossa nullptr; varlik sirasiyla)
   const SceneBlobResident *residents = nullptr;
   const uint8_t *nav = nullptr; // bake edilmis Detour verisi (SALT OKUNUR; nav_size bayt)
   const SceneBlobDagMesh *dag_meshes = nullptr;
@@ -503,6 +521,12 @@ struct SceneBlobView {
   const SceneBlobMaterial *material_of(uint32_t entity) const {
     for (uint32_t k = 0; materials && k < h->material_count; k++)
       if (materials[k].entity == entity) return &materials[k];
+    return nullptr;
+  }
+  // v18: varligin yuzey kaydi ya da nullptr (material_of ile ayni tarama).
+  const SceneBlobSurface *surface_of(uint32_t entity) const {
+    for (uint32_t k = 0; surfaces && k < h->surface_count; k++)
+      if (surfaces[k].entity == entity) return &surfaces[k];
     return nullptr;
   }
   // v15: i ARAZI TABLOSU indeksi; nullptr = yontma yok. scene_blob_open sinirini olctu.
@@ -558,6 +582,9 @@ size_t scene_blob_compile_ex(const SceneDesc &d, const SceneBlobExtras *x, void 
 // Butunluk denetimi + gorunum. Hata: err (satirsiz), false. data 16 hizali olmali.
 bool scene_blob_open(const void *data, size_t size, SceneBlobView *out, SceneError *err);
 // Dosya: derle + yaz / oku (arena, 16 hizali) + ac.
+// v18 (E13): varligin yuzey kaydi (SceneBlobSurface) olur mu: arazi / voksel / su bileseni ya da MODELSIZ cokgen.
+// Editor ayni kuralla cizer (varligin rengi + PBR'i), oyun kayittan: ikisi ayrisamaz.
+bool scene_blob_has_surface(const SceneEntity &e);
 bool scene_blob_save(Arena &scratch, const SceneDesc &d, const char *path, SceneError *err);
 bool scene_blob_save_ex(Arena &scratch, const SceneDesc &d, const SceneBlobExtras *x, const char *path, SceneError *err);
 bool scene_blob_load(Arena &arena, const char *path, SceneBlobView *out, SceneError *err);

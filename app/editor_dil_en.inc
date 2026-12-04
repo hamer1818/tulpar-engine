@@ -1077,7 +1077,7 @@
 {"Deneme: Taş / Tuğla Normal", "Sample: Stone / Brick Normal"},
 {"Deneme: Pürüzlü Tuğla ORM", "Sample: Rough Brick ORM"},
 {"Doku yüklenemedi: dosya yok ya da okunamıyor (oyunda da düz renk görünür).", "Texture could not be loaded: file missing or unreadable (the game shows flat color too)."},
-{"Bu nesne malzeme dokusu kullanmaz (glTF modeli kendi dokularıyla; voksel, su ve model bileşeni olmayan çokgen düz renkle çizilir).", "This object does not use material textures (a glTF model uses its own textures; voxels, water and polygons without a model component are drawn in flat color)."},
+{"Bu nesne malzeme dokusu kullanmaz (glTF modeli kendi dokularıyla; voksel ve su kendi rengiyle, dokusuz çizilir).", "This object does not use material textures (a glTF model uses its own textures; voxels and water are drawn in their own color, untextured)."},
 {"Doğrusal", "Linear"},
 {"Keskinleştir", "Sharpen"},
 {"Kameraya dönük", "Camera-facing"},

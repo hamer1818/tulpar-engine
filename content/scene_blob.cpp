@@ -37,10 +37,11 @@ struct Plan {
   uint32_t polys = 0;                                                                     // v12
   size_t sculpt_bytes = 0;                                                                // v15
   uint32_t materials = 0;                                                                 // v16
+  uint32_t surfaces = 0;                                                                  // v18
   size_t off_asset = 0, off_entity = 0, off_draw = 0, off_anim = 0, off_light = 0, off_body = 0, off_string = 0, off_resident = 0,
          off_nav = 0, off_dag_mesh = 0, off_dag_node = 0, off_dag_index = 0, off_dag_child = 0, off_gi = 0,
          off_particle = 0, off_terrain = 0, off_voxel = 0, off_water = 0, off_wind = 0, off_character = 0, off_script = 0,
-         off_prop = 0, off_camera = 0, off_audio = 0, off_poly = 0, off_sculpt = 0, off_texture = 0, off_material = 0, total = 0;
+         off_prop = 0, off_camera = 0, off_audio = 0, off_poly = 0, off_sculpt = 0, off_texture = 0, off_material = 0, off_surface = 0, total = 0;
 };
 // Varligin blob'a giden ozellik sayisi. SceneEntity::props sabit 16 yuvali;
 // prop_count'u scene_prop_set ve ayristirici 16'da tutuyor — buradaki kirpma
@@ -64,6 +65,7 @@ bool blob_has_material(const SceneEntity &e, const SceneDesc &d) {
     if (e.mat_tex[k] >= 0 && (uint32_t)e.mat_tex[k] < d.texture_count) return true;
   return false;
 }
+bool blob_has_surface(const SceneEntity &e) { return scene_blob_has_surface(e); }
 uint32_t blob_sculpt_count(const SceneEntity &e, uint32_t i, const SceneBlobExtras *x) {
   if (!x || e.terrain_sculpt < 0 || i >= kSceneMaxEntities || !x->terrain_sculpt[i]) return 0;
   const uint32_t w = (uint32_t)e.terrain_width, h = (uint32_t)e.terrain_height;
@@ -123,6 +125,7 @@ Plan plan_of(const SceneDesc &d, const SceneBlobExtras *x) {
     // Ozellikler bilesen bitinden bagimsiz (scene.hpp E3): bit sorulmuyor.
     p.props += entity_prop_count(e);
     if (blob_has_material(e, d)) p.materials++; // v16
+    if (blob_has_surface(e)) p.surfaces++;      // v18
     if (e.components & kSceneCamera) p.cameras++;
     if (e.components & kScenePoly) p.polys++;
     if (e.components & kSceneAudio) {
@@ -163,6 +166,7 @@ Plan plan_of(const SceneDesc &d, const SceneBlobExtras *x) {
   p.off_sculpt = o; o = align_up(o + p.sculpt_bytes);                       // v15 (yontmasiz sahnede 0 bayt)
   p.off_texture = o; o = align_up(o + sizeof(SceneBlobTexture) * d.texture_count); // v16: EN SONDA
   p.off_material = o; o = align_up(o + sizeof(SceneBlobMaterial) * p.materials);
+  p.off_surface = o; o = align_up(o + sizeof(SceneBlobSurface) * p.surfaces); // v18: EN SONDA
   p.total = o;
   return p;
 }
@@ -236,6 +240,7 @@ size_t scene_blob_compile_ex(const SceneDesc &d, const SceneBlobExtras *x, void 
   h.poly_count = p.polys; h.poly_offset = (uint32_t)p.off_poly;         // v12
   h.texture_count = d.texture_count; h.texture_offset = (uint32_t)p.off_texture; // v16
   h.material_count = p.materials; h.material_offset = (uint32_t)p.off_material;
+  h.surface_count = p.surfaces; h.surface_offset = (uint32_t)p.off_surface; // v18
   h.fog_type = d.fog_type; h.fog_flags = d.fog_enabled ? kSceneBlobFogOn : 0u; // v17
   h.fog_density = d.fog_density; h.fog_scattering = d.fog_scattering;
   h.fog_start = d.fog_start; h.fog_end = d.fog_end;
@@ -309,6 +314,8 @@ size_t scene_blob_compile_ex(const SceneDesc &d, const SceneBlobExtras *x, void 
   }
   auto *materials = reinterpret_cast<SceneBlobMaterial *>(b + p.off_material);
   uint32_t nmat = 0;
+  auto *surfaces = reinterpret_cast<SceneBlobSurface *>(b + p.off_surface); // v18
+  uint32_t nsurf = 0;
   uint32_t nd = 0, na = 0, nl = 0, nb = 0;
   uint32_t npart = 0, nterr = 0, nvox = 0, nwat = 0, nwind = 0, nchar = 0; // v6
   size_t sculpt_cursor = p.off_sculpt; // v15: yontma farklari (arazi sirasiyla)
@@ -467,6 +474,13 @@ size_t scene_blob_compile_ex(const SceneDesc &d, const SceneBlobExtras *x, void 
       ma.reserved = 0;
       materials[nmat++] = ma;
     }
+    if (blob_has_surface(e)) { // v18 (E13): yuzeyin rengi + PBR'i (SceneBlobDraw'in malzeme alanlariyla ayni)
+      SceneBlobSurface su{};
+      su.entity = i; put3(su.tint, e.tint);
+      su.metallic = e.metallic; su.roughness = e.roughness; su.reflectance = e.reflectance;
+      put3(su.emissive, e.emissive); su.emissive_strength = e.emissive_strength;
+      surfaces[nsurf++] = su;
+    }
     if (e.components & kSceneAudio) {
       SceneBlobAudio au{};
       au.entity = i;
@@ -560,6 +574,9 @@ bool scene_blob_open(const void *data, size_t size, SceneBlobView *out, SceneErr
   if (!table_ok(h->texture_offset, h->texture_count, sizeof(SceneBlobTexture), size)) return E.fail("doku tablosu sinir disi");
   if (!table_ok(h->material_offset, h->material_count, sizeof(SceneBlobMaterial), size)) return E.fail("malzeme tablosu sinir disi");
   if (h->material_count > h->entity_count) return E.fail("malzeme tablo sayisi varlik sayisindan buyuk");
+  if (!table_ok(h->surface_offset, h->surface_count, sizeof(SceneBlobSurface), size)) return E.fail("yuzey tablosu sinir disi"); // v18
+  if (h->surface_count > h->entity_count) return E.fail("yuzey tablo sayisi varlik sayisindan buyuk");
+  if (h->surface_reserved0 || h->surface_reserved1) return E.fail("yuzey basliginin ayrilmis alani sifir degil");
   if (h->camera_count > h->entity_count || h->audio_count > h->entity_count) return E.fail("kamera/ses tablo sayisi varlik sayisindan buyuk");
   if (h->particle_count) { // v9: bayrak + alt yayici siniri kayit basina
     const SceneBlobParticle *pt = reinterpret_cast<const SceneBlobParticle *>(static_cast<const uint8_t *>(data) + h->particle_offset);
@@ -603,6 +620,7 @@ bool scene_blob_open(const void *data, size_t size, SceneBlobView *out, SceneErr
   v.polys = h->poly_count ? reinterpret_cast<const SceneBlobPoly *>(b + h->poly_offset) : nullptr;
   v.textures = h->texture_count ? reinterpret_cast<const SceneBlobTexture *>(b + h->texture_offset) : nullptr; // v16
   v.materials = h->material_count ? reinterpret_cast<const SceneBlobMaterial *>(b + h->material_offset) : nullptr;
+  v.surfaces = h->surface_count ? reinterpret_cast<const SceneBlobSurface *>(b + h->surface_offset) : nullptr; // v18
   v.audios = h->audio_count ? reinterpret_cast<const SceneBlobAudio *>(b + h->audio_offset) : nullptr;
   v.strings = strings;
   for (uint32_t i = 0; i < h->resident_count; i++)
@@ -712,6 +730,16 @@ bool scene_blob_open(const void *data, size_t size, SceneBlobView *out, SceneErr
     if (!(ma.normal_scale >= -16.0f && ma.normal_scale <= 16.0f) || !(ma.occlusion >= 0.0f && ma.occlusion <= 1.0f))
       return E.fail("malzeme olcegi aralik disi ya da sonlu degil");
     if (ma.reserved) return E.fail("malzeme kaydinin ayrilmis alani sifir degil");
+  }
+  for (uint32_t i = 0; i < h->surface_count; i++) { // v18: dusmanca blob — sira artan, alanlar sonlu
+    const SceneBlobSurface &su = v.surfaces[i];
+    if (su.entity >= h->entity_count) return E.fail("yuzey kaydi tanimsiz varliga bakiyor");
+    if (i > 0 && su.entity <= v.surfaces[i - 1].entity) return E.fail("yuzey tablosu varlik sirasinda degil");
+    const float fs[] = {su.tint[0], su.tint[1], su.tint[2], su.metallic, su.roughness, su.reflectance,
+                        su.emissive[0], su.emissive[1], su.emissive[2], su.emissive_strength};
+    for (float f : fs)
+      if (!(f > -1e30f && f < 1e30f)) return E.fail("yuzey kaydinda sonlu olmayan deger");
+    if (su.reserved) return E.fail("yuzey kaydinin ayrilmis alani sifir degil");
   }
   for (uint32_t i = 0; i < h->script_count; i++)
     if (v.scripts[i].path >= h->string_size || v.scripts[i].path + v.scripts[i].path_len >= h->string_size) return E.fail("betik yolu metin disi");
@@ -1961,6 +1989,11 @@ ParticleEmitterConfig scene_particle_sub_emitter(const ParticleEmitterConfig &pa
   s.base_velocity = Vec3{0.0f, 1.5f, 0.0f};
   s.velocity_jitter = Vec3{3.0f, 3.0f, 3.0f};
   return s;
+}
+
+bool scene_blob_has_surface(const SceneEntity &e) {
+  if (e.components & (kSceneTerrain | kSceneVoxel | kSceneWater)) return true;
+  return (e.components & kScenePoly) && !(e.components & kSceneModel); // modelli cokgen SceneBlobDraw'in malzemesiyle
 }
 
 } // namespace tulpar::engine::content

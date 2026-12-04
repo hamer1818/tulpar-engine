@@ -121,6 +121,8 @@ public:
   // BIT-TAM ayni (pozitif kontrol: gi_.ok() false doner). Sis (G5) da buradan: sissiz sahne onceki
   // sahnenin sisini KAPATIR (bolum gecisi).
   void apply_world(renderer::Renderer &r) const;
+  // Varligin cizim malzemesi (model kaydi ya da v18 yuzey kaydindan); yoksa gecersiz. Testler renderer::material_pbr ile okur.
+  renderer::MaterialHandle entity_material(uint32_t i) const { return i < kSceneMaxEntities ? entity_mats_[i] : renderer::MaterialHandle{}; }
   // Govdeler fizige (bir kez). Donus: eklenen govde.
   uint32_t spawn(sim::Physics &ph);
   void despawn(sim::Physics &ph);
@@ -241,8 +243,7 @@ private:
   // Cizim kaydi basina PBR malzemesi (ilkel yolunda). YUKLEME aninda kurulur:
   // kare icinde create_material cagirmak ayirma demek olurdu.
   renderer::MaterialHandle entity_mats_[kSceneMaxEntities] = {};
-  // Arazi / voksel / su tek renk kullaniyor, o yuzden varlik basina degil
-  // TURU basina tek malzeme yetiyor.
+  // Tur basina YEDEK malzeme (v18'den beri varliklar entity_mats_'ta kendi malzemesiyle; yedek yalniz havuz dolunca).
   renderer::MaterialHandle terrain_mat_{}, voxel_mat_{}, water_mat_{};
   // SAHNELER ARASI KALICI malzeme havuzu (Tuzaklar 8dc, 2026-10-09): renderer'da
   // malzeme silme yok; her yukleme cizim kaydi basina yeni malzeme kurunca savas
@@ -264,8 +265,6 @@ private:
   };
   TexCacheEntry tex_cache_[kTexCacheMax] = {};
   uint32_t tex_cache_n_ = 0;
-  bool terrain_own_mat_[kSceneMaxEntities] = {}; // H4: dokulu arazi kendi malzemesini kullanir (mat_pool_'dan odunc)
-  renderer::MaterialHandle terrain_own_[kSceneMaxEntities] = {};
   bool hidden_[kSceneMaxEntities] = {};
   bool undrawn_[kSceneMaxEntities] = {};
   bool posed_[kSceneMaxEntities] = {};

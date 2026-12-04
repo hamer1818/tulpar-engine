@@ -1334,12 +1334,11 @@ renderer::TextureHandle sahne_dokusu(EditorState &st, renderer::Renderer &ren, i
   o.srgb = srgb; o.mtime = mt; o.size = sz; o.h = h;
   return st.doku_memo[ti][s] = h;
 }
-// Oyunda malzeme dokusu bu varliga uygulanir mi (SceneRuntime: cizim kaydi olan ilkel/cokgen ve arazi). glTF modeli kendi
-// malzemeleriyle, model bileseni olmayan cokgen ortak gri malzemeyle, voksel/su tur malzemesiyle cizilir: dokusuz.
+// Oyunda malzeme dokusu bu varliga uygulanir mi (SceneRuntime: cizim kaydi olan ilkel/cokgen, arazi ve v18'den beri modelsiz
+// cokgen). glTF modeli kendi malzemeleriyle, voksel/su varligin rengi + PBR'iyle ama DOKUSUZ cizilir.
 bool doku_uygulanir(const SceneEntity &e) {
-  if (e.components & content::kSceneTerrain) return true;
-  if (!(e.components & content::kSceneModel)) return false;
-  return e.primitive >= 0 || (e.components & content::kScenePoly);
+  if (e.components & (content::kSceneTerrain | content::kScenePoly)) return true;
+  return (e.components & content::kSceneModel) && e.primitive >= 0;
 }
 // Varligin malzeme dokulari (SceneRuntime::init'teki doku_bagla ile AYNI kural: ORM yoksa AO yok).
 void malzeme_dokulari(EditorState &st, renderer::Renderer &ren, const SceneEntity &e, renderer::PbrTextures *tex,
@@ -7301,7 +7300,7 @@ int editor_run(const EditorOptions &opts, const EditorHost *host) {
               track_edit(st, e, si, prop_float("Karartma G\xC3\xBC" "c\xC3\xBC (AO)", &e.mat_occlusion, 0.02f, 0.0f, 1.0f, "%.2f"));
               doku_secici(st, si, content::kMatTexEmissive, "I\xC5\x9F\xC4\xB1ma Dokusu");
               if (!doku_uygulanir(e))
-                component_warning("Bu nesne malzeme dokusu kullanmaz (glTF modeli kendi dokular\xC4\xB1yla; voksel, su ve model bile\xC5\x9F" "eni olmayan \xC3\xA7okgen d\xC3\xBCz renkle \xC3\xA7izilir).");
+                component_warning("Bu nesne malzeme dokusu kullanmaz (glTF modeli kendi dokular\xC4\xB1yla; voksel ve su kendi rengiyle, dokusuz \xC3\xA7izilir).");
               prop_end();
             }
 
@@ -11595,30 +11594,9 @@ int editor_run(const EditorOptions &opts, const EditorHost *host) {
       // Secili varlik KENDI rengiyle cizilir; secim koseli parantezle gosterilir (asagida, gizmolardan
       // once). Eskiden sel ? sari : e.tint idi: secili iken renk degistirmek gorunmuyordu (2026-11-11).
       const bool sel = st.sel.contains((int32_t)i);
-      Vec3 tint = e.tint;
-      if (st.scene.fog_enabled) {
-        const Vec3 e_pos{m.m[3][0], m.m[3][1], m.m[3][2]};
-        const float dist = length(e_pos - c_pos);
-        float f = 0.0f;
-        if (st.scene.fog_type == 0) { // Linear Fog
-          if (st.scene.fog_end > st.scene.fog_start) {
-            f = (dist - st.scene.fog_start) / (st.scene.fog_end - st.scene.fog_start);
-          } else {
-            f = dist >= st.scene.fog_start ? 1.0f : 0.0f;
-          }
-        } else if (st.scene.fog_type == 1) { // Exponential
-          f = 1.0f - std::exp(-dist * st.scene.fog_density);
-        } else if (st.scene.fog_type == 2) { // Exp2
-          float d = dist * st.scene.fog_density;
-          f = 1.0f - std::exp(-d * d);
-        } else { // Height fog
-          float h = e_pos.y - st.scene.fog_base_height;
-          float h_falloff = std::exp(-std::max(h, 0.0f) * st.scene.fog_height_falloff);
-          f = (1.0f - std::exp(-dist * st.scene.fog_density)) * h_falloff;
-        }
-        f = std::clamp(f * st.scene.fog_density, 0.0f, 0.95f);
-        tint = tint * (1.0f - f) + st.scene.fog_color * f;
-      }
+      // G5 (Tuzaklar 8fd): burada varligin rengi kamera mesafesine gore sis rengine KARISTIRILIYORDU (ikinci sis
+      // taklidi). Gercek sis artik shader'da (apply_fog): bu karisim sisi IKI KEZ uyguluyordu ve oyunda yoktu.
+      const Vec3 tint = e.tint;
       bool drew = false;
       // Ilkel geometri glTF kaynagindan ONCE denenir: primitive >= 0 ise varlik
       // PROSEDURELDIR ve `asset` alani anlamsizdir (-1). Bu dal olmadan
@@ -11707,8 +11685,9 @@ int editor_run(const EditorOptions &opts, const EditorHost *host) {
         if (nv) {
           content::poly_soup_pad(pv, nv);
           if (ren.update_dynamic_mesh(st.poly_meshes[i], pv, content::kPolyMaxVerts)) {
-            // Model bileşeni yoksa runtime'daki gri (SceneRuntime: poly_mat_ 0.75) — e.tint o zaman anlamsız varsayılan beyaz.
-            const Vec3 ptint = (e.components & content::kSceneModel) ? tint : Vec3{0.75f, 0.75f, 0.75f};
+            // E13 (v18): modelsiz cokgen de varligin rengiyle (oyun SceneBlobSurface'tan ayni rengi okur). Eskiden burada
+            // sabit gri vardi, cunku oyun modelsiz cokgeni tur malzemesiyle ciziyordu.
+            const Vec3 ptint = tint;
             if (st.entity_mats[i].valid()) {
               renderer::PbrParams pp;
               pp.metallic = e.metallic; pp.roughness = e.roughness; pp.reflectance = e.reflectance;
@@ -11734,7 +11713,7 @@ int editor_run(const EditorOptions &opts, const EditorHost *host) {
           vp.metallic = e.metallic; vp.roughness = e.roughness; vp.reflectance = e.reflectance;
           vp.emissive = e.emissive; vp.emissive_strength = e.emissive_strength;
           ren.set_material_pbr(st.entity_mats[i], vp);
-          // H4: oyun voksel/suya malzeme dokusu UYGULAMAZ (ortak tur malzemesi) -> editor de uygulamaz, goruntu ayni kalir.
+          // H4/E13: oyun voksel/suyu varligin rengi + PBR'iyle ama dokusuz cizer -> editor de dokusuz, goruntu ayni kalir.
           ren.set_material_textures(st.entity_mats[i], renderer::PbrTextures{});
           ren.set_material_albedo(st.entity_mats[i], ren.default_texture());
           ren.draw(st.voxel_meshes[i], st.entity_mats[i], m, tint);
@@ -11749,7 +11728,7 @@ int editor_run(const EditorOptions &opts, const EditorHost *host) {
           wp.metallic = e.metallic; wp.roughness = e.roughness; wp.reflectance = e.reflectance;
           wp.emissive = e.emissive; wp.emissive_strength = e.emissive_strength;
           ren.set_material_pbr(st.entity_mats[i], wp);
-          // H4: oyun voksel/suya malzeme dokusu UYGULAMAZ (ortak tur malzemesi) -> editor de uygulamaz, goruntu ayni kalir.
+          // H4/E13: oyun voksel/suyu varligin rengi + PBR'iyle ama dokusuz cizer -> editor de dokusuz, goruntu ayni kalir.
           ren.set_material_textures(st.entity_mats[i], renderer::PbrTextures{});
           ren.set_material_albedo(st.entity_mats[i], ren.default_texture());
           ren.draw(st.water_meshes[i], st.entity_mats[i], m, tint);

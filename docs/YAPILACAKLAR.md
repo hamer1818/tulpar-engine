@@ -55,7 +55,7 @@
   seçicisi projedeki PNG/JPG'leri ve deneme dokularını (seçilince `dokular/*.png` yazılır) listeler, tek geri al
   grubu, çoklu seçime yayılır; `engine_sahnec` okunamayan dokuda durur. Kapılar: `tests/test_material_textures.cpp`
   (GPU piksel dahil; pozitif kontrol: bağlama yokken fark 0), `tests/test_editor_textures.cpp`,
-  `tools/arayuz_kapi.sh` "malzeme dokusu". Kalan: E13.
+  `tools/arayuz_kapi.sh` "malzeme dokusu". Kalan: E13 (bitti), E14.
   *Kaynak:* İnceleme (Antigravity Ö2) · **bitti** (commit: toplu commit'te)
 - [x] **H5** Rüzgâr blob'a yazılıyordu ama okuyan yoktu. **Düzeltildi 2026-12-04** (Tuzaklar 8ez eki, KOPRU §24):
   tüketici parçacıklar (`SceneRuntime` + editör önizlemesi aynı `WindSet`, yatay hız rüzgâra yaklaşır) ve betik
@@ -104,6 +104,8 @@
   denetliyor (pozitif kontrol: eski blob derleyicisinde 9 sis alanı KIRMIZI). Kapılar: `renderer_fog_fades_far_keeps_near`
   (yakın bit-tam aynı, uzak %67 sis rengine; mutasyonla 4 kontrol KIRMIZI), `bridge_scene_fog_reaches_game`,
   `scene_blob_carries_world_fog`. Mali-G72 maliyeti **ölçülmedi** (parça başına ~20 ALU işlemi, dalı kare başına tekdüze).
+  Ek (E13 sırasında): editörün varlık döngüsünde ikinci bir sis taklidi kalmıştı (varlık rengi mesafeyle sis rengine
+  karıştırılıyordu; gerçek sisle birlikte iki kez uygulanıyordu). Kaldırıldı.
 - [ ] **G6** Spot ve alan ışığı, ışık başına gölge bayrağı ve godray çalışma zamanında yok; editörde alanları
   var, blob kapısında gerekçeli muafiyetler (`tools/scene_check.py` `BLOB_MUAF`; dünya godray alanları
   `DUNYA_MUAF`, G5 ile).
@@ -226,12 +228,26 @@
   açtığı yontma yuvası geri alınır). Darbe başına fark kaydı (önce/sonra bölge) gerekiyor. Ayrıca bir oturumda
   64 yontma yuvası / 16 MB sınırı var (dolunca durum satırı söylüyor; kaydet + yeniden aç boşaltır).
   *Kaynak:* H3 (2026-12-04) · **SIRADA**
-- [ ] **E13** Arazi / voksel / su / modelsiz çokgen editörde varlığın rengi ve PBR değerleriyle (`e.tint`, metaliklik,
+- [x] **E13** Arazi / voksel / su / modelsiz çokgen editörde varlığın rengi ve PBR değerleriyle (`e.tint`, metaliklik,
   pürüzlülük) çiziliyor, oyunda ise tür başına sabit malzemeyle (arazi gri 0,7 + metal 0,1 / pürüz 0,9;
   `content/scene_runtime.cpp` `terrain_mat_`): bu bileşenlerde malzeme kartı oyunda etkisiz (H4 dokuları araziye
   uyguladı, renk/PBR kalan). Blob'daki arazi/voksel/su kaydına renk + PBR taşınmalı ya da kart bunu söylemeli.
-  Ayrıca editörün doku önbelleği oturum başına 128 (renderer'da doku silme yok): diskte değişen dosya yeni doku kurar.
-  *Kaynak:* H4 (2026-12-04) · **SIRADA**
+  *Kaynak:* H4 (2026-12-04) · **bitti** (commit: toplu commit'te)
+  **Bitti (2026-12-04, Tuzaklar 8fe):** blob v18 `SceneBlobSurface` tablosu (48 B: renk + metal/pürüz/yansıtma +
+  ışıma) modelsiz yüzey başına; `SceneRuntime` her yüzeye kendi malzemesini kurar (tür malzemesi yalnız yedek),
+  doku arazi + modelsiz çokgende (editörün `doku_uygulanir` kuralı aynı). İnceleme dört gizli bozulma daha buldu:
+  (1) `.sahne` yazıcısı rengi **yalnız `model` satırında** yazıyordu: editörün yeşile boyadığı arazi kaydet-aç'ta
+  beyaza dönüyordu (yeni `renk r g b` satırı, yalnız modelsiz yüzeyde ve beyaz değilse; eski sahnelerin baytları
+  aynı); (2) oyun ışıma rengini sRGB'de şiddetle çarpıyordu, editör doğrusalda (renk ve şiddet artık ayrı alanda);
+  (3) gizlenen / çizilmeyen arazi, voksel ve su oyunda yine çiziliyordu (`hidden_`/`undrawn_` yalnız modelde
+  bakılıyordu); (4) editör varlık döngüsünde sisi **ikinci kez** taklit ediyordu (G5'in kaçırdığı kopya). Kapılar:
+  `tests/test_surface_material.cpp` (blob bit-tam + düşmanca kayıt reddi, GPU piksel: yeşil / kırmızı arazi 4800
+  piksel, gizliyken 0; `.sahne` kaydet-aç rengi; mutasyonla 3 + 3 kontrol KIRMIZI). Uçtan uca: `.sahne` →
+  `engine_sahnec` → `engine_demo --headless` yeşil arazi (83,160,76), kırmızı (207,58,59); editör aynı sahneyi yeşil
+  çiziyor (RTX 5080, 2026-12-04).
+- [ ] **E14** Editörün doku önbelleği oturum başına 128 (renderer'da doku silme yok): diskte değişen dosya yeni
+  doku kurar, uzun oturumda tavan dolabilir (dolunca söyleniyor mu ölçülmedi).
+  *Kaynak:* H4 / E13 (2026-12-04) · **SIRADA**
 
 ## İ — İçerik hattı
 
