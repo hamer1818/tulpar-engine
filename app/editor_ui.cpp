@@ -9,6 +9,10 @@
 
 #include <dirent.h>
 
+#include <stb_image_write.h>
+
+#include "platform/fs_ops.hpp"
+
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 #include <IconsMaterialDesign.h>
@@ -1039,6 +1043,91 @@ uint32_t editor_add_asset_entity(content::SceneDesc &d, content::SceneHistory &h
   e.components = content::kSceneModel;
   e.asset = a;
   return h.add_entity(d, e) ? aops + 1u : aops;
+}
+
+uint32_t editor_scan_images(const char *scene_dir, char (*out)[content::kScenePathLen], uint32_t cap) {
+  if (!scene_dir || !*scene_dir || !out || cap == 0) return 0;
+  uint32_t n = 0;
+  auto blok = [&](const char *dir, const char *onek) {
+    DIR *dp = ::opendir(dir);
+    if (!dp) return;
+    const uint32_t bas = n;
+    for (struct dirent *de = ::readdir(dp); de; de = ::readdir(dp)) {
+      const char *nm = de->d_name;
+      if (nm[0] == '.') continue;
+      if (!ends_with_ci(nm, ".png") && !ends_with_ci(nm, ".jpg") && !ends_with_ci(nm, ".jpeg")) continue;
+      char rel[content::kScenePathLen];
+      if (std::snprintf(rel, sizeof rel, "%s%s", onek, nm) >= (int)sizeof rel) continue;
+      // Dolunca alfabetik ilk `cap` (editor_scan_assets ile ayni kural; readdir sirasina bagli degil).
+      if (n >= cap && (n == bas || std::strcmp(rel, out[n - 1]) >= 0)) continue;
+      if (n >= cap) n--;
+      uint32_t k = n;
+      while (k > bas && std::strcmp(out[k - 1], rel) > 0) { std::memcpy(out[k], out[k - 1], sizeof out[k]); k--; }
+      std::snprintf(out[k], sizeof out[k], "%s", rel);
+      n++;
+    }
+    ::closedir(dp);
+  };
+  blok(scene_dir, "");
+  char alt[1200];
+  std::snprintf(alt, sizeof alt, "%s/dokular", scene_dir);
+  blok(alt, "dokular/");
+  return n;
+}
+
+uint32_t editor_set_entity_texture(content::SceneDesc &d, content::SceneHistory &h, uint32_t ent, uint32_t slot, const char *rel,
+                                   bool *out_full) {
+  if (out_full) *out_full = false;
+  if (ent >= d.entity_count || slot >= content::kMatTexSlots) return 0;
+  uint32_t ops = 0;
+  int32_t idx = -1;
+  if (rel && *rel) {
+    if (h.add_texture(d, rel, &idx)) ops++;
+    if (idx < 0) { if (out_full) *out_full = true; return 0; }
+  }
+  if (d.entities[ent].mat_tex[slot] == idx) return ops;
+  content::SceneEntity e = d.entities[ent];
+  e.mat_tex[slot] = idx;
+  if (h.set_entity(d, ent, e)) ops++;
+  return ops;
+}
+
+namespace {
+struct PngDosya { std::FILE *f; bool ok; };
+void png_dosyaya(void *ctx, void *data, int size) {
+  PngDosya *w = static_cast<PngDosya *>(ctx);
+  if (w->ok && std::fwrite(data, 1, (size_t)size, w->f) != (size_t)size) w->ok = false;
+}
+} // namespace
+
+bool editor_write_sample_texture(const char *scene_dir, const char *rel, const uint8_t *rgba, uint32_t w, uint32_t h, char *err,
+                                 uint32_t err_cap) {
+  if (err && err_cap) err[0] = 0;
+  if (!scene_dir || !*scene_dir || !rel || !*rel || !rgba || !w || !h) {
+    if (err) std::snprintf(err, err_cap, "gecersiz arguman");
+    return false;
+  }
+  char yol[1200];
+  if (std::snprintf(yol, sizeof yol, "%s/%s", scene_dir, rel) >= (int)sizeof yol) {
+    if (err) std::snprintf(err, err_cap, "yol cok uzun");
+    return false;
+  }
+  if (platform::fs_exists(yol)) return true; // kullanicinin dosyasi: ustune yazilmaz
+  char dizin[1200];
+  std::snprintf(dizin, sizeof dizin, "%s", yol);
+  char *son = std::strrchr(dizin, '/');
+  if (son) { *son = 0; if (!platform::fs_mkdir_p(dizin)) { if (err) std::snprintf(err, err_cap, "dizin yaratilamadi: %s", dizin); return false; } }
+  std::FILE *f = std::fopen(yol, "wb");
+  if (!f) { if (err) std::snprintf(err, err_cap, "yazilamadi: %s", yol); return false; }
+  PngDosya pw{f, true};
+  const int ok = stbi_write_png_to_func(png_dosyaya, &pw, (int)w, (int)h, 4, rgba, (int)w * 4);
+  const bool kapandi = std::fclose(f) == 0;
+  if (!ok || !pw.ok || !kapandi) {
+    platform::fs_remove_file(yol); // yarim PNG birakilmaz (sonraki secim "zaten var" sanip bozuk dosyayi baglardi)
+    if (err) std::snprintf(err, err_cap, "PNG yazilamadi: %s", yol);
+    return false;
+  }
+  return true;
 }
 
 void editor_add_asset_neden(const content::SceneDesc &d, const char *file, char *out, uint32_t cap) {

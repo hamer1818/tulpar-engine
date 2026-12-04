@@ -536,9 +536,8 @@ def blob_carry(root, src):
 # --------------------------------------------------------------------------
 NOT_IN_GAME_MASK = "kSceneNotInGameMask"
 OKUYANSIZ = {
-    # Blob'a girer (SceneBlobWind) ama hicbir kod okumaz: ruzgari tuketen
-    # yaprak/vertex animasyonu yok (YAPILACAKLAR H5). Okuyan gelince maskeden cikar.
-    "kSceneWind": "blob tablosu var, okuyan yok (ruzgar tuketen shader yok)",
+    # Bos (2026-12-04): tek uye kSceneWind'di; H5 ile SceneRuntime ruzgari okuyor (parcaciklar + eng_wind) ve bit
+    # maskeden cikti. Blob'a girip okuyani olmayan yeni bir bilesen buraya GEREKCESIYLE yazilir.
 }
 
 

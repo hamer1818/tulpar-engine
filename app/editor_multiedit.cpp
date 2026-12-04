@@ -39,6 +39,10 @@ const Leaf kLeaves[] = {
     {offsetof(SceneEntity, emissive.y), sizeof(float), "emissive.y"},
     {offsetof(SceneEntity, emissive.z), sizeof(float), "emissive.z"},
     {offsetof(SceneEntity, emissive_strength), sizeof(float), "emissive_strength"},
+    // H4: doku yuvalari sahne GENELI tabloya bakar (SceneDesc::textures), baska varliga yayilmasi guvenli.
+    {offsetof(SceneEntity, mat_tex), sizeof(SceneEntity::mat_tex), "mat_tex"},
+    {offsetof(SceneEntity, mat_normal_scale), sizeof(float), "mat_normal_scale"},
+    {offsetof(SceneEntity, mat_occlusion), sizeof(float), "mat_occlusion"},
     {offsetof(SceneEntity, clip), sizeof(uint32_t), "clip"},
     {offsetof(SceneEntity, phase), sizeof(float), "phase"},
     {offsetof(SceneEntity, speed), sizeof(float), "speed"},

@@ -40,6 +40,10 @@ constexpr uint32_t kSceneMaxEntities = 256;
 constexpr uint32_t kSceneMaxAssets = 64;
 constexpr uint32_t kSceneNameLen = 32;   // NUL dahil
 constexpr uint32_t kScenePathLen = 128;  // NUL dahil
+constexpr uint32_t kSceneMaxTextures = 32;   // `doku "yol"` tablosu (malzeme dokulari, H4)
+// Malzeme doku yuvalari (SceneEntity::mat_tex). Renk yuvalari sRGB, veri yuvalari DOGRUSAL yuklenir
+// (renderer::PbrTextures sozlesmesi): ayni goruntu iki yuvada iki ayri doku olur.
+enum : uint32_t { kMatTexAlbedo = 0, kMatTexNormal = 1, kMatTexOrm = 2, kMatTexEmissive = 3, kMatTexSlots = 4 };
 constexpr uint32_t kSceneMaxTerrainSculpts = 256; // `.yontma` kayit siniri (arazi_yontma N < bu)
 // Betik alani bir AD degil YOLDUR: editor tarayicisi IKI kokten toplar (sahne
 // dizini + deponun `tulpar/` agaci) ve ikisi de ozyinelemelidir, yani deger
@@ -108,8 +112,8 @@ constexpr uint32_t kSceneComponentMask = 0x003FFFFFu;
 // OLMALI; blob'a girmeye baslayan bit buradan CIKMALI (yoksa uyari yalan soyler) --
 // tek istisna kapinin gerekceli OKUYANSIZ listesi (blob'a girer, okuyan yok).
 constexpr uint32_t kSceneNotInGameMask = kSceneNavAgent | kSceneJoint | kSceneSkybox | kSceneRefProbe |
-                                         kSceneReverb | kSceneHealth | kSceneAbility | kSceneInventory |
-                                         kSceneWind;
+                                         kSceneReverb | kSceneHealth | kSceneAbility | kSceneInventory;
+// kSceneWind 2026-12-04'te (H5) maskeden cikti: SceneRuntime parcaciklari ruzgarla surukler, betik eng_wind ile okur.
 static_assert((kSceneNotInGameMask & ~kSceneComponentMask) == 0, "oyuna gitmeyen maske bilesen disi bit iceriyor");
 enum class SceneShape : uint32_t { Box = 0, Sphere = 1 };
 // Nokta: kSceneLight'in standart omni turu (yaricapli, konum onemli).
@@ -197,6 +201,11 @@ struct SceneEntity {
   float metallic = 0.0f, roughness = 1.0f, reflectance = 0.5f;
   Vec3 emissive{0, 0, 0};
   float emissive_strength = 1.0f;
+  // Malzeme dokulari (H4): SceneDesc::textures indeksi, -1 = yok. Ilkel, cokgen ve arazide gecerli (glTF
+  // modelinin kendi malzemesi var). Eskiden editorde yalniz ONIZLEME'ydi (kaydedilmiyor, oyunda yoktu).
+  int32_t mat_tex[kMatTexSlots] = {-1, -1, -1, -1};
+  float mat_normal_scale = 1.0f; // normal haritasi xy carpani (glTF normalTexture.scale)
+  float mat_occlusion = 1.0f;    // ORM'in R kanali (occlusion) gucu; ORM yoksa etkisiz
   // animasyon
   uint32_t clip = 0;
   float phase = 0, speed = 1;
@@ -348,7 +357,8 @@ struct SceneEntity {
 // 2026-11-22 (P2 duzenleme: poly_dy 128 + delik 4 + 128 + uv 8): 1864 -> 2132 B (SceneDesc 256 kez: +67 KB). Yigin kapisi derlemede.
 // 2026-11-22 (coklu delik: poly_hole_cnt 4 B): 2132 -> 2136 B.
 // 2026-12-03 (H3, terrain_sculpt int32 4 B): 2136 -> 2140 B (SceneDesc +1 KB). Farklarin kendisi BURADA DEGIL (yan dosya).
-static_assert(sizeof(SceneEntity) == 2140, "SceneEntity boyutu degisti: arena/yigin butcesini yeniden olc (scene.hpp)");
+// 2026-12-04 (H4, mat_tex 4x4 + iki float): 2140 -> 2164 B (SceneDesc +6 KB; doku tablosu ayrica 32 x 128 = 4 KB).
+static_assert(sizeof(SceneEntity) == 2164, "SceneEntity boyutu degisti: arena/yigin butcesini yeniden olc (scene.hpp)");
 // Veri modeli esitligi: yalniz mevcut bilesenlerin alanlari (dosyaya yazilanlar)
 // + ozellikler (bilesenden bagimsiz, yukarida).
 bool scene_entity_equal(const SceneEntity &a, const SceneEntity &b);
@@ -410,10 +420,14 @@ struct SceneDesc : SceneWorld {
   void set_world(const SceneWorld &w) { static_cast<SceneWorld &>(*this) = w; }
   char assets[kSceneMaxAssets][kScenePathLen];
   uint32_t asset_count = 0;
+  // Malzeme dokulari (H4): PNG/JPG yollari, sahne dizinine gore (kaynak tablosu gibi; glTF DEGIL).
+  char textures[kSceneMaxTextures][kScenePathLen];
+  uint32_t texture_count = 0;
   SceneEntity entities[kSceneMaxEntities];
   uint32_t entity_count = 0;
 
   int32_t add_asset(const char *path); // varsa mevcut indeks; sigmazsa -1
+  int32_t add_texture(const char *path); // ayni sozlesme (doku tablosu)
   int32_t find_entity(const char *name) const;
   // Ekleme. MEVCUT varliklarin `parent >= at` olanlari +1 kaydirilir; `e.parent`
   // ise EKLEMEDEN SONRAKI indeks uzayinda yorumlanir (kaydirilmaz) — Remove
@@ -563,7 +577,7 @@ Mat4 scene_character_matrix(const SceneDesc &d, uint32_t i, const sim::Physics &
 // Islem gunlugu: her degisiklik once/sonra kopyasiyla kaydedilir. Yeni islem
 // yinele kuyrugunu siler; kapasite dolunca en eski dusuruIur.
 struct SceneOp {
-  enum Kind : uint32_t { Set = 0, Add = 1, Remove = 2, World = 3, Asset = 4 };
+  enum Kind : uint32_t { Set = 0, Add = 1, Remove = 2, World = 3, Asset = 4, Texture = 5 };
   Kind kind;
   uint32_t index;
   SceneEntity before, after;
@@ -597,6 +611,8 @@ public:
   // Geri alma yalniz SON kaynagi kaldirir: sonra eklenen her sey (ona
   // basvuran varliklar dahil) LIFO geregi ondan once geri alinmis olur.
   bool add_asset(SceneDesc &d, const char *path, int32_t *index);
+  // Doku tablosu (H4) icin ayni sozlesme: geri alma yalniz SON dokuyu, ona basvuran varlik kalmamissa kaldirir.
+  bool add_texture(SceneDesc &d, const char *path, int32_t *index);
   bool undo(SceneDesc &d);
   bool redo(SceneDesc &d);
   uint32_t undo_count() const { return cursor_; }

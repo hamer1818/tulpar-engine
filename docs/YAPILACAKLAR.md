@@ -49,12 +49,21 @@
   GPU piksel — pozitif kontrol: runtime bağlantısı yokken fark 0) + `tools/arayuz_kapi.sh` "arazi yontması"
   (damga → Ctrl+S → sahnec → aç+kaydet bayt-eşit; kontrol: yontmasız sahnede dosya yok). Kalan: E12.
   *Kaynak:* İnceleme · **bitti** (commit: toplu commit'te)
-- [ ] **H4** Malzeme doku seçimleri yalnız editör önizlemesi, kaydedilmiyor (editör bunu söylüyor:
-  `app/editor_app.cpp:6959`). Kalıcı malzeme ataması gerekiyor.
-  *Kaynak:* İnceleme (Antigravity Ö2) · **SIRADA**
-- [ ] **H5** Rüzgâr blob'a yazılıyor ama okuyan yok (çalışma zamanında ve köprüde 0 atıf). Önce tüketici
-  (yaprak/vertex animasyonu), sonra bileşen.
-  *Kaynak:* EDITOR-DURUM C.7c, D.5 · **İHTİYAÇ**
+- [x] **H4** Malzeme doku seçimleri yalnız editör önizlemesiydi, kaydedilmiyordu. **Düzeltildi 2026-12-04**
+  (Tuzaklar 8fb): sahnede `doku "yol"` tablosu + varlıkta `malzeme_doku` satırı, blob v16, `SceneRuntime` dokuyu
+  dosyadan yükleyip ilkel/çokgen/araziye bağlar (içerik özetli önbellek, bölüm geçişinde yeni doku kurmaz), editör
+  seçicisi projedeki PNG/JPG'leri ve deneme dokularını (seçilince `dokular/*.png` yazılır) listeler, tek geri al
+  grubu, çoklu seçime yayılır; `engine_sahnec` okunamayan dokuda durur. Kapılar: `tests/test_material_textures.cpp`
+  (GPU piksel dahil; pozitif kontrol: bağlama yokken fark 0), `tests/test_editor_textures.cpp`,
+  `tools/arayuz_kapi.sh` "malzeme dokusu". Kalan: E13.
+  *Kaynak:* İnceleme (Antigravity Ö2) · **bitti** (commit: toplu commit'te)
+- [x] **H5** Rüzgâr blob'a yazılıyordu ama okuyan yoktu. **Düzeltildi 2026-12-04** (Tuzaklar 8ez eki, KOPRU §24):
+  tüketici parçacıklar (`SceneRuntime` + editör önizlemesi aynı `WindSet`, yatay hız rüzgâra yaklaşır) ve betik
+  sorgusu `eng_wind` / `ruzgar(x, z)`; `kSceneWind` "oyunda yok" maskesinden çıktı, kart rüzgârın ne yaptığını ve
+  etkisiz (sıfır yön / şiddet 0) olduğunu söylüyor, "Yön Y" etiketi "Yön Z" oldu (dünya XZ). Kapılar:
+  `tests/test_wind.cpp` (pozitif kontrol: runtime bağlantısı yokken kayma 0,06 → KIRMIZI), köprü testi,
+  `tools/arayuz_kapi.sh` "rüzgar". Kalan: G3.
+  *Kaynak:* EDITOR-DURUM C.7c, D.5 · **bitti** (commit: toplu commit'te)
 
 ## G — Görüntü
 
@@ -68,6 +77,11 @@
 - [ ] **G2** Derlenmiş oyunda partiküller küp; şerit (ribbon) çizicisi yok (köprü bunu logluyor:
   `bridge/engine_api.cpp:3428`). Kameraya bakan dokulu dörtgen (billboard), G1(a-c)'ye bağlı.
   *Kaynak:* EDITOR-DURUM C.1 · İnceleme · PARTIKUL_VE_VFX_MIMARISI · **SIRADA**
+- [ ] **G3** Rüzgârın görsel tüketicisi yalnız parçacıklar: bitki/yaprak/bayrak vertex animasyonu yok (500 madde
+  #472'nin `foliage.vert` notu kablolanmadı, shader depoda yok). Vertex başına rüzgâr ağırlığı (renk kanalı ya da
+  glTF özel nitelik) + malzeme bayrağı + `SceneRuntime`'ın `WindSet`'ini UBO'ya yazmak; Mali-G72'de vertex maliyeti
+  ölçülür.
+  *Kaynak:* H5 (2026-12-04) · **İHTİYAÇ**
 - [ ] **G3** Betikten partikül yok: `teng_particle_*` yok, yayıcılar yalnız sahneden kuruluyor
   (`content/scene_runtime.cpp:275-285`).
   *Kaynak:* İnceleme · **SIRADA**
@@ -195,6 +209,12 @@
   açtığı yontma yuvası geri alınır). Darbe başına fark kaydı (önce/sonra bölge) gerekiyor. Ayrıca bir oturumda
   64 yontma yuvası / 16 MB sınırı var (dolunca durum satırı söylüyor; kaydet + yeniden aç boşaltır).
   *Kaynak:* H3 (2026-12-04) · **SIRADA**
+- [ ] **E13** Arazi / voksel / su / modelsiz çokgen editörde varlığın rengi ve PBR değerleriyle (`e.tint`, metaliklik,
+  pürüzlülük) çiziliyor, oyunda ise tür başına sabit malzemeyle (arazi gri 0,7 + metal 0,1 / pürüz 0,9;
+  `content/scene_runtime.cpp` `terrain_mat_`): bu bileşenlerde malzeme kartı oyunda etkisiz (H4 dokuları araziye
+  uyguladı, renk/PBR kalan). Blob'daki arazi/voksel/su kaydına renk + PBR taşınmalı ya da kart bunu söylemeli.
+  Ayrıca editörün doku önbelleği oturum başına 128 (renderer'da doku silme yok): diskte değişen dosya yeni doku kurar.
+  *Kaynak:* H4 (2026-12-04) · **SIRADA**
 
 ## İ — İçerik hattı
 

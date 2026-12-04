@@ -366,7 +366,7 @@ ENGINE_TEST(poly_sahne_delik_ve_rampa_fizikte) {
   void *blob = arena().alloc(need, kSceneBlobAlign);
   CHECK(blob && scene_blob_compile(back, blob, need) == need);
   SceneBlobView v;
-  CHECK(blob && scene_blob_open(blob, need, &v, &err) && v.h->poly_count == 2 && v.h->version == 15);
+  CHECK(blob && scene_blob_open(blob, need, &v, &err) && v.h->poly_count == 2 && v.h->version == 16);
   if (!blob || !v.h || v.h->poly_count != 2) { arena().reset_to(mark); return; }
   CHECK(v.polys[0].hole_n == 4 && v.polys[0].uv_scale == 0.5f && v.polys[1].dy[2] == 1.0f);
   // KONTROL: ayrılmış alan kirli -> açıcı reddeder

@@ -1904,3 +1904,23 @@ yazi("سلام عليكم", 40, 30, 2.0, BEYAZ);
 Sınırlar: "…" ile kısaltma (sığmayan widget etiketi) kod noktası sınırında keser ve eski fontu kullanır — RTL metinde
 yanlış uçtan keser; satır kırma yok; editör (ImGui) bağlı değil. Kapı `bridge_text_table_shapes_arabic` (sayaçlar +
 eski fontun '?' sayacına shaping'li çizimin bir şey eklemediği + piksel genişliği), `shaping_rtl_paragraph_word_order`.
+
+## 24. Rüzgâr — `eng_wind` (H5, 2026-12-04)
+
+Sahnedeki rüzgâr bileşenleri (konumsuz, bütün sahneyi kaplar; birden çoğu vektörel toplanır, en fazla 8) iki yerde
+tüketilir: `SceneRuntime` parçacıkların yatay hızını rüzgâr hızına yaklaştırır (`kParticleWindCoupling` 1,5/s; hız
+rüzgârı aşmaz) ve betik aynı alanı aynı anda okur:
+
+```tulpar
+if (ruzgar(x, z)) {          // eng_wind: false = sahnede rüzgâr yok (vektör 0)
+    let vx = ruzgar_x();     // m/s, yatay (eng_wind_x / eng_wind_z)
+    let vz = ruzgar_z();
+}
+```
+
+Sıfır yönlü ya da şiddeti 0 olan rüzgâr etkisizdir; sahne yüklenirken köprü bunu HATA olarak basar (editör kartı da
+söyler). Editör önizlemesi aynı kümeyi (`scene_wind_set_of(SceneDesc)`) kullanır, oyunun kümesiyle bit-tam aynı alan
+(`scene_wind_editor_and_game_see_the_same_field`). Yok: bitki/yaprak vertex animasyonu (rüzgârın görsel tüketicisi
+yalnız parçacıklar). Kapılar: `tests/test_wind.cpp`, `bridge_runs_a_scripted_game_headless` (`teng_wind`),
+`tools/arayuz_kapi.sh` "rüzgar" (önizlemede parçacık ağırlık merkezi rüzgâr yönüne kayar; bağlantı kaldırılınca iki ekran
+aynı → KIRMIZI ölçüldü).

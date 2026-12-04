@@ -482,7 +482,13 @@ ENGINE_TEST(bridge_runs_a_scripted_game_headless) {
       desc.entities[i].components |= content::kSceneScript;
       std::snprintf(desc.entities[i].script_file, sizeof desc.entities[i].script_file, "tulpar/examples/engine_arena.tpr");
       desc.entities[i].script_enabled = false;
+      // H5: ayni varliga esintisiz bir ruzgar (konumsuz, butun sahne): teng_wind tam yon*siddet okumali.
+      desc.entities[i].components |= content::kSceneWind;
+      desc.entities[i].wind_direction = Vec2{0.0f, 2.0f}; // normalize edilir -> (0, 1)
+      desc.entities[i].wind_strength = 2.5f;
+      desc.entities[i].wind_gustiness = 0.0f;
     }
+    if (authored) CHECK(teng_wind(1, 2) == 0 && teng_wind_x() == 0.0 && teng_wind_z() == 0.0); // KONTROL: sahne yok -> ruzgar yok
     if (authored && content::scene_blob_save(arena, desc, blob, &serr)) {
       sahne_kapisi = true;
       const int draws_before = teng_draw_count();
@@ -491,6 +497,7 @@ ENGINE_TEST(bridge_runs_a_scripted_game_headless) {
       CHECK(teng_scene_load(blob) == 1);
       CHECK(teng_error_count() == errs_scene); // KONTROL: basarili yukleme hata uretmez
       CHECK(teng_scene_count() == (int)desc.entity_count);
+      CHECK(teng_wind(-7, 3) == 1 && std::fabs(teng_wind_x()) < 1e-6 && std::fabs(teng_wind_z() - 2.5) < 1e-5); // H5
       const int kup = teng_scene_find("kup_dusen");
       const int duvar = teng_scene_find("duvar_sabit");
       CHECK(kup >= 0 && duvar >= 0);

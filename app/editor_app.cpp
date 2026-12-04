@@ -114,6 +114,7 @@
 #include "app/editor_yardim.hpp"
 #include "platform/crash.hpp"
 #include "platform/fs.hpp"
+#include "content/image.hpp"
 #include "platform/fs_ops.hpp"
 #include "rhi/offscreen.hpp"
 #include "rhi/swapchain.hpp"
@@ -609,8 +610,26 @@ struct EditorState {
   // "kare basina 0 ayirma" kapisi duser (scene_runtime.cpp ayni notu tasiyor).
   renderer::MaterialHandle terrain_mat{}, voxel_mat{}, water_mat{}, sun_mat{}, light_core_mat{}, beam_mat{}, particle_mat{};
   renderer::MaterialHandle entity_mats[content::kSceneMaxEntities] = {};
-  renderer::PbrTextures entity_pbr_tex[content::kSceneMaxEntities] = {};
-  renderer::TextureHandle entity_albedo_tex[content::kSceneMaxEntities] = {};
+  // H4 (2026-12-04): malzeme dokulari artik SAHNEDE (SceneDesc::textures + SceneEntity::mat_tex). Eskiden burada varlik indeksli
+  // editor-ici diziler vardi: kaydedilmiyor, oyunda gorunmuyordu (Tuzaklar 8fb). Renderer'da doku silme yok -> onbellek
+  // (mutlak yol + sRGB + dosya damgasi) ayni dosyayi bir daha kurmaz; diskte degisen dosya yeni damgayla yeniden kurulur.
+  struct DokuOnbellek {
+    char yol[1200] = {0};
+    bool srgb = false;
+    int64_t mtime = 0, size = 0;
+    renderer::TextureHandle h{};
+  };
+  static constexpr uint32_t kDokuOnbellekMax = 128;
+  DokuOnbellek doku_onbellek[kDokuOnbellekMax];
+  uint32_t doku_onbellek_n = 0;
+  // Yuva basina kisa yol: tablo satiri ayni kaldikca diske bakilmaz (kare basina stat yok). Sahne yuklenince sifirlanir.
+  char doku_memo_yol[content::kSceneMaxTextures][content::kScenePathLen] = {};
+  renderer::TextureHandle doku_memo[content::kSceneMaxTextures][2] = {};
+  bool doku_memo_denendi[content::kSceneMaxTextures][2] = {};
+  char doku_hata[192] = {0}; // son yuklenemeyen doku (malzeme kartinda gorunur)
+  static constexpr uint32_t kGoruntuMax = 64;
+  char goruntuler[kGoruntuMax][content::kScenePathLen] = {}; // projedeki PNG/JPG (editor_scan_images)
+  uint32_t goruntu_n = 0;
   renderer::TextureHandle particle_tex{};
   renderer::TextureHandle tex_checker{};
   renderer::TextureHandle tex_brick_normal{};
@@ -737,6 +756,7 @@ struct EditorState {
   uint32_t gi_bake_undo_count = 0;
   // Partikül Simülasyonu & VFX (sabit kapasite arena)
   content::ParticleSystem particles;
+  content::WindSet wind; // H5: sahnenin ruzgari (her kare SceneDesc'ten; parcaciklar isaretciyle okur)
   Rng particle_rng{1337};
   float particle_spawn_accum[content::kSceneMaxEntities] = {};
   bool particle_sim_paused = false;
@@ -885,6 +905,7 @@ void set_status(EditorState &st, const char *fmt, ...) {
 // onun sozlesmesini kilitliyor.
 void rescan_browse(EditorState &st) {
   st.browse_models = editor_scan_assets(st.scene_dir, st.scene, st.browse, EditorState::kBrowseCap);
+  st.goruntu_n = editor_scan_images(st.scene_dir, st.goruntuler, EditorState::kGoruntuMax); // H4: malzeme doku secicisi
   st.browse_count = st.browse_models;
   st.script_scan = editor_scan_scripts(st.scene_dir, st.tulpar_dir, st.scripts, EditorState::kBrowseCap, st.scan_scratch, kFileListMax);
   st.script_count = st.script_scan.count;
@@ -1259,6 +1280,170 @@ void track_world_edit(EditorState &st, const PropItem &it) {
     st.world_edit_active = false;
   }
 }
+// --- Malzeme dokulari (H4) -----------------------------------------------------
+void doku_memo_sifirla(EditorState &st) {
+  for (uint32_t i = 0; i < content::kSceneMaxTextures; i++) {
+    st.doku_memo_yol[i][0] = 0;
+    st.doku_memo[i][0] = st.doku_memo[i][1] = renderer::TextureHandle{};
+    st.doku_memo_denendi[i][0] = st.doku_memo_denendi[i][1] = false;
+  }
+  st.doku_hata[0] = 0;
+}
+// Sahne doku tablosunun `ti` satiri -> GPU dokusu (sRGB: renk/isima, dogrusal: normal/ORM). Oyundaki SceneRuntime ile AYNI dosya
+// (sahne dizinine gore) ve ayni bicim kurali. Yuklenemezse gecersiz tutamac + st.doku_hata (varsayilan dokuyla cizilir, oyun da oyle).
+renderer::TextureHandle sahne_dokusu(EditorState &st, renderer::Renderer &ren, int32_t ti, bool srgb) {
+  if (ti < 0 || (uint32_t)ti >= st.scene.texture_count || (uint32_t)ti >= content::kSceneMaxTextures) return {};
+  const char *rel = st.scene.textures[ti];
+  const uint32_t s = srgb ? 1u : 0u;
+  if (std::strcmp(st.doku_memo_yol[ti], rel) != 0) { // tablo satiri degisti (geri al / baska sahne): bu satirin kisa yolu bayat
+    std::snprintf(st.doku_memo_yol[ti], sizeof st.doku_memo_yol[ti], "%s", rel);
+    st.doku_memo[ti][0] = st.doku_memo[ti][1] = renderer::TextureHandle{};
+    st.doku_memo_denendi[ti][0] = st.doku_memo_denendi[ti][1] = false;
+  }
+  if (st.doku_memo_denendi[ti][s]) return st.doku_memo[ti][s];
+  st.doku_memo_denendi[ti][s] = true;
+  char yol[1200];
+  std::snprintf(yol, sizeof yol, "%s/%s", st.scene_dir, rel);
+  int64_t mt = 0, sz = 0;
+  if (!platform::fs_file_stamp(yol, &mt, &sz)) {
+    std::snprintf(st.doku_hata, sizeof st.doku_hata, "%s: dosya yok", rel);
+    return {};
+  }
+  for (uint32_t c = 0; c < st.doku_onbellek_n; c++) {
+    const EditorState::DokuOnbellek &o = st.doku_onbellek[c];
+    if (o.srgb == srgb && o.mtime == mt && o.size == sz && !std::strcmp(o.yol, yol)) return st.doku_memo[ti][s] = o.h;
+  }
+  if (st.doku_onbellek_n >= EditorState::kDokuOnbellekMax) {
+    std::snprintf(st.doku_hata, sizeof st.doku_hata, "%s: doku onbellegi dolu (%u)", rel, EditorState::kDokuOnbellekMax);
+    return {};
+  }
+  content::ImageRgba img;
+  char er[160] = {0};
+  if (!content::image_load_file(yol, &img, er, sizeof er)) {
+    std::snprintf(st.doku_hata, sizeof st.doku_hata, "%s: %s", rel, er);
+    return {};
+  }
+  const renderer::TextureHandle h = ren.create_texture(img.px, img.w, img.h, true, srgb);
+  content::image_free(img);
+  if (!h.valid()) {
+    std::snprintf(st.doku_hata, sizeof st.doku_hata, "%s: renderer doku havuzu dolu", rel);
+    return {};
+  }
+  EditorState::DokuOnbellek &o = st.doku_onbellek[st.doku_onbellek_n++];
+  std::snprintf(o.yol, sizeof o.yol, "%s", yol);
+  o.srgb = srgb; o.mtime = mt; o.size = sz; o.h = h;
+  return st.doku_memo[ti][s] = h;
+}
+// Oyunda malzeme dokusu bu varliga uygulanir mi (SceneRuntime: cizim kaydi olan ilkel/cokgen ve arazi). glTF modeli kendi
+// malzemeleriyle, model bileseni olmayan cokgen ortak gri malzemeyle, voksel/su tur malzemesiyle cizilir: dokusuz.
+bool doku_uygulanir(const SceneEntity &e) {
+  if (e.components & content::kSceneTerrain) return true;
+  if (!(e.components & content::kSceneModel)) return false;
+  return e.primitive >= 0 || (e.components & content::kScenePoly);
+}
+// Varligin malzeme dokulari (SceneRuntime::init'teki doku_bagla ile AYNI kural: ORM yoksa AO yok).
+void malzeme_dokulari(EditorState &st, renderer::Renderer &ren, const SceneEntity &e, renderer::PbrTextures *tex,
+                      renderer::TextureHandle *alb) {
+  *tex = renderer::PbrTextures{};
+  *alb = ren.default_texture();
+  if (!doku_uygulanir(e)) return; // editor oyunda gorunmeyeni gostermez
+  const renderer::TextureHandle a = sahne_dokusu(st, ren, e.mat_tex[content::kMatTexAlbedo], true);
+  if (a.valid()) *alb = a;
+  tex->normal = sahne_dokusu(st, ren, e.mat_tex[content::kMatTexNormal], false);
+  tex->orm = sahne_dokusu(st, ren, e.mat_tex[content::kMatTexOrm], false);
+  tex->emissive = sahne_dokusu(st, ren, e.mat_tex[content::kMatTexEmissive], true);
+  tex->normal_scale = e.mat_normal_scale;
+  tex->occlusion_strength = tex->orm.valid() ? e.mat_occlusion : 0.0f;
+}
+// Deneme dokulari: acilista uretilen 64x64 RGBA (st.tex_*) ayni pikseller; secilince projeye PNG olarak yazilir.
+alignas(16) static uint8_t g_ornek_px[5][64 * 64 * 4];
+enum : uint32_t { kOrnekDama = 0, kOrnekTuglaNormal = 1, kOrnekPuruzOrm = 2, kOrnekIzgara = 3, kOrnekAhsap = 4 };
+struct OrnekDoku {
+  const char *ad;   // menude
+  const char *dosya; // sahne dizinine gore
+  uint32_t px;
+  uint32_t yuva_maskesi; // hangi doku yuvalarinda onerilir (1u << kMatTex*)
+};
+constexpr OrnekDoku kOrnekDokular[] = {
+    {"Dama Tahtas\xC4\xB1", "dokular/dama.png", kOrnekDama, (1u << content::kMatTexAlbedo) | (1u << content::kMatTexEmissive)},
+    {"\xC4\xB0zgara", "dokular/izgara.png", kOrnekIzgara, (1u << content::kMatTexAlbedo) | (1u << content::kMatTexEmissive)},
+    {"Ah\xC5\x9F" "ap", "dokular/ahsap.png", kOrnekAhsap, 1u << content::kMatTexAlbedo},
+    {"Ta\xC5\x9F / Tu\xC4\x9Fla Normal", "dokular/tugla_normal.png", kOrnekTuglaNormal, 1u << content::kMatTexNormal},
+    {"P\xC3\xBCr\xC3\xBCzl\xC3\xBC Tu\xC4\x9Fla ORM", "dokular/tugla_orm.png", kOrnekPuruzOrm, 1u << content::kMatTexOrm},
+};
+constexpr uint32_t kOrnekDokuN = sizeof kOrnekDokular / sizeof kOrnekDokular[0];
+
+// H4: bir doku yuvasinin secicisi. Secenekler: Yok | sahnedeki dokular | projedeki diger PNG/JPG | deneme dokulari (yuvaya uygun,
+// secilince projeye PNG yazilir). Secim TEK geri al grubu (gerekirse tabloya ekleme + varlik), coklu secime yayilir. Fareyle,
+// elle yol yazmadan (Tuzaklar 8fb; "son kullanici asiri kolay").
+uint32_t propagate_selection_edit(EditorState &st, int index, const SceneEntity &before, const SceneEntity &after);
+void doku_secici(EditorState &st, int si, uint32_t slot, const char *etiket) {
+  if (si < 0 || (uint32_t)si >= st.scene.entity_count || slot >= content::kMatTexSlots) return;
+  struct Sec { uint8_t tur; uint16_t i; }; // tur: 0 yok, 1 sahne dokusu, 2 proje goruntusu, 3 deneme dokusu
+  static Sec secs[1 + content::kSceneMaxTextures + EditorState::kGoruntuMax + kOrnekDokuN];
+  static char buf[(1 + content::kSceneMaxTextures + EditorState::kGoruntuMax + kOrnekDokuN) * (content::kScenePathLen + 16)];
+  uint32_t n = 0, o = 0;
+  auto ekle = [&](uint8_t tur, uint32_t i, const char *a, const char *b) {
+    const int w = std::snprintf(buf + o, sizeof buf - o - 1, "%s%s", a, b ? b : "");
+    if (w < 0 || o + (uint32_t)w + 2 >= sizeof buf) return;
+    o += (uint32_t)w + 1;
+    secs[n++] = Sec{tur, (uint16_t)i};
+  };
+  auto tabloda = [&](const char *rel) {
+    for (uint32_t k = 0; k < st.scene.texture_count; k++) if (!std::strcmp(st.scene.textures[k], rel)) return true;
+    return false;
+  };
+  ekle(0, 0, "Yok", nullptr);
+  int cur = 0;
+  const int32_t ti = st.scene.entities[si].mat_tex[slot];
+  for (uint32_t k = 0; k < st.scene.texture_count; k++) {
+    if ((int32_t)k == ti) cur = (int)n;
+    ekle(1, k, st.scene.textures[k], nullptr);
+  }
+  for (uint32_t k = 0; k < st.goruntu_n; k++)
+    if (!tabloda(st.goruntuler[k])) ekle(2, k, st.goruntuler[k], nullptr);
+  for (uint32_t k = 0; k < kOrnekDokuN; k++) {
+    if (!(kOrnekDokular[k].yuva_maskesi & (1u << slot)) || tabloda(kOrnekDokular[k].dosya)) continue;
+    bool projede = false;
+    for (uint32_t g = 0; g < st.goruntu_n && !projede; g++) projede = !std::strcmp(st.goruntuler[g], kOrnekDokular[k].dosya);
+    if (!projede) ekle(3, k, "Deneme: ", kOrnekDokular[k].ad);
+  }
+  buf[o] = 0; // ImGui::Combo cift NUL ile biter
+  int sec = cur;
+  if (!prop_combo(etiket, &sec, buf).changed || sec == cur || sec < 0 || (uint32_t)sec >= n) {
+    // Secili doku yuklenemediyse SOYLE (oyun da varsayilan dokuyla cizer): sessiz "doku gorunmuyor" degil.
+    if (ti >= 0 && (uint32_t)ti < content::kSceneMaxTextures) {
+      const uint32_t s = (slot == content::kMatTexAlbedo || slot == content::kMatTexEmissive) ? 1u : 0u;
+      if (st.doku_memo_denendi[ti][s] && !st.doku_memo[ti][s].valid())
+        component_warning("Doku y\xC3\xBCklenemedi: dosya yok ya da okunam\xC4\xB1yor (oyunda da d\xC3\xBCz renk g\xC3\xB6r\xC3\xBCn\xC3\xBCr).");
+    }
+    return;
+  }
+  const Sec s = secs[sec];
+  char rel[content::kScenePathLen] = {0};
+  if (s.tur == 1) std::snprintf(rel, sizeof rel, "%s", st.scene.textures[s.i]);
+  else if (s.tur == 2) std::snprintf(rel, sizeof rel, "%s", st.goruntuler[s.i]);
+  else if (s.tur == 3) {
+    const OrnekDoku &od = kOrnekDokular[s.i];
+    char err[256];
+    if (!editor_write_sample_texture(st.scene_dir, od.dosya, g_ornek_px[od.px], 64, 64, err, sizeof err)) {
+      console_log(ConsoleLevel::Hata, kConsoleTagEditor, "deneme dokusu projeye yaz\xC4\xB1lamad\xC4\xB1: %s", err);
+      return;
+    }
+    st.goruntu_n = editor_scan_images(st.scene_dir, st.goruntuler, EditorState::kGoruntuMax);
+    std::snprintf(rel, sizeof rel, "%s", od.dosya);
+  }
+  const SceneEntity before = st.scene.entities[si];
+  bool dolu = false;
+  const uint32_t ops = editor_set_entity_texture(st.scene, st.hist, (uint32_t)si, slot, s.tur ? rel : nullptr, &dolu);
+  if (dolu)
+    console_log(ConsoleLevel::Hata, kConsoleTagEditor, "doku eklenemedi: sahnenin doku tablosu dolu (%u)", content::kSceneMaxTextures);
+  if (!ops) return;
+  const uint32_t extra = propagate_selection_edit(st, si, before, st.scene.entities[si]);
+  st.groups.push(ops + extra);
+  st.dirty = true;
+}
+
 // --- Prosedurel onizleme (arazi / voksel / su) --------------------------------
 // Editor canli SceneDesc uzerinde calisir; derlenmis sahnedeki gibi yukleme
 // aninda bir kez uretme sansi YOK: kullanici alani suruklerken geometri
@@ -2751,7 +2936,7 @@ int editor_run(const EditorOptions &opts, const EditorHost *host) {
     st.particle_mat = ren.create_material(st.particle_tex, Vec3{1, 1, 1}, part_p);
 
     // Dama Tahtasi (Checkerboard 64x64)
-    alignas(16) static uint8_t chk_px[64 * 64 * 4];
+    uint8_t *chk_px = g_ornek_px[kOrnekDama]; // H4: secilince PNG olarak projeye yazilir (kOrnekDokular)
     for (int y = 0; y < 64; y++) {
       for (int x = 0; x < 64; x++) {
         const bool dark = (((x / 8) + (y / 8)) & 1) != 0;
@@ -2763,7 +2948,7 @@ int editor_run(const EditorOptions &opts, const EditorHost *host) {
     st.tex_checker = ren.create_texture(chk_px, 64, 64, true, true);
 
     // Prosedurel Tas / Tugla Normal Haritasi (64x64)
-    alignas(16) static uint8_t norm_px[64 * 64 * 4];
+    uint8_t *norm_px = g_ornek_px[kOrnekTuglaNormal]; // H4: secilince PNG olarak projeye yazilir (kOrnekDokular)
     for (int y = 0; y < 64; y++) {
       for (int x = 0; x < 64; x++) {
         const int bx = x % 16, by = y % 8;
@@ -2781,7 +2966,7 @@ int editor_run(const EditorOptions &opts, const EditorHost *host) {
     st.tex_brick_normal = ren.create_texture(norm_px, 64, 64, true, false);
 
     // Prosedurel ORM Haritasi (64x64, R=Occlusion, G=Roughness, B=Metallic)
-    alignas(16) static uint8_t orm_px[64 * 64 * 4];
+    uint8_t *orm_px = g_ornek_px[kOrnekPuruzOrm]; // H4: secilince PNG olarak projeye yazilir (kOrnekDokular)
     for (int y = 0; y < 64; y++) {
       for (int x = 0; x < 64; x++) {
         const int bx = x % 16, by = y % 8;
@@ -2795,7 +2980,7 @@ int editor_run(const EditorOptions &opts, const EditorHost *host) {
     st.tex_rough_orm = ren.create_texture(orm_px, 64, 64, true, false);
 
     // Izgara Haritasi (Grid 64x64)
-    alignas(16) static uint8_t grid_px[64 * 64 * 4];
+    uint8_t *grid_px = g_ornek_px[kOrnekIzgara]; // H4: secilince PNG olarak projeye yazilir (kOrnekDokular)
     for (int y = 0; y < 64; y++) {
       for (int x = 0; x < 64; x++) {
         const bool line = (x % 16 == 0 || y % 16 == 0 || x == 63 || y == 63);
@@ -2828,7 +3013,7 @@ int editor_run(const EditorOptions &opts, const EditorHost *host) {
     }
 
     // Ahsap / Halka Haritasi (Wood 64x64)
-    alignas(16) static uint8_t wood_px[64 * 64 * 4];
+    uint8_t *wood_px = g_ornek_px[kOrnekAhsap]; // H4: secilince PNG olarak projeye yazilir (kOrnekDokular)
     for (int y = 0; y < 64; y++) {
       for (int x = 0; x < 64; x++) {
         const float r = std::sqrt(float(x * x + (y * 4) * (y * 4))) * 0.15f;
@@ -2868,6 +3053,7 @@ int editor_run(const EditorOptions &opts, const EditorHost *host) {
   // `--scene` ile acilan sahne yontmasiz goruluyor ve ilk Ctrl+S `.yontma`yi BOS yaziyordu (yontma
   // silinirdi). Olcen: tools/arayuz_kapi.sh "arazi yontmasi" (ac + kaydet bayt-esit), 2026-12-04.
   sculpt_reload(st);
+  doku_memo_sifirla(st);
   char path[1024];
   auto asset = [&](const char *name) {
     std::snprintf(path, sizeof path, "%s/%s", st.scene_dir, name);
@@ -3493,6 +3679,7 @@ int editor_run(const EditorOptions &opts, const EditorHost *host) {
     content::scene_dir_of(st.scene_path, st.scene_dir, sizeof st.scene_dir);
     oyun_kokunu_coz(st.scene_dir, st.tulpar_dir, sizeof st.tulpar_dir);
     sculpt_reload(st); // scene_path guncel olduktan SONRA (yan dosya sahnenin yaninda)
+    doku_memo_sifirla(st); // ayni goreli yol baska dizinde baska dosya
     for (uint32_t i = 0; i < content::kSceneMaxAssets; i++) st.have[i] = false;
     for (uint32_t i = 0; i < st.scene.asset_count; i++) load_asset((int32_t)i);
     rescan_browse(st);
@@ -3533,6 +3720,7 @@ int editor_run(const EditorOptions &opts, const EditorHost *host) {
     });
     st.scene_path[0] = 0; // ADSIZ: ilk Kaydet "Farkli kaydet"e duser
     sculpt_reload(st);    // onceki sahnenin yontmasi yeni sahnenin arazisine gecmesin
+    doku_memo_sifirla(st);
     for (uint32_t i = 0; i < content::kSceneMaxAssets; i++) st.have[i] = false;
     st.clip_count = 0;
     rescan_browse(st);
@@ -5377,6 +5565,9 @@ int editor_run(const EditorOptions &opts, const EditorHost *host) {
           st.particles.emit(cfg, to_spawn, st.particle_rng);
         }
       }
+      // H5: sahne ruzgari parcaciklari surukler — oyundaki SceneRuntime ile AYNI kume ve ornekleyici (scene_wind_set_of).
+      content::scene_wind_set_of(st.scene, &st.wind);
+      st.particles.set_wind(&st.wind);
       st.particles.update(dt, &st.particle_rng);
       // Canlı Şerit / Kuyruk İzi (Ribbon Trail) Güncellemesi
       if (st.ribbon_initialized) {
@@ -7084,6 +7275,7 @@ int editor_run(const EditorOptions &opts, const EditorHost *host) {
             // yansitirlik) ve doku yuvalari Gelismis'te.
             if (!editor_gelismis() && prop_begin("malzeme_basit")) {
               track_edit(st, e, si, prop_color("Renk", &e.tint.x));
+              doku_secici(st, si, content::kMatTexAlbedo, "Doku"); // H4: basit kipte de fareyle doku (renk dokusu)
               prop_end();
             }
             if (editor_gelismis() && prop_begin("malzeme_pbr")) {
@@ -7098,51 +7290,18 @@ int editor_run(const EditorOptions &opts, const EditorHost *host) {
               prop_help("1'in \xC3\xBCzerinde HDR parlama (bloom) olu\xC5\x9Fturur.");
               track_edit(st, e, si, prop_float("I\xC5\x9F\xC4\xB1ma \xC5\x9Fiddeti", &e.emissive_strength, 0.05f, 0.0f, 20.0f, "%.2f"));
 
-              // --- Doku Yuvalari (Texture Maps) ---
-              // DURUSTLUK: bu yuvalar editorun ONIZLEME dokulari (st.entity_*_tex); SceneEntity'de alan yok,
-              // .sahne'ye yazilmaz, oyunda gorunmez. Kullanici kaydedildi sanmasin (2026-11-10).
-              prop_help("A\xC5\x9F" "a\xC4\x9F\xC4\xB1" "daki doku se\xC3\xA7imleri yaln\xC4\xB1z edit\xC3\xB6r \xC3\xB6nizlemesidir: sahneye kaydedilmez, oyunda g\xC3\xB6r\xC3\xBCnmez.");
-              int albedo_idx = 0;
-              if (st.entity_albedo_tex[si].valid()) {
-                if (st.entity_albedo_tex[si].id == st.tex_checker.id) albedo_idx = 1;
-                else if (st.entity_albedo_tex[si].id == st.tex_grid.id) albedo_idx = 2;
-                else if (st.entity_albedo_tex[si].id == st.tex_wood.id) albedo_idx = 3;
-                else if (st.entity_albedo_tex[si].id == st.tex_brick_normal.id) albedo_idx = 4;
-              }
-              if (prop_combo("Albedo Dokusu", &albedo_idx, "Varsay\xC4\xB1lan (D\xC3\xBCz Renk)\0Dama Tahtas\xC4\xB1\0\xC4\xB0zgara (Grid)\0Ah\xC5\x9F""ap (Wood)\0Ta\xC5\x9F / Tu\xC4\x9Fla\0").changed) {
-                if (albedo_idx == 1) st.entity_albedo_tex[si] = st.tex_checker;
-                else if (albedo_idx == 2) st.entity_albedo_tex[si] = st.tex_grid;
-                else if (albedo_idx == 3) st.entity_albedo_tex[si] = st.tex_wood;
-                else if (albedo_idx == 4) st.entity_albedo_tex[si] = st.tex_brick_normal;
-                else st.entity_albedo_tex[si] = renderer::TextureHandle{};
-                st.dirty = true;
-              }
-
-              int norm_idx = (st.entity_pbr_tex[si].normal.valid() && st.entity_pbr_tex[si].normal.id == st.tex_brick_normal.id) ? 1 : 0;
-              if (prop_combo("Normal Haritas\xC4\xB1", &norm_idx, "Yok (D\xC3\xBCz Y\xC3\xBCzey)\0Ta\xC5\x9F / Tu\xC4\x9Fla Normal\0").changed) {
-                st.entity_pbr_tex[si].normal = (norm_idx == 1) ? st.tex_brick_normal : renderer::TextureHandle{};
-                st.dirty = true;
-              }
-              track_edit(st, e, si, prop_float("Normal \xC3\x96l\xC3\xA7""e\xC4\x9Fi", &st.entity_pbr_tex[si].normal_scale, 0.05f, 0.0f, 3.0f, "%.2fx"));
-
-              int orm_idx = (st.entity_pbr_tex[si].orm.valid() && st.entity_pbr_tex[si].orm.id == st.tex_rough_orm.id) ? 1 : 0;
-              if (prop_combo("ORM Haritas\xC4\xB1", &orm_idx, "Yok (Parametrik)\0Prosed\xC3\xBCrel ORM (PBR Doku)\0").changed) {
-                st.entity_pbr_tex[si].orm = (orm_idx == 1) ? st.tex_rough_orm : renderer::TextureHandle{};
-                st.dirty = true;
-              }
-              track_edit(st, e, si, prop_float("Karartma G\xC3\xBC" "c\xC3\xBC (AO)", &st.entity_pbr_tex[si].occlusion_strength, 0.02f, 0.0f, 1.0f, "%.2f"));
-
-              int emi_idx = 0;
-              if (st.entity_pbr_tex[si].emissive.valid()) {
-                if (st.entity_pbr_tex[si].emissive.id == st.tex_grid.id) emi_idx = 1;
-                else if (st.entity_pbr_tex[si].emissive.id == st.tex_checker.id) emi_idx = 2;
-              }
-              if (prop_combo("I\xC5\x9F\xC4\xB1ma Dokusu", &emi_idx, "Yok (D\xC3\xBCz Renk)\0\xC4\xB0zgara I\xC5\x9F\xC4\xB1ma\0Dama I\xC5\x9F\xC4\xB1ma\0").changed) {
-                if (emi_idx == 1) st.entity_pbr_tex[si].emissive = st.tex_grid;
-                else if (emi_idx == 2) st.entity_pbr_tex[si].emissive = st.tex_checker;
-                else st.entity_pbr_tex[si].emissive = renderer::TextureHandle{};
-                st.dirty = true;
-              }
+              // --- Doku Yuvalari (H4) ---
+              // Secimler SAHNEYE kaydedilir (`doku "yol"` + `malzeme_doku`); oyun ayni dosyayi yukler. Deneme dokulari secilince
+              // projeye `dokular/*.png` olarak yazilir: oyun yalniz dosya bilir, editorun bellekteki dokusunu degil.
+              prop_help("Dokular sahneyle kaydedilir; projedeki PNG/JPG dosyalar\xC4\xB1 ya da deneme dokular\xC4\xB1 se\xC3\xA7ilebilir.");
+              doku_secici(st, si, content::kMatTexAlbedo, "Albedo Dokusu");
+              doku_secici(st, si, content::kMatTexNormal, "Normal Haritas\xC4\xB1");
+              track_edit(st, e, si, prop_float("Normal \xC3\x96l\xC3\xA7""e\xC4\x9Fi", &e.mat_normal_scale, 0.05f, 0.0f, 3.0f, "%.2fx"));
+              doku_secici(st, si, content::kMatTexOrm, "ORM Haritas\xC4\xB1");
+              track_edit(st, e, si, prop_float("Karartma G\xC3\xBC" "c\xC3\xBC (AO)", &e.mat_occlusion, 0.02f, 0.0f, 1.0f, "%.2f"));
+              doku_secici(st, si, content::kMatTexEmissive, "I\xC5\x9F\xC4\xB1ma Dokusu");
+              if (!doku_uygulanir(e))
+                component_warning("Bu nesne malzeme dokusu kullanmaz (glTF modeli kendi dokular\xC4\xB1yla; voksel, su ve model bile\xC5\x9F" "eni olmayan \xC3\xA7okgen d\xC3\xBCz renkle \xC3\xA7izilir).");
               prop_end();
             }
 
@@ -7832,9 +7991,11 @@ int editor_run(const EditorOptions &opts, const EditorHost *host) {
           after = e;
           if (begin_component_card("\xE2\x86\xAF", "R\xC3\xBCzgar Alan\xC4\xB1", content::kSceneWind, nullptr, &act, true, Tone::AccentLo)) { // ↯
             if (prop_begin("ruzgar")) {
+              // H5: ruzgarin oyundaki etkisi SOYLENIR (tuketicisi: parcaciklar + betik sorgusu; yaprak/bitki animasyonu yok).
+              prop_help("R\xC3\xBCzgar par\xC3\xA7" "ac\xC4\xB1klar\xC4\xB1 s\xC3\xBCr\xC3\xBCkler; betikte ruzgar(x, z) ile okunur. Konumu \xC3\xB6nemsizdir, b\xC3\xBCt\xC3\xBCn sahneyi kaplar.");
               prop_help("Esinti (gust) siddetin \xC3\xBCzerine binen dalgalanmanin genligi, siklik ise frekansidir.");
               track_edit(st, e, si, prop_float("Y\xC3\xB6n X", &e.wind_direction.x, 0.01f, -1.0f, 1.0f, "%.2f"));
-              track_edit(st, e, si, prop_float("Y\xC3\xB6n Y", &e.wind_direction.y, 0.01f, -1.0f, 1.0f, "%.2f"));
+              track_edit(st, e, si, prop_float("Y\xC3\xB6n Z", &e.wind_direction.y, 0.01f, -1.0f, 1.0f, "%.2f")); // dunya XZ duzlemi
               track_edit(st, e, si, prop_float("\xC5\x9Eiddet", &e.wind_strength, 0.02f, 0.0f, 50.0f, "%.2f"));
               track_edit(st, e, si, prop_float("Esinti", &e.wind_gustiness, 0.01f, 0.0f, 1.0f, "%.2f"));
               track_edit(st, e, si, prop_float("Esinti S\xC4\xB1kl\xC4\xB1\xC4\x9F\xC4\xB1", &e.wind_gust_freq, 0.01f, 0.0f, 10.0f, "%.2f Hz"));
@@ -7842,6 +8003,11 @@ int editor_run(const EditorOptions &opts, const EditorHost *host) {
               const PropItem wit = prop_int("Tohum", &wseed, 0, 65535);
               if (wit.changed) e.wind_seed = (uint32_t)(wseed < 0 ? 0 : wseed);
               track_edit(st, e, si, wit);
+              {
+                content::WindSet tek;
+                if (!tek.add(e.wind_direction, e.wind_strength, e.wind_gustiness, e.wind_gust_freq, e.wind_seed))
+                  component_warning("Y\xC3\xB6n s\xC4\xB1" "f\xC4\xB1r ya da \xC5\x9Fiddet 0: bu r\xC3\xBCzgar etkisiz (oyunda da).");
+              }
               prop_end();
             }
             end_component_card();
@@ -9976,6 +10142,7 @@ int editor_run(const EditorOptions &opts, const EditorHost *host) {
             st.sel.clear();
           });
           sculpt_reload(st); // diskteki indeksler dosyanin kayitlari
+          doku_memo_sifirla(st);
         }
         char exe[1024], comp[1024], ext[1024], why[768];
         if (!platform::exe_dir(exe, sizeof exe)) std::snprintf(exe, sizeof exe, ".");
@@ -11463,8 +11630,12 @@ int editor_run(const EditorOptions &opts, const EditorHost *host) {
           pp.metallic = e.metallic; pp.roughness = e.roughness; pp.reflectance = e.reflectance;
           pp.emissive = e.emissive; pp.emissive_strength = e.emissive_strength;
           ren.set_material_pbr(st.entity_mats[i], pp);
-          ren.set_material_textures(st.entity_mats[i], st.entity_pbr_tex[i]);
-          ren.set_material_albedo(st.entity_mats[i], st.entity_albedo_tex[i].valid() ? st.entity_albedo_tex[i] : ren.default_texture());
+          { // H4: sahnedeki malzeme dokulari (oyundaki SceneRuntime ile ayni dosya + ayni kural)
+            renderer::PbrTextures mt; renderer::TextureHandle ma;
+            malzeme_dokulari(st, ren, e, &mt, &ma);
+            ren.set_material_textures(st.entity_mats[i], mt);
+            ren.set_material_albedo(st.entity_mats[i], ma);
+          }
           ren.draw(st.prims[e.primitive], st.entity_mats[i], m, tint);
         } else {
           ren.draw(st.prims[e.primitive], m, tint);
@@ -11516,8 +11687,12 @@ int editor_run(const EditorOptions &opts, const EditorHost *host) {
           tp.metallic = e.metallic; tp.roughness = e.roughness; tp.reflectance = e.reflectance;
           tp.emissive = e.emissive; tp.emissive_strength = e.emissive_strength;
           ren.set_material_pbr(st.entity_mats[i], tp);
-          ren.set_material_textures(st.entity_mats[i], st.entity_pbr_tex[i]);
-          ren.set_material_albedo(st.entity_mats[i], st.entity_albedo_tex[i].valid() ? st.entity_albedo_tex[i] : ren.default_texture());
+          { // H4: sahnedeki malzeme dokulari (oyundaki SceneRuntime ile ayni dosya + ayni kural)
+            renderer::PbrTextures mt; renderer::TextureHandle ma;
+            malzeme_dokulari(st, ren, e, &mt, &ma);
+            ren.set_material_textures(st.entity_mats[i], mt);
+            ren.set_material_albedo(st.entity_mats[i], ma);
+          }
           ren.draw(st.terrain_meshes[i], st.entity_mats[i], m, tint);
         } else {
           ren.draw(st.terrain_meshes[i], st.terrain_mat, m, tint);
@@ -11537,8 +11712,12 @@ int editor_run(const EditorOptions &opts, const EditorHost *host) {
               pp.metallic = e.metallic; pp.roughness = e.roughness; pp.reflectance = e.reflectance;
               pp.emissive = e.emissive; pp.emissive_strength = e.emissive_strength;
               ren.set_material_pbr(st.entity_mats[i], pp);
-              ren.set_material_textures(st.entity_mats[i], st.entity_pbr_tex[i]);
-              ren.set_material_albedo(st.entity_mats[i], st.entity_albedo_tex[i].valid() ? st.entity_albedo_tex[i] : ren.default_texture());
+              { // H4: sahnedeki malzeme dokulari (oyundaki SceneRuntime ile ayni dosya + ayni kural)
+                renderer::PbrTextures mt; renderer::TextureHandle ma;
+                malzeme_dokulari(st, ren, e, &mt, &ma);
+                ren.set_material_textures(st.entity_mats[i], mt);
+                ren.set_material_albedo(st.entity_mats[i], ma);
+              }
               ren.draw(st.poly_meshes[i], st.entity_mats[i], m, ptint);
             } else {
               ren.draw(st.poly_meshes[i], m, ptint);
@@ -11553,8 +11732,9 @@ int editor_run(const EditorOptions &opts, const EditorHost *host) {
           vp.metallic = e.metallic; vp.roughness = e.roughness; vp.reflectance = e.reflectance;
           vp.emissive = e.emissive; vp.emissive_strength = e.emissive_strength;
           ren.set_material_pbr(st.entity_mats[i], vp);
-          ren.set_material_textures(st.entity_mats[i], st.entity_pbr_tex[i]);
-          ren.set_material_albedo(st.entity_mats[i], st.entity_albedo_tex[i].valid() ? st.entity_albedo_tex[i] : ren.default_texture());
+          // H4: oyun voksel/suya malzeme dokusu UYGULAMAZ (ortak tur malzemesi) -> editor de uygulamaz, goruntu ayni kalir.
+          ren.set_material_textures(st.entity_mats[i], renderer::PbrTextures{});
+          ren.set_material_albedo(st.entity_mats[i], ren.default_texture());
           ren.draw(st.voxel_meshes[i], st.entity_mats[i], m, tint);
         } else {
           ren.draw(st.voxel_meshes[i], st.voxel_mat, m, tint);
@@ -11567,8 +11747,9 @@ int editor_run(const EditorOptions &opts, const EditorHost *host) {
           wp.metallic = e.metallic; wp.roughness = e.roughness; wp.reflectance = e.reflectance;
           wp.emissive = e.emissive; wp.emissive_strength = e.emissive_strength;
           ren.set_material_pbr(st.entity_mats[i], wp);
-          ren.set_material_textures(st.entity_mats[i], st.entity_pbr_tex[i]);
-          ren.set_material_albedo(st.entity_mats[i], st.entity_albedo_tex[i].valid() ? st.entity_albedo_tex[i] : ren.default_texture());
+          // H4: oyun voksel/suya malzeme dokusu UYGULAMAZ (ortak tur malzemesi) -> editor de uygulamaz, goruntu ayni kalir.
+          ren.set_material_textures(st.entity_mats[i], renderer::PbrTextures{});
+          ren.set_material_albedo(st.entity_mats[i], ren.default_texture());
           ren.draw(st.water_meshes[i], st.entity_mats[i], m, tint);
         } else {
           ren.draw(st.water_meshes[i], st.water_mat, m, tint);

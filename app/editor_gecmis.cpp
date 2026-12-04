@@ -34,6 +34,7 @@ void gecmis_op_metni(const content::SceneOp &op, uint32_t grup_n, char *out, uin
   case SceneOp::Remove: ne = "Sil"; ad = op.before.name; break;
   case SceneOp::World: std::snprintf(out, cap, "Dünya / ışık ayarı"); return;
   case SceneOp::Asset: std::snprintf(out, cap, "Kaynak ekle: %.60s", kisa_ad(op.asset_path)); return;
+  case SceneOp::Texture: std::snprintf(out, cap, "Doku ekle: %.60s", kisa_ad(op.asset_path)); return;
   }
   if (grup_n > 1) std::snprintf(out, cap, "%s: %.50s ve %u nesne daha", ne, ad, grup_n - 1);
   else std::snprintf(out, cap, "%s: %.80s", ne, ad);

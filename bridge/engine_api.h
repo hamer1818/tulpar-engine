@@ -122,6 +122,11 @@ int teng_camera_mirror(int on);
 int teng_camera_mirror_get(void);
 // Ekran noktasindan (teng_width/teng_height pikseli = dokunma/fare koordinati,
 // sol ust 0,0) dunyaya isin: hesapla (1 basari), sonra _ox.._dz oku (birim yon).
+// H5: sahne ruzgari (x,z) dunya noktasinda: hesapla (1 = sahnede ruzgar var), sonra teng_wind_x / teng_wind_z (m/s,
+// yatay). Parcaciklari surukleyen alanin AYNISI ve ayni an.
+int teng_wind(double x, double z);
+double teng_wind_x(void);
+double teng_wind_z(void);
 int teng_screen_ray(double sx, double sy);
 double teng_screen_ray_ox(void);
 double teng_screen_ray_oy(void);

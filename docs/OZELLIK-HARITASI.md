@@ -3,7 +3,7 @@
 
 Bu sayfa motorun **bütün özelliklerinin** aranabilir haritasıdır: bir şey nerede, hangi köprü fonksiyonu, hangi editör komutu, hangi test, hangi belge. Kaynaktan üretilir (eskirse `tools/ozellik_haritasi.py --denetle` kırmızı döner). Hızlı arama: `python3 tools/ozellik_haritasi.py --ara <kelime>` ya da bu dosyada grep.
 
-**Sayılar:** köprü 458 fonksiyon · 931 `ENGINE_TEST` · ~32 editör komutu.
+**Sayılar:** köprü 461 fonksiyon · 941 `ENGINE_TEST` · ~32 editör komutu.
 
 ## 0. Zihin haritası (üst düzey)
 
@@ -49,7 +49,7 @@ mindmap
       prefab
     Köprü L6
       TulparLang C ABI
-      458 fonksiyon
+      461 fonksiyon
       Android / masaüstü host
     Editör
       panel + gizmo
@@ -283,7 +283,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `sim/timers.hpp` — Zamanlayici: "N tick sonra su islevi cagir" (tek atislik
 - `sim/voxel_smoke.hpp` — CS2 Tarzi Duyarli Voksel Dumani (Responsive Eulerian-Lagrangian Voxel Smoke).
 
-### content — L6 (78 dosya, 19213 satır)
+### content — L6 (78 dosya, 19598 satır)
 
 - `content/clod_format.cpp` — 
 - `content/clod_format.hpp` — .clod dosya formati: CEVRIMDISI firinlanmis surekli LOD verisi.
@@ -364,7 +364,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `content/wind.cpp` — 
 - `content/wind.hpp` — Prosedurel ruzgar alani (500 madde listesi #472 "Wind
 
-### app — L6 (79 dosya, 39790 satır)
+### app — L6 (79 dosya, 40079 satır)
 
 - `app/android_main.cpp` — Android NativeActivity host (native_app_glue). Iki kip, sistem
 - `app/baslatici_win.cpp` — Windows baslaticisi "Tulpar Editor.exe" (docs/EDITOR-UYGULAMA-PLANI.md U7b).
@@ -446,7 +446,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `app/virtual_stick.cpp` — 
 - `app/virtual_stick.hpp` — sanal joystick: ekranin sol yarisi hareket cubugu (dokunulan
 
-### bridge — L6 (11 dosya, 11048 satır)
+### bridge — L6 (11 dosya, 11068 satır)
 
 - `bridge/android_host.cpp` — Android NativeActivity host: Tulpar oyununun (libtulpargame.so)
 - `bridge/android_lifecycle.hpp` — Android yasam dongusu: native_app_glue komutlarinin adlari.
@@ -460,7 +460,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `bridge/tulpar_kopru.cpp` — TulparLang yerel eklenti yapistiricisi (bkz. tulpar_kopru.h).
 - `bridge/tulpar_kopru.h` — TulparLang yerel eklenti yapistiricisi (K303, 2026-10-02).
 
-### tools — L7 (75 dosya, 17781 satır)
+### tools — L7 (75 dosya, 17858 satır)
 
 - `tools/android_adb_hazir.sh` — Tulpar Engine — adb cihazi HAZIR mi? (tools/android_*.sh kaynak olarak okur: `. android_adb_hazir.sh`)
 - `tools/android_google.py` — Tulpar Engine — Android yerli "Google ile giris" paketi (KOPRU §16) + motorun Java bilesenleri.
@@ -540,7 +540,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 
 ## 2. Köprü API (TulparLang ↔ motor)
 
-Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x` önüne `t` konmuş hali, Tulpar yüzü Türkçe `motor_ac`... + İngilizce ikiz). Tek kaynak: `tools/gen_engine_bindings.py` `SPEC`. Toplam **450** fonksiyon. Sözleşme: `docs/KOPRU.md`.
+Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x` önüne `t` konmuş hali, Tulpar yüzü Türkçe `motor_ac`... + İngilizce ikiz). Tek kaynak: `tools/gen_engine_bindings.py` `SPEC`. Toplam **453** fonksiyon. Sözleşme: `docs/KOPRU.md`.
 
 ### yasam dongusu (37)
 
@@ -582,7 +582,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `eng_warning_count()` → int — UYARI sayisi (pencere yok -> headless, font bulunamadi...).
 - `eng_log_truncated()` → int — 1024 bayti asip kesilen log satiri sayisi (satir \" ...[kesildi +N bayt]\" ile biter). 0…
 
-### dunya / kamera (30)
+### dunya / kamera (33)
 
 - `eng_bloom(enable:flag, threshold:num, intensity:num)` → void — Parlama (bloom): eng_init'ten ONCE acilir (ic HDR hedefi kurulur). Esik DOGRUSAL parlakli…
 - `eng_scene_dim(f:num)` → void — Sahne karartma 0..1 (1 normal): 3B sahne koyulur, arayuz karartilmaz. Parlama aciksa birl…
@@ -603,6 +603,9 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `eng_camera_fov_get()` → float — Dikey gorus acisi (derece).
 - `eng_camera_mirror(on:flag)` → bool — Yatay kamera aynasi: 3B sahne ekranda soldan saga cevrilir (HUD/metin cevrilmez); ekran i…
 - `eng_camera_mirror_get()` → bool — Kamera aynasi acik mi.
+- `eng_wind(x:num, z:num)` → bool — Sahnenin ruzgarini (x,z) dunya noktasinda hesaplar (parcaciklari surukleyen alanin aynisi…
+- `eng_wind_x()` → float — Son eng_wind sonucunun x bileseni (m/s).
+- `eng_wind_z()` → float — Son eng_wind sonucunun z bileseni (m/s).
 - `eng_screen_ray(sx:num, sy:num)` → bool — Ekran noktasindan (eng_width/eng_height pikseli = dokunma/fare koordinati, sol ust 0,0) d…
 - `eng_screen_ray_ox()` → float — Son ekran isininin baslangici x (kamera gozu).
 - `eng_screen_ray_oy()` → float — Son ekran isininin baslangici y.
@@ -1144,13 +1147,13 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 
 ## 4. Testler ve kapılar
 
-`./yapi/engine_tests [alt dize]` — adın ALT DİZE eşleşmesi. Toplam **931** `ENGINE_TEST` (koşan sayı için özet satırı: `M atlandi`'yı oku). Yeni test dosyası `CMakeLists.txt` `ENGINE_TEST_SOURCES`'a ELLE eklenir.
+`./yapi/engine_tests [alt dize]` — adın ALT DİZE eşleşmesi. Toplam **941** `ENGINE_TEST` (koşan sayı için özet satırı: `M atlandi`'yı oku). Yeni test dosyası `CMakeLists.txt` `ENGINE_TEST_SOURCES`'a ELLE eklenir.
 
 ### Ad önekine göre (öne göre süz: `engine_tests <önek>`)
 
-- `editor` — 141
+- `editor` — 143
 - `bridge` — 73
-- `scene` — 50
+- `scene` — 55
 - `renderer` — 41
 - `content` — 31
 - `updater` — 20
@@ -1160,8 +1163,8 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `physics` — 16
 - `math` — 14
 - `model` — 14
+- `particles` — 14
 - `fixed` — 13
-- `particles` — 13
 - `vsm` — 12
 - `import` — 11
 - `animator` — 10
@@ -1178,6 +1181,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `behavior` — 7
 - `device` — 7
 - `frame` — 7
+- `prefab` — 7
 - `shaping` — 7
 - `timer` — 7
 - `anim` — 6
@@ -1186,7 +1190,6 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `gi` — 6
 - `meshlet` — 6
 - `morph` — 6
-- `prefab` — 6
 - `rng` — 6
 - `spatial` — 6
 - `value` — 6
@@ -1219,6 +1222,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `rollback` — 4
 - `sph` — 4
 - `voxel` — 4
+- `wind` — 4
 - `crash` — 3
 - `debug` — 3
 - `dense` — 3
@@ -1235,7 +1239,6 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `splat` — 3
 - `surucu` — 3
 - `vk` — 3
-- `wind` — 3
 - `alloc` — 2
 - `build` — 2
 - `dithered` — 2
@@ -1327,6 +1330,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `tests/test_editor_overlay.cpp` — 12 test
 - `tests/test_editor_props.cpp` — 12 test
 - `tests/test_editor_surucu.cpp` — 3 test
+- `tests/test_editor_textures.cpp` — 2 test
 - `tests/test_editor_update.cpp` — 9 test
 - `tests/test_editor_ux.cpp` — 6 test
 - `tests/test_editor_widgets.cpp` — 18 test
@@ -1355,6 +1359,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `tests/test_lighting_pipeline.cpp` — 5 test
 - `tests/test_lockstep.cpp` — 3 test
 - `tests/test_lod_select.cpp` — 3 test
+- `tests/test_material_textures.cpp` — 5 test
 - `tests/test_math.cpp` — 14 test
 - `tests/test_memory.cpp` — 6 test
 - `tests/test_mesh_import.cpp` — 10 test
@@ -1405,7 +1410,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `tests/test_vsm.cpp` — 12 test
 - `tests/test_vt.cpp` — 6 test
 - `tests/test_water_wave.cpp` — 4 test
-- `tests/test_wind.cpp` — 3 test
+- `tests/test_wind.cpp` — 6 test
 
 ## 5. Araçlar ve kapılar (`tools/`)
 
@@ -1684,6 +1689,7 @@ Kaynak yorumları buraya "Tuzaklar 8l" diye atıf yapar. Bir şey kırıldığı
 - **8ey** — Atlama gerekçesi ortam gibi görünen kod hatası — Windows'ta hiçbir ses arka ucu derlenmiyordu
 - **8ez** — Kaydedilen ama oyunda olmayan bileşen — editör söylemiyordu, kapı bilerek saymıyordu
 - **8fa** — Varlık indeksine bağlı editör verisi — arazi yontması kaydedilmiyor, başka araziye geçiyordu
+- **8fb** — Editör önizlemesi "kayıt" gibi görünüyordu — malzeme dokuları sahneye hiç girmiyordu
 
 ## 8. Ortam değişkenleri (`TULPAR_*`)
 
@@ -1831,11 +1837,12 @@ Kapasiteler init'te alınır; dolunca geçersiz handle döner ve SAYILIR (sessiz
 - `content/particle_meshlet.hpp`: `kParticleMeshletSize`=64
 - `content/poly.hpp`: `kPolyMaxPoints`=32, `kPolyMaxHolePoints`=16, `kPolyMaxHoles`=4, `kPolyMaxTris`=4, `kPolyMaxPartVerts`=3
 - `content/primitives.hpp`: `kPrimitiveSlotCount`=25
-- `content/scene.hpp`: `kSceneMaxEntities`=256, `kSceneMaxAssets`=64, `kSceneNameLen`=32, `kScenePathLen`=128, `kSceneMaxTerrainSculpts`=256, `kSceneScriptLen`=128, `kSceneMaxDepth`=16, `kSceneMaxProps`=16, `kScenePolyMaxPoints`=32, `kScenePropNameLen`=24
+- `content/scene.hpp`: `kSceneMaxEntities`=256, `kSceneMaxAssets`=64, `kSceneNameLen`=32, `kScenePathLen`=128, `kSceneMaxTextures`=32, `kSceneMaxTerrainSculpts`=256, `kSceneScriptLen`=128, `kSceneMaxDepth`=16, `kSceneMaxProps`=16, `kScenePolyMaxPoints`=32, `kScenePropNameLen`=24
 - `content/scene_animators.hpp`: `kSceneAnimMaxClips`=64
 - `content/scene_blob.hpp`: `kGiBlobMaxProbes`=32768, `kSceneBlobParticleMaxSub`=64
 - `content/scene_compile.hpp`: `kSceneDagMaxMeshes`=64
 - `content/terrain_sculpt.hpp`: `kSculptMaxSide`=512
+- `content/wind.hpp`: `kWindSetMax`=8
 - `sim/ability_system.hpp`: `kMaxInventorySlots`=16
 - `sim/animator.hpp`: `kAnimMaxStates`=16, `kAnimClipNameLen`=64, `kAnimMaxEntries`=4, `kAnimMaxEvents`=16
 - `sim/behavior_tree.hpp`: `kBtMaxNodes`=64, `kBtMaxChildren`=8

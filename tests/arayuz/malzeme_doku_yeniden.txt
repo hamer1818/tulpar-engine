@@ -1,0 +1,9 @@
+# H4: sahneyi ac, kupu sec: secici kayitli dokuyu gosterir ve doku YUKLENIR (uyari yok); dokunmadan kaydet (bayt-esit).
+tikla "kup" pencere=Sahne
+kaydir 1400 600 -10
+bekle 5
+dogrula_metin "dokular/dama.png"
+metin_yok "Doku yüklenemedi"
+tus Ctrl+S
+dogrula_metin "kaydedildi: a.sahne"
+cik

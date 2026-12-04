@@ -2961,6 +2961,9 @@ gerekçeli durur (Wind); bir bileşen blob'a taşınıp maskede unutulursa da k�
 gerçek piksel sayar (Can kartında Warn tonu 799 piksel, Model kartında 0 — RTX 5080 makinesi, 2026-12-03).
 **Kural:** "bilerek yapılmayan" bir şey kullanıcıya görünüyorsa (editörde eklenebiliyorsa) muafiyet listesi tek
 kaynak olur ve **kullanıcıya söylenir**; kart/menü başına elle yazılan uyarı ilk yeni bileşende unutulur.
+**Ek (2026-12-04, H5):** Wind `OKUYANSIZ`'dan ve maskeden çıktı — `SceneRuntime` parçacıkları rüzgârla sürükler, betik
+`eng_wind` ile okur (tüketici: `content/wind.hpp` `WindSet`, editör önizlemesi aynı kümeyi kullanır). `OKUYANSIZ` şimdi
+boş; maskeden çıkan bit uyarıyı kendiliğinden kaldırdı (kapının tasarlandığı yol).
 
 ### 8fa. Varlık indeksine bağlı editör verisi — arazi yontması kaydedilmiyor, başka araziye geçiyordu
 **Belirti (2026-12-03, dış incelemeden):** editörün arazi fırçası farkları `EditorState::terrain_sculpt[varlık indeksi]`
@@ -2981,3 +2984,27 @@ bayt-eşit + emniyet uyarısı yok; kontrol: yontmasız sahnede dosya yaratılma
 KIRMIZI ölçüldü. **Kural:** editörün `SceneDesc` dışında tuttuğu her kalıcı veri (1) varlığa indeksle değil, varlığın
 taşıdığı bir anahtarla bağlanır, (2) **her** yükleme yolundan geçer — yükleme yollarını tek fonksiyona topla ya da
 hepsini bir kapıyla ölç, (3) kaydedici "bilmediğim veri"yi boş sanıp üstüne yazmaz.
+
+### 8fb. Editör önizlemesi "kayıt" gibi görünüyordu — malzeme dokuları sahneye hiç girmiyordu
+**Belirti (2026-12-03, dış incelemeden):** malzeme kartının Albedo / Normal / ORM / Işıma doku seçicileri
+`EditorState::entity_*_tex[varlık indeksi]` dizilerine yazıyordu; `SceneEntity`'de alan, sahne metninde satır, blob'da
+tablo yoktu. Editör bunu bir yardım satırıyla söylüyordu ama kullanıcı kartta seçtiğini kaydedilmiş sanıyordu; oyunda
+dokular yoktu, indeksler 8fa'daki gibi silme/eklemede başka varlığa kayıyordu. Seçenekler de yalnız editörün bellekte
+ürettiği dört deneme dokusuydu: oyunun bilebileceği bir **dosya** yoktu. **Düzeltme (H4, 2026-12-04):** sahnede
+`doku "yol"` tablosu (`SceneDesc::textures`, en fazla 32, sahne dizinine göre PNG/JPG) + varlıkta
+`malzeme_doku renk normal orm ışıma normal_ölçek ao` (`SceneEntity::mat_tex[4]`, `mat_normal_scale`, `mat_occlusion`);
+geçmişte `SceneOp::Texture` (geri alma yalnız son satırı, başvuran varlık yoksa kaldırır), prefab indeksleri eşler,
+blob v16 doku yolu + varlık başına malzeme kaydı taşır (düşmanca kayıt reddedilir), `SceneRuntime` dokuyu yükleme
+anında dosyadan kurar (sRGB: renk/ışıma, doğrusal: normal/ORM) ve ilkel / çokgen / arazi malzemesine bağlar.
+Deneme dokusu seçilince projeye `dokular/*.png` olarak **yazılır** (var olan dosyaya dokunulmaz): oyun yalnız dosyayı
+bilir. Editör ve oyun aynı kuralı uygular: glTF modeli, voksel, su ve model bileşeni olmayan çokgen dokusuz çizilir ve
+kart bunu söyler. `engine_sahnec` okunamayan dokuda durur (oyunda sessizce düz renk yerine). **Kapıların yakaladığı
+ikinci tuzak:** runtime doku önbelleği anahtarı `image_free`'den SONRA okunuyordu (boyut 0) — önbellek hiç tutmuyor,
+her bölüm geçişi renderer'ın doku havuzunu (silme yok, 8dc) bir doku daha tüketiyordu; GPU testinin "ikinci yükleme
+önbellekten" kontrolü kırmızı verdi. **Kapılar:** `tests/test_material_textures.cpp` (metin gidiş-dönüş + 9 ret, geçmiş,
+prefab, blob bit-tam + 5 düşmanca ret, GPU piksel: dokulu/dokusuz küp 5166 piksel, iki dokusuz kare 0, dosyasız doku
+dokusuz kareyle bit-tam aynı; RTX 5080 — runtime'daki bağlama satırı kaldırılınca fark 0 → KIRMIZI ölçüldü),
+`tests/test_editor_textures.cpp` (proje görüntüsü taraması, tek geri al grubu, dolu tablo, var olan PNG korunur) ve
+`tools/arayuz_kapi.sh` "malzeme dokusu" (deneme dokusu seç → Ctrl+S → sahnec gömer → aç+kaydet bayt-eşit; kontrol:
+PNG silinince sahnec durur ve editör "Doku yüklenemedi" der). **Kural:** editörde kaydedilmeyen bir seçim
+**seçici olarak durmaz** — ya sahneye girer ya kaldırılır; "yalnız önizleme" uyarısı bir düzeltme değil, bir borç kaydıdır.

@@ -38,6 +38,9 @@
 # tests/arayuz/animasyon_onizleme.txt (A1): Animasyon karti klip secici + Onizle; goruntu farki (acikken degisir, durdurunca sabit).
 # tests/arayuz/arazi_yontma{,_yeniden}.txt (H3): damga + Ctrl+S -> .yontma + `arazi_yontma 0`, engine_sahnec gomer,
 #   ac + kaydet BAYT-ESIT; kontrol: yontmasiz sahnede .yontma yaratilmaz.
+# tests/arayuz/malzeme_doku{,_yeniden}.txt (H4): deneme dokusu sec + Ctrl+S -> `doku` + `malzeme_doku` satiri ve PNG,
+#   engine_sahnec okur ve gomer, ac + kaydet BAYT-ESIT; kontrol: PNG silinince sahnec durur, editor uyarir.
+# tests/arayuz/ruzgar.txt (H5): ruzgarli/ruzgarsiz ates sahnesi; onizlemede parcacik agirlik merkezi ruzgar yonune kaymali.
 # tests/arayuz/kaydet.txt GECICI KOPYA sahneyle: iki Ctrl+S, yol unutulmamali, dosya 7 varlikla yazilmali.
 # POZITIF KONTROL: tests/arayuz/pozitif_kontrol.txt (olmayan oge) cikis 1 + HATA satiri vermeli.
 #   tools/arayuz_kapi.sh [cikti-dizini]
@@ -649,5 +652,57 @@ else echo "  KIRMIZI arazi yontmasi (editor $ray1/$ray2, sahnec $ras):"; grep -E
 if [ $ray3 = 0 ] && [ ! -e "$AY/k/a.yontma" ] && ! grep -q arazi_yontma "$AY/k/a.sahne"; then
   echo "  arazi yontmasi kontrol: yontmasiz sahnede .yontma yaratilmadi, satir yok"
 else echo "  KIRMIZI arazi yontmasi kontrol (cikis $ray3): yontmasiz sahne dosya/satir uretti"; kirmizi=1; fi
+# H4: malzeme dokusu sahneye kaydedilir; PNG projeye yazilir, derleyici okur, yeniden acilis kayipsiz.
+MD="$D/malzeme"; mkdir -p "$MD/s" "$MD/ui1" "$MD/ui2"
+printf '%s\n' "tulpar-sahne 1" "kamera 0 0.5 0 0.7 0.5 6" 'nesne "kup"' "  konum 0 0 0" "  donus 0 0 0" "  olcek 1 1 1" \
+  "  model ilkel 10 1 1 1" "son" > "$MD/s/a.sahne"
+kos malzeme_doku.txt "$MD/ui1" --scene "$MD/s/a.sahne"; rmd1=$?
+cp "$MD/s/a.sahne" "$MD/ilk.sahne" 2>/dev/null
+"$KOK/yapi/engine_sahnec" "$MD/s/a.sahne" > "$MD/sahnec.log" 2>&1; rms=$?
+kos malzeme_doku_yeniden.txt "$MD/ui2" --scene "$MD/s/a.sahne"; rmd2=$?
+# Pozitif kontrol: PNG silinince derleyici DURUR (oyunda sessizce duz renge donmez).
+mv "$MD/s/dokular/dama.png" "$MD/dama.png" 2>/dev/null
+"$KOK/yapi/engine_sahnec" "$MD/s/a.sahne" > "$MD/sahnec_yok.log" 2>&1; rmy=$?
+if [ $rmd1 = 0 ] && [ $rmd2 = 0 ] && [ $rms = 0 ] && grep -q '^doku "dokular/dama.png"$' "$MD/ilk.sahne" \
+   && grep -q '^  malzeme_doku 0 -1 -1 -1 1 1$' "$MD/ilk.sahne" && [ -s "$MD/dama.png" ] \
+   && grep -q 'malzeme dokulari: 1 doku, 1 varlik' "$MD/sahnec.log" && cmp -s "$MD/ilk.sahne" "$MD/s/a.sahne"; then
+  echo "  malzeme dokusu: secim + Ctrl+S -> doku satiri + $(stat -c %s "$MD/dama.png") B PNG, sahnec gomdu, ac+kaydet bayt-esit"
+else echo "  KIRMIZI malzeme dokusu (editor $rmd1/$rmd2, sahnec $rms):"; grep -E 'HATA|> ' "$MD/ui1/yanit.txt" "$MD/ui2/yanit.txt" 2>/dev/null | tail -3 | sed 's/^/      /'
+  tail -2 "$MD/sahnec.log" | sed 's/^/      /'; kirmizi=1; fi
+# ... ve editor yuklenemeyen dokuyu SOYLER (yeniden acilis senaryosunun `metin_yok`u bu durumda dusmeli).
+mkdir -p "$MD/ui3"; kos malzeme_doku_yeniden.txt "$MD/ui3" --scene "$MD/s/a.sahne"; rmd3=$?
+if [ $rmy != 0 ] && grep -q 'malzeme dokusu okunamadi' "$MD/sahnec_yok.log" && [ $rmd3 != 0 ] \
+   && grep -q 'Doku yüklenemedi' "$MD/ui3/yanit.txt"; then
+  echo "  malzeme dokusu kontrol: PNG yokken sahnec durdu (cikis $rmy), editor uyardi"
+else echo "  KIRMIZI malzeme dokusu kontrol: PNG yokken sahnec cikis $rmy, editor senaryosu cikis $rmd3"; kirmizi=1; fi
+# H5: ruzgar editor onizlemesinde parcaciklari surukler (oyundaki SceneRuntime ile ayni kume; GPU'suz kapi test_wind).
+RZ="$D/ruzgar"
+for w in var yok; do
+  mkdir -p "$RZ/$w"
+  { printf '%s\n' "tulpar-sahne 1" "kamera 0 1.5 0 0.0 0.25 10" 'nesne "ates"' "  konum 0 0 0" "  donus 0 0 0" "  olcek 1 1 1" \
+      "  partikul 60 2 3 0.3 0.1 0 2 0 0.3 0.3 0.3" "  partikul_fizik 0 0"
+    [ $w = var ] && echo "  ruzgar 1 0 4 0 0.3 0"; echo "son"; } > "$RZ/$w/a.sahne"
+done
+kos ruzgar.txt "$RZ/var" --scene "$RZ/var/a.sahne"; rrz1=$?
+kos ruzgar.txt "$RZ/yok" --scene "$RZ/yok/a.sahne"; rrz2=$?
+# Gorunum alanindaki turuncu (parcacik) piksellerin x agirlik merkezi (1600x900 duzeni).
+rz=$(python3 - "$RZ/var/ruzgar.png" "$RZ/yok/ruzgar.png" <<'PYR' 2>/dev/null
+import sys
+from PIL import Image
+out = []
+for f in sys.argv[1:]:
+    im = Image.open(f).convert('RGB'); px = im.load(); sx = n = 0
+    for y in range(200, 840):
+        for x in range(335, 1235):
+            r, g, b = px[x, y]
+            if r > 70 and r > g + 25 and g > b + 10: sx += x; n += 1
+    out.append("%d %.1f" % (n, sx / n if n else -1))
+print(" ".join(out))
+PYR
+)
+set -- $rz
+if [ $rrz1 = 0 ] && [ $rrz2 = 0 ] && [ $# = 4 ] && [ "$1" -gt 200 ] && [ "$3" -gt 200 ] && python3 -c "import sys; sys.exit(0 if $2 - $4 > 40 else 1)"; then
+  echo "  ruzgar: parcacik agirlik merkezi ruzgarli x $2, ruzgarsiz x $4 ($1 / $3 piksel)"
+else echo "  KIRMIZI ruzgar (editor $rrz1/$rrz2, olcum: ${rz:-yok}): onizlemede parcaciklar ruzgarla kaymadi"; kirmizi=1; fi
 [ $kirmizi = 0 ] && echo "ARAYUZ SURUCUSU: YESIL" || echo "ARAYUZ SURUCUSU: KIRMIZI"
 exit $kirmizi

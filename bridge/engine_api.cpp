@@ -714,6 +714,7 @@ struct Bridge {
   int32_t scene_voice[content::kSceneMaxEntities] = {};
   bool cam_mirror = false; // teng_camera_mirror: sahne yatay aynali (renderer view'a S(-1,1,1)); ekran isini / dunya->ekran ayni aynada
   Vec3 sray_o{0, 0, 0}, sray_d{0, 0, -1}; // son teng_screen_ray (hesapla-sonra-oku)
+  Vec2 wind_v{0, 0};                       // son teng_wind (H5)
   float scr_x = 0, scr_y = 0;             // son teng_world_to_screen
   Vec3 sun_dir{0.5f, 1.0f, 0.35f}, ambient{0.16f, 0.17f, 0.2f};
   float sun_diffuse = 0.85f;
@@ -3418,6 +3419,11 @@ int teng_scene_load(const char *path) {
   }
   if (b.srt.stats().animators_failed)   // A8: baglanamayan animator varlik klibine duser — sessiz degil
     BERR("sahne: %u animator baglanamadi, son hata: %s", b.srt.stats().animators_failed, b.srt.stats().animator_error);
+  if (b.srt.stats().winds_ignored)       // H5: sifir yon / siddet <= 0 / tavan asimi — ruzgar bileseni var ama etkisiz
+    BERR("sahne: %u ruzgar bileseni etkisiz (sifir yon, siddet <= 0 ya da %u'ten fazla ruzgar)", b.srt.stats().winds_ignored,
+         content::kWindSetMax);
+  if (b.srt.stats().textures_failed)     // H4: kurulamayan malzeme dokusu varsayilan dokuyla cizilir — sessiz degil
+    BERR("sahne: %u malzeme dokusu yuklenemedi, son hata: %s", b.srt.stats().textures_failed, b.srt.stats().texture_error);
   if (b.srt.stats().materials_failed)
     BERR("sahne: %u cizim kaydinin malzemesi KURULAMADI (renderer malzeme havuzu dolu?) — o varliklar CIZILMEZ (Tuzaklar 8dc)",
          b.srt.stats().materials_failed);
@@ -4010,6 +4016,15 @@ double teng_scene_home_x(int i) { return scene_idx_ok(i, "teng_scene_home_x") ? 
 double teng_scene_home_y(int i) { return scene_idx_ok(i, "teng_scene_home_y") ? g->srt.view().entities[i].pos[1] : 0; }
 double teng_scene_home_z(int i) { return scene_idx_ok(i, "teng_scene_home_z") ? g->srt.view().entities[i].pos[2] : 0; }
 int teng_scene_loaded(void) { return g && g->scene_ok ? 1 : 0; }
+// H5: sahne ruzgari (hesapla sonra oku). Parcaciklarin gordugu ayni an ve ayni alan (SceneRuntime::wind_at).
+int teng_wind(double x, double z) {
+  if (!ready("teng_wind")) return 0;
+  g->wind_v = Vec2{0.0f, 0.0f};
+  if (!g->scene_ok) return 0; // sahne yok: ruzgar yok (hata degil; oyun sahnesiz de calisir)
+  return g->srt.wind_at((float)x, (float)z, &g->wind_v) ? 1 : 0;
+}
+double teng_wind_x(void) { return g ? (double)g->wind_v.x : 0.0; }
+double teng_wind_z(void) { return g ? (double)g->wind_v.y : 0.0; }
 int teng_scene_unload(void) {
   CALL("teng_scene_unload");
   if (!ready("teng_scene_unload")) return 0;

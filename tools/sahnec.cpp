@@ -20,6 +20,7 @@
 
 #include "content/importer.hpp"
 #include "content/pack.hpp"
+#include "content/image.hpp"
 #include "content/scene.hpp"
 #include "content/cluster_dag.hpp"
 #include "content/gi.hpp"
@@ -93,6 +94,12 @@ void dump(const SceneBlobView &v) {
     }
   } else std::printf("  GI sondalari: yok (--gi ile bake edilir)\n");
   for (uint32_t i = 0; i < h.asset_count; i++) std::printf("  kaynak %u: \"%s\"\n", i, v.asset_path(i));
+  for (uint32_t i = 0; i < h.texture_count; i++) std::printf("  doku %u: \"%s\"\n", i, v.texture_path(i));
+  for (uint32_t i = 0; i < h.material_count; i++) {
+    const SceneBlobMaterial &m = v.materials[i];
+    std::printf("  malzeme varlik %u: doku %d %d %d %d, normal olcegi %g, AO %g\n", m.entity, m.tex[0], m.tex[1], m.tex[2], m.tex[3],
+                m.normal_scale, m.occlusion);
+  }
   for (uint32_t i = 0; i < h.entity_count; i++) {
     const SceneBlobEntity &e = v.entities[i];
     std::printf("  varlik %u \"%s\": konum (%g %g %g) olcek (%g %g %g) bilesen 0x%x", i, v.entity_name(i), e.pos[0], e.pos[1], e.pos[2],
@@ -359,6 +366,18 @@ int main(int argc, char **argv) {
     return 1;
   }
 
+  // Malzeme dokulari (v16, H4): oyun dosyayi YUKLEME aninda okur; okunamayan doku oyunda sessizce duz renge donmesin diye
+  // derleme burada durur (--hizli dahil: icerik, bake degil). Kod cozulebilirligi de olculur (bozuk PNG = yok).
+  for (uint32_t i = 0; i < d.texture_count; i++) {
+    char tp[1200], er[160] = {0};
+    std::snprintf(tp, sizeof tp, "%s/%s", dir, d.textures[i]);
+    ImageRgba img;
+    if (!image_load_file(tp, &img, er, sizeof er)) {
+      std::fprintf(stderr, "%s: malzeme dokusu okunamadi: %s (%s)\n", in, d.textures[i], er);
+      return 1;
+    }
+    image_free(img);
+  }
   const size_t need = scene_blob_compile_ex(d, &extras, nullptr, 0);
   void *buf = sys.alloc(need, kSceneBlobAlign);
   if (!buf) { std::fprintf(stderr, "arena\n"); return 1; }
@@ -376,6 +395,7 @@ int main(int argc, char **argv) {
     std::printf("%s -> %s: %u varlik, %u kaynak, %u cizim, %u isik, %u govde, %zu bayt, ozet %016llx\n", in, out, v.h->entity_count,
                 v.h->asset_count, v.h->draw_count, v.h->light_count, v.h->body_count, need, (unsigned long long)v.hash());
     if (v.h->prop_count) std::printf("  nesne ozellikleri: %u varlikta %u kayit (nokta DUNYA uzayinda)\n", oz_varlik, v.h->prop_count);
+    if (v.h->texture_count) std::printf("  malzeme dokulari: %u doku, %u varlik\n", v.h->texture_count, v.h->material_count);
     if (!fast) report_compile(rep, opt.cache != nullptr);
   } else {
     dump(v);

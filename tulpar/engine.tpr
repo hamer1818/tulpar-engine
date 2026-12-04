@@ -622,6 +622,14 @@ func camera_fov_get(): float { return eng_camera_fov_get(); }
 // Dokunulan noktadaki varlik: mesafe (-1 iska); sonra isin_id() / isin_sahne() / isin_x()..
 func ekrandan_sec(float sx, float sy, float uzaklik): float { return eng_pick(sx, sy, uzaklik); }
 func pick(float sx, float sy, float max_dist): float { return eng_pick(sx, sy, max_dist); }
+// Ruzgar (H5): sahnedeki ruzgar bilesenlerinin (x,z) noktasindaki toplami; parcaciklari surukleyen alanin aynisi.
+// false = sahnede ruzgar yok. Yaprak, bayrak, yelken, savrulan nesne icin: once ruzgar(x, z), sonra ruzgar_x() / ruzgar_z().
+func ruzgar(float x, float z): bool { return eng_wind(x, z); }
+func wind(float x, float z): bool { return eng_wind(x, z); }
+func ruzgar_x(): float { return eng_wind_x(); }
+func wind_x(): float { return eng_wind_x(); }
+func ruzgar_z(): float { return eng_wind_z(); }
+func wind_z(): float { return eng_wind_z(); }
 func ekran_isini(float sx, float sy): bool { return eng_screen_ray(sx, sy); }
 func screen_ray(float sx, float sy): bool { return eng_screen_ray(sx, sy); }
 func ekran_isini_baslangic(): Vec3 { return { x: eng_screen_ray_ox(), y: eng_screen_ray_oy(), z: eng_screen_ray_oz() }; }

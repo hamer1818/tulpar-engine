@@ -93,6 +93,13 @@ struct SceneRuntimeStats {
   uint32_t animators = 0, animators_failed = 0;
   uint32_t root_motion_steps = 0;   // kok hareketiyle varligin tasindigi adim sayisi (sahne varligi, `durum ... kok`)
   char animator_error[192] = {0};
+  // H4 malzeme dokulari (v16): GPU'ya kurulan / onceki yuklemeden (ayni icerik) yeniden kullanilan / kurulamayan (dosya yok,
+  // bozuk, renderer doku havuzu ya da onbellek dolu -> o yuva VARSAYILAN dokuyla cizilir, kopru HATA basar) + son hatanin metni.
+  // H5: sahnenin ruzgari: parcaciklari surukleyen bilesen sayisi / tavani (kWindSetMax) asan ya da gecersiz (sifir yon,
+  // siddet <= 0) oldugu icin ETKISIZ kalan (kopru uyarir).
+  uint32_t winds = 0, winds_ignored = 0;
+  uint32_t textures_loaded = 0, textures_reused = 0, textures_failed = 0;
+  char texture_error[192] = {0};
 };
 
 class SceneRuntime {
@@ -125,6 +132,8 @@ public:
   // Canli parcaciklar (salt okunur): kapilar rengin/yercekiminin blob'dan
   // GERCEKTEN geldigini cizmeden olcer.
   const ParticleSystem &particles() const { return particles_; }
+  // H5: sahne ruzgari (x,z) dunya noktasinda, parcaciklarin gordugu AYNI anda. false = sahnede ruzgar yok (vektor 0).
+  bool wind_at(float x, float z, Vec2 *out) const;
   const Model *model(uint32_t asset) const { return asset < view_.h->asset_count && have_[asset] ? &models_[asset] : nullptr; }
   const UploadedModel *uploaded(uint32_t asset) const { return asset < view_.h->asset_count && have_[asset] ? &ups_[asset] : nullptr; }
   // Varligin bu karedeki dunya matrisi (sim'de ise oradan).
@@ -193,6 +202,7 @@ private:
   // KURUCUSU calismak zorunda; alloc_array_zeroed ile ayrilirsa id 0 olur ve
   // valid() yanlislikla true doner (Tuzaklar 8u).
   ParticleSystem particles_;
+  WindSet wind_; // H5: init'te blob'dan (parcaciklar isaretciyle okur)
   static constexpr uint32_t kParticleSeed = 0x2545F491u;
   Rng particle_rng_{kParticleSeed}; // deterministik yayma: tek kalici uretec (init sifirlar)
   ParticleEmitterConfig *particle_sub_cfg_ = nullptr; // [particle_count] alt yayici ayari (v9)
@@ -223,6 +233,19 @@ private:
   renderer::MaterialHandle mat_pool_[kSceneMaxEntities] = {};
   uint32_t mat_pool_n_ = 0;
   renderer::MaterialHandle terrain_pool_{}, voxel_pool_{}, water_pool_{};
+  // H4: malzeme dokusu onbellegi, SAHNELER ARASI KALICI (8dc'nin doku karsiligi: renderer'da doku silme yok). Anahtar YOL degil
+  // ICERIK (FNV-1a + boyut + sRGB): ayni dosya bolum gecisinde yeni doku kurmaz, diskte degisen dosya ise yeni ozetle yenilenir.
+  static constexpr uint32_t kTexCacheMax = 128;
+  struct TexCacheEntry {
+    uint64_t hash = 0;
+    uint32_t w = 0, h = 0;
+    bool srgb = false;
+    renderer::TextureHandle tex{};
+  };
+  TexCacheEntry tex_cache_[kTexCacheMax] = {};
+  uint32_t tex_cache_n_ = 0;
+  bool terrain_own_mat_[kSceneMaxEntities] = {}; // H4: dokulu arazi kendi malzemesini kullanir (mat_pool_'dan odunc)
+  renderer::MaterialHandle terrain_own_[kSceneMaxEntities] = {};
   bool hidden_[kSceneMaxEntities] = {};
   bool undrawn_[kSceneMaxEntities] = {};
   bool posed_[kSceneMaxEntities] = {};
