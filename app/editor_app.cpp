@@ -4092,7 +4092,8 @@ int editor_run(const EditorOptions &opts, const EditorHost *host) {
   };
   // kind: 0 = kopya/varsayilan (secili varsa kopyasi, yoksa bos ya da model),
   // 1 bos, 2 model, 3 isik, 4 govde (Sahne panelinin "+" menusu).
-  auto do_add = [&](int kind = 0, int32_t parent = -1) {
+  // ses: kind 13'te klip (E6 surukle-birak: "sesler/x.wav"); ad dosyanin kokunden.
+  auto do_add = [&](int kind = 0, int32_t parent = -1, const char *ses = nullptr) {
     SceneEntity e{};
     const int32_t prim = st.sel.primary();
     if (kind == 0 && prim >= 0) {
@@ -4206,7 +4207,13 @@ int editor_run(const EditorOptions &opts, const EditorHost *host) {
         break;
       case 13: // Ses Kaynağı
         e.components = content::kSceneAudio;
-        std::snprintf(e.audio_clip, sizeof e.audio_clip, "ambient.wav");
+        std::snprintf(e.audio_clip, sizeof e.audio_clip, "%s", ses ? ses : "ambient.wav");
+        if (ses) { // E6: ad dosyadan ("sesler/ruzgar.wav" -> "ruzgar", sahnede varsa "ruzgar 2")
+          char kok[64];
+          std::snprintf(kok, sizeof kok, "%s", editor_basename(ses));
+          if (char *n = std::strrchr(kok, '.'); n && n != kok) *n = 0;
+          editor_benzersiz_ad(kok, sahnede_ad_var, &st.scene, e.name, sizeof e.name);
+        }
         e.audio_volume = 1.0f;
         e.audio_pitch = 1.0f;
         e.audio_loop = true;
@@ -5673,36 +5680,90 @@ int editor_run(const EditorOptions &opts, const EditorHost *host) {
     // E12: sol tus birakilinca firca darbesi biter; bir sonraki basis yeni surum (yeni geri al adimi) acar.
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) st.sculpt_stroke_ent = st.sculpt_stroke_slot = -1;
     // --- ISLETIM SISTEMINDEN BIRAKILAN DOSYALAR (surukle-birak; GLFW drop / suruculu `birak`) -------------------------------
-    // .glb/.gltf: sahne klasorune kopyalanir (bagimliliklariyla) ve sahneye eklenir; .tpr: assets/betikler/'e kopyalanir ve Kod'da acilir.
-    // Baska turler soylenerek atlanir (sessiz degil). Acilis ekrani acikken yok sayilir (hedef proje yok).
+    // Model: sahne klasorune kopyalanir (bagimliliklariyla) ve sahneye eklenir; .tpr: assets/betikler/'e kopyalanir ve Kod'da acilir.
+    // E6: goruntu dokular/'a kopyalanir, secili nesne doku alabiliyorsa Albedo'su olur (tek geri al adimi); ses sesler/'e kopyalanir,
+    // secili ses kaynaginin klibi olur, secili ses kaynagi yoksa dosyanin adiyla YENI ses kaynagi eklenir. Ayni icerikli dosya yeniden
+    // kullanilir, ayni adli farkli dosya "_2" alir (editor_dosya_ice_aktar). Baska turler soylenerek atlanir (sessiz degil). Acilis
+    // ekrani acikken yok sayilir (hedef proje yok).
     if (in && in->drop_count && !karsilama.acik) {
-      uint32_t modeller = 0, betikler = 0, atlanan = 0;
-      char son_hata[300] = {0};
+      uint32_t modeller = 0, betikler = 0, goruntuler = 0, sesler = 0, atlanan = 0;
+      char son_hata[300] = {0}, son_not[300] = {0};
       for (uint32_t di = 0; di < in->drop_count; di++) {
         const char *yol = in->drop_paths[di];
-        auto uzanti = [&](const char *u) {
-          const size_t yl = std::strlen(yol), ul = std::strlen(u);
-          if (ul > yl) return false;
-          for (size_t i = 0; i < ul; i++) { char a = yol[yl - ul + i]; if (a >= 'A' && a <= 'Z') a = (char)(a - 'A' + 'a'); if (a != u[i]) return false; }
-          return true;
-        };
+        const BirakTuru tur = editor_birak_turu(yol);
         char hedef[1100], err[300] = {0};
-        if (uzanti(".glb") || uzanti(".gltf") || uzanti(".stl") || uzanti(".obj") || uzanti(".fbx") || uzanti(".ply") || uzanti(".usda") || uzanti(".usd") || uzanti(".usdz") || uzanti(".usdc")) {
-          if (!st.scene_dir[0]) { atlanan++; std::snprintf(son_hata, sizeof son_hata, "model i\xC3\xA7" "e aktarmak i\xC3\xA7in \xC3\xB6nce bir sahne a\xC3\xA7"); }
-          else if (editor_model_ice_aktar(yol, st.scene_dir, hedef, sizeof hedef, err, sizeof err)) { rescan_browse(st); do_add_asset(editor_basename(hedef)); modeller++; }
+        if ((tur == BirakTuru::Model || tur == BirakTuru::Goruntu || tur == BirakTuru::Ses) && !st.scene_dir[0]) {
+          atlanan++;
+          std::snprintf(son_hata, sizeof son_hata, "dosya i\xC3\xA7" "e aktarmak i\xC3\xA7in \xC3\xB6nce bir sahne a\xC3\xA7");
+        } else if (tur == BirakTuru::Model) {
+          if (editor_model_ice_aktar(yol, st.scene_dir, hedef, sizeof hedef, err, sizeof err)) { rescan_browse(st); do_add_asset(editor_basename(hedef)); modeller++; }
           else { atlanan++; std::snprintf(son_hata, sizeof son_hata, "%s", err); }
-        } else if (uzanti(".tpr")) {
+        } else if (tur == BirakTuru::Betik) {
           char oyun_yolu[1100];
           if (!betik_oyun_yolu(oyun_yolu, sizeof oyun_yolu)) { atlanan++; std::snprintf(son_hata, sizeof son_hata, "bet\xC4\xB1k i\xC3\xA7" "e aktarmak i\xC3\xA7in oyun projesi (oyun.tpr) gerekli"); }
           else if (betik_ice_aktar(yol, st.tulpar_dir, hedef, sizeof hedef, err, sizeof err)) { rescan_browse(st); kodu_ac(nullptr, hedef, 0); betikler++; }
           else { atlanan++; std::snprintf(son_hata, sizeof son_hata, "%s", err); }
+        } else if (tur == BirakTuru::Goruntu) {
+          char rel[content::kScenePathLen];
+          bool ayni = false;
+          if (!editor_dosya_ice_aktar(yol, st.scene_dir, "dokular", rel, sizeof rel, &ayni, err, sizeof err)) { atlanan++; std::snprintf(son_hata, sizeof son_hata, "%s", err); continue; }
+          goruntuler++;
+          st.goruntu_n = editor_scan_images(st.scene_dir, st.goruntuler, EditorState::kGoruntuMax);
+          rescan_browse(st);
+          const int32_t si = st.sel.primary();
+          if (si >= 0 && (uint32_t)si < st.scene.entity_count && doku_uygulanir(st.scene.entities[si])) {
+            const SceneEntity before = st.scene.entities[si];
+            bool dolu = false;
+            const uint32_t ops = editor_set_entity_texture(st.scene, st.hist, (uint32_t)si, content::kMatTexAlbedo, rel, &dolu);
+            if (ops) {
+              st.groups.push(ops + propagate_selection_edit(st, si, before, st.scene.entities[si]));
+              st.dirty = true;
+              std::snprintf(son_not, sizeof son_not, "%s \xE2\x86\x92 %s Albedo dokusu", rel, st.scene.entities[si].name);
+            } else if (dolu) {
+              atlanan++;
+              std::snprintf(son_hata, sizeof son_hata, "%s kopyaland\xC4\xB1 ama sahnenin doku tablosu dolu (%u)", rel, content::kSceneMaxTextures);
+            } else std::snprintf(son_not, sizeof son_not, "%s zaten %s dokusu", rel, st.scene.entities[si].name);
+          } else
+            std::snprintf(son_not, sizeof son_not, "%s projeye %s (ba\xC4\x9Flamak i\xC3\xA7in bir nesne se\xC3\xA7ip tekrar b\xC4\xB1rak ya da Malzeme > Albedo)",
+                          rel, ayni ? "zaten vard\xC4\xB1" : "kopyaland\xC4\xB1");
+        } else if (tur == BirakTuru::Ses) {
+          char rel[content::kSceneNameLen]; // audio_clip tavani (32): uzun ad kisaltilir
+          bool ayni = false;
+          if (!editor_dosya_ice_aktar(yol, st.scene_dir, "sesler", rel, sizeof rel, &ayni, err, sizeof err)) { atlanan++; std::snprintf(son_hata, sizeof son_hata, "%s", err); continue; }
+          sesler++;
+          rescan_browse(st);
+          const int32_t si = st.sel.primary();
+          if (si >= 0 && (uint32_t)si < st.scene.entity_count && (st.scene.entities[si].components & content::kSceneAudio)) {
+            SceneEntity after = st.scene.entities[si];
+            if (std::strcmp(after.audio_clip, rel) != 0) {
+              const SceneEntity before = after;
+              std::snprintf(after.audio_clip, sizeof after.audio_clip, "%s", rel);
+              if (st.hist.set_entity(st.scene, (uint32_t)si, after)) {
+                st.groups.push(1 + propagate_selection_edit(st, si, before, st.scene.entities[si]));
+                st.dirty = true;
+              }
+            }
+            std::snprintf(son_not, sizeof son_not, "%s \xE2\x86\x92 %s klibi", rel, st.scene.entities[si].name);
+          } else {
+            do_add(13, -1, rel);
+            std::snprintf(son_not, sizeof son_not, "%s ile yeni ses kayna\xC4\x9F\xC4\xB1", rel);
+          }
         } else {
           atlanan++;
-          std::snprintf(son_hata, sizeof son_hata, "%s: desteklenmeyen t\xC3\xBCr (.glb, .gltf, .fbx, .stl, .obj, .ply, .usda, .tpr b\xC4\xB1rak\xC4\xB1labilir)", editor_basename(yol));
+          std::snprintf(son_hata, sizeof son_hata, "%s: desteklenmeyen t\xC3\xBCr (model, .tpr, .png/.jpg g\xC3\xB6r\xC3\xBCnt\xC3\xBC, .wav/.mp3/.flac ses b\xC4\xB1rak\xC4\xB1labilir)", editor_basename(yol));
         }
       }
-      if (modeller || betikler) set_status(st, "b\xC4\xB1rak\xC4\xB1ld\xC4\xB1: %u model, %u bet\xC4\xB1k%s", modeller, betikler, atlanan ? " (bir k\xC4\xB1sm\xC4\xB1 al\xC4\xB1nmad\xC4\xB1: Konsol)" : "");
-      else set_status(st, "b\xC4\xB1rak\xC4\xB1lan dosya al\xC4\xB1nmad\xC4\xB1: %s", son_hata);
+      if (modeller || betikler || goruntuler || sesler) {
+        char ozet[160];
+        int o = 0;
+        auto parca = [&](uint32_t n, const char *ad) { if (n && o < (int)sizeof ozet) o += std::snprintf(ozet + o, sizeof ozet - (size_t)o, "%s%u %s", o ? ", " : "", n, ad); };
+        ozet[0] = 0;
+        parca(modeller, "model");
+        parca(betikler, "bet\xC4\xB1k");
+        parca(goruntuler, "g\xC3\xB6r\xC3\xBCnt\xC3\xBC");
+        parca(sesler, "ses");
+        set_status(st, "b\xC4\xB1rak\xC4\xB1ld\xC4\xB1: %s%s%s%s", ozet, son_not[0] ? " \xC2\xB7 " : "", son_not, atlanan ? " (bir k\xC4\xB1sm\xC4\xB1 al\xC4\xB1nmad\xC4\xB1: Konsol)" : "");
+      } else set_status(st, "b\xC4\xB1rak\xC4\xB1lan dosya al\xC4\xB1nmad\xC4\xB1: %s", son_hata);
       if (atlanan) console_log(ConsoleLevel::Uyari, kConsoleTagEditor, "b\xC4\xB1rak\xC4\xB1lan dosya al\xC4\xB1nmad\xC4\xB1: %s", son_hata);
     }
     // Kisayollar: komut tablosundan. Koruma kurali tablonun (ham T/R/S/Delete

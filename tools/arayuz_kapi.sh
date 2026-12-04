@@ -607,11 +607,24 @@ PY6
   mkdir -p "$B/ui_bb" "$B/bb_dis"
   if betik_proje "$B/bb"; then
     printf 'func birakilan_baslat(id) {\n    logla("birakildi");\n}\n' > "$B/bb_dis/Birakilan Betik.tpr"; printf 'x' > "$B/bb_dis/not.txt"
-    sed -e "s|@BIRAK_TPR@|$B/bb_dis/Birakilan Betik.tpr|; s|@BIRAK_MODEL@|$KOK/tests/assets/checker_cube.gltf|; s|@BIRAK_TXT@|$B/bb_dis/not.txt|" "$KOK/tests/arayuz/birak.txt" > "$B/birak_s.txt"
+    # E6: iki kisa WAV (farkli icerik) — depoda ses varligi yok, stdlib wave ile uretilir.
+    python3 -c 'import sys,wave,struct,math
+for yol,hz in ((sys.argv[1],440),(sys.argv[2],660)):
+    w=wave.open(yol,"wb"); w.setnchannels(1); w.setsampwidth(2); w.setframerate(22050)
+    w.writeframes(b"".join(struct.pack("<h",int(8000*math.sin(2*math.pi*hz*i/22050))) for i in range(2205))); w.close()' "$B/bb_dis/Ruzgar Sesi.wav" "$B/bb_dis/adim.wav"
+    sed -e "s|@BIRAK_TPR@|$B/bb_dis/Birakilan Betik.tpr|; s|@BIRAK_MODEL@|$KOK/tests/assets/checker_cube.gltf|; s|@BIRAK_TXT@|$B/bb_dis/not.txt|; s|@BIRAK_PNG@|$KOK/tests/assets/checker_64.png|; s|@BIRAK_WAV@|$B/bb_dis/Ruzgar Sesi.wav|; s|@BIRAK_WAV2@|$B/bb_dis/adim.wav|" "$KOK/tests/arayuz/birak.txt" > "$B/birak_s.txt"
     ( cd "$KOK" && DISPLAY= WAYLAND_DISPLAY= TULPAR_ENGINE_HEADLESS=60 timeout 200 "$ED" --size 1600x900 --surucu "$B/birak_s.txt" --surucu-dizin "$B/ui_bb" --scene "$B/bb/assets/arena.sahne" > "$B/ui_bb/editor.log" 2>&1 ); rbb=$?
-    if [ $rbb = 0 ] && cmp -s "$B/bb_dis/Birakilan Betik.tpr" "$B/bb/assets/betikler/Birakilan_Betik.tpr" && [ -f "$B/bb/assets/checker_cube.gltf" ] && [ -f "$B/bb_dis/Birakilan Betik.tpr" ]; then
+    # E6 kaydedilen sahne: zemin'in albedo'su dokular/checker_64.png (tek kopya, _2 yok); yeni "Ruzgar_Sesi" ses kaynagi Ctrl+Z ile
+    # ILK klibinde (adim.wav dosyasi projede kalir ama sahnede yok). Satirlar .sahne yaziciyla ayni bicim (content/scene.cpp).
+    bsah="$B/bb/assets/arena.sahne"
+    if [ $rbb = 0 ] && cmp -s "$B/bb_dis/Birakilan Betik.tpr" "$B/bb/assets/betikler/Birakilan_Betik.tpr" && [ -f "$B/bb/assets/checker_cube.gltf" ] && [ -f "$B/bb_dis/Birakilan Betik.tpr" ] \
+       && cmp -s "$KOK/tests/assets/checker_64.png" "$B/bb/assets/dokular/checker_64.png" && [ ! -e "$B/bb/assets/dokular/checker_64_2.png" ] \
+       && cmp -s "$B/bb_dis/adim.wav" "$B/bb/assets/sesler/adim.wav" && grep -q '^doku "dokular/checker_64.png"' "$bsah" \
+       && grep -q '^nesne "Ruzgar_Sesi"' "$bsah" && grep -q '^  ses "sesler/Ruzgar_Sesi.wav"' "$bsah" && ! grep -q 'ses "sesler/adim.wav"' "$bsah" \
+       && awk '/^nesne "zemin"/{z=1;next} /^nesne /{z=0} z && /^  malzeme_doku [0-9]/{d=1} END{exit !d}' "$bsah"; then
       echo "  birak: .tpr assets/betikler'e kopyalandi + Kod'da acildi, .gltf sahneye eklendi, .txt uyarildi; kaynaklar yerinde (kopya)"
-    else echo "  KIRMIZI birak (cikis $rbb):"; grep -E 'HATA|> ' "$B/ui_bb/yanit.txt" 2>/dev/null | tail -3 | sed 's/^/      /'; ls "$B/bb/assets" "$B/bb/assets/betikler" 2>&1 | sed 's/^/      /'; kirmizi=1; fi
+      echo "  birak (E6): .png dokular/'a kopyalandi, secimsizken baglanmadi, zemin secilince Albedo oldu (tek kopya); .wav yeni ses kaynagi, ikinci .wav onun klibi, Ctrl+Z geri aldi"
+    else echo "  KIRMIZI birak (cikis $rbb):"; grep -E 'HATA|> ' "$B/ui_bb/yanit.txt" 2>/dev/null | tail -3 | sed 's/^/      /'; ls "$B/bb/assets" "$B/bb/assets/betikler" "$B/bb/assets/dokular" "$B/bb/assets/sesler" 2>&1 | sed 's/^/      /'; grep -nE '^doku|^nesne|^  ses|mat_doku|doku' "$bsah" 2>/dev/null | head -20 | sed 's/^/      | /'; kirmizi=1; fi
   else echo "  KIRMIZI birak: proje uretilemedi"; kirmizi=1; fi
   # Parametre ipucu: kure( icinde imza + parametre adlari; parantezden cikinca kaybolur.
   mkdir -p "$B/ui_ki"

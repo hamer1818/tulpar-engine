@@ -203,4 +203,14 @@ void editor_benzersiz_ad(const char *taban, bool (*var)(void *u, const char *ad)
 // ayni goreli yollarla gelir (data: URI'ler atlanir; var olan bagimlilik ezilmez). Ayni adli model varsa
 // KOPYALAMAZ (false + err). hedef_yol: kopyanin tam yolu. Donus false: err insan dilinde.
 bool editor_model_ice_aktar(const char *kaynak, const char *hedef_dizin, char *hedef_yol, size_t cap, char *err, size_t err_cap);
+// E6: isletim sisteminden birakilan dosyanin turu (uzantiya gore, buyuk/kucuk harf duyarsiz). Goruntu: .png/.jpg/.jpeg
+// (editor_scan_images'in listeledigi), ses: .wav/.mp3/.flac (miniaudio'nun cozdugu, audio/clip.cpp).
+enum class BirakTuru : uint8_t { Yok, Model, Betik, Goruntu, Ses };
+BirakTuru editor_birak_turu(const char *yol);
+// E6: tek dosyayi (goruntu / ses) <proje_dizin>/<alt>/ icine KOPYALAR (alt dizin yoksa yaratilir). Ad sahne dosyasina guvenli
+// yazilir (bosluk, '"', '\\' -> '_'); rel ("alt/ad", sahne dizinine goreli) rel_cap'e sigmiyorsa kok UTF-8 harf sinirinda
+// kisaltilir, uzanti korunur. Ayni adli dosya AYNI icerikteyse yeniden kullanilir (*ayni_vardi = true, kopya yok); FARKLI
+// icerikteyse "ad_2.uz", "ad_3.uz"... (kullanicinin dosyasi ezilmez). Donus false: err insan dilinde.
+bool editor_dosya_ice_aktar(const char *kaynak, const char *proje_dizin, const char *alt, char *rel, size_t rel_cap, bool *ayni_vardi,
+                            char *err, size_t err_cap);
 } // namespace tulpar::engine::app

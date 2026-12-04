@@ -208,17 +208,30 @@
 - [ ] **E1** "İlk kez kullanan" gezintisi kullanıcıyla + gerçek puan (son 8,5 sürücü gezintisiydi);
   pencereli fare/klavye hissi kabul testi.
   *Kaynak:* UX notu (2026-11-11/12) · EDITOR-UYGULAMA-PLANI §9 · **KULLANICI**
-- [ ] **E2** Geri al geçmişi paneli.
-  *Kaynak:* UX aday listesi · **SIRADA**
+- [x] **E2** Geri al geçmişi paneli. **Bitti** (#144, c5b320a, 2026-11-13): Özellikler yanındaki "Geçmiş" sekmesi eylemleri
+  listeler, satıra tıklamak sahneyi o ana döndürür. Kapı: `arayuz_kapi.sh` "gecmis" (3 eylem; Başlangıç / 1. / 3. adım →
+  9 / 10 / 12 varlık), 2026-12-04 yerel CI'da yeşil.
+  *Kaynak:* UX aday listesi
 - [ ] **E3** Klavye ile gezinme.
   *Kaynak:* UX aday listesi · **SIRADA**
-- [ ] **E4** Şablonlarda sahne sıcak yüklemesi (`teng_scene_watch` var, şablonlar açmıyor; yeniden okununca
-  gizlenen nesneler geri görünür → `sahne_yenilendi()` ele alınmalı).
-  *Kaynak:* UX aday listesi (2026-11-12) · **SIRADA**
-- [ ] **E5** Kod paneli LSP: tanıma git, yeniden adlandır.
-  *Kaynak:* UX aday listesi · **SIRADA**
-- [ ] **E6** İşletim sisteminden sürükle-bırak: model için var (M2); diğer varlık türleri doğrulanmadı.
-  *Kaynak:* UX aday listesi · **SIRADA** (doğrulanmadı)
+- [x] **E4** Şablonlarda sahne sıcak yüklemesi (`teng_scene_watch` var, şablonlar açmıyor; yeniden okununca
+  gizlenen nesneler geri görünür → `sahne_yenilendi()` ele alınmalı). **Bitti** (#144, c5b320a): arena ve bilardo şablonları
+  `sahne_yenilendi()`'yi ele alıyor. Kapı: `arayuz_kapi.sh` "canli sahne" (sahne değişince oyuna uygulanır, oyun yeniden
+  BAŞLAMAZ; tercih kapalıyken uygulanmaz — kontrol) + "canli sahne (bilardo)", 2026-12-04 yerel CI'da yeşil.
+  *Kaynak:* UX aday listesi (2026-11-12)
+- [x] **E5** Kod paneli LSP: tanıma git, yeniden adlandır. **Bitti** (#144, c5b320a): F12 tanıma gider, Alt+Sol döner,
+  F2 yeniden adlandırır. Kapı: `arayuz_kapi.sh` "kod tanim" (F12 + Alt+Sol, anahtar sözcük `func` reddedilir — kontrol, F2 ile
+  3 kullanım yeniden adlandırılır), 2026-12-04 yerel CI'da yeşil.
+  *Kaynak:* UX aday listesi
+- [x] **E6** İşletim sisteminden sürükle-bırak: model için var (M2); diğer varlık türleri doğrulanmadı. **Bitti** (2026-12-04):
+  model ve `.tpr` #144'ten beri vardı; görüntü (`.png/.jpg/.jpeg`) ve ses (`.wav/.mp3/.flac`) eklendi. Görüntü `dokular/`'a
+  kopyalanır, seçili nesne doku alabiliyorsa Albedo'su olur (tek geri al adımı), alamıyorsa yalnız kopyalanır ve durum çubuğu
+  ne yapılacağını söyler. Ses `sesler/`'e kopyalanır; seçili ses kaynağının klibi olur, yoksa dosyanın adıyla yeni ses kaynağı
+  eklenir. Aynı içerikli dosya yeniden kullanılır, aynı adlı **farklı** dosya ezilmez (`_2`); uzun ses adı klip tavanına (32)
+  UTF-8 harf sınırında kısaltılır (`editor_dosya_ice_aktar`). Kapılar: `editor_dosya_ice_aktar_with_control` (bozma: farklı
+  içeriği ezmek 3 kontrol, UTF-8 geri adımsız kesmek 2 kontrol kırmızı) + `arayuz_kapi.sh` "birak (E6)" (kaydedilen
+  `.sahne` denetlenir: zemin'in `malzeme_doku`'su, tek PNG kopyası, Ctrl+Z ile geri alınan klip).
+  *Kaynak:* UX aday listesi
 - [ ] **E7** Animatör grafiğinde sürükleyerek düzenleme ve canlı vurgu; çokgene gövde bileşeni; navmesh
   çokgeni görmüyor; editör fizik önizlemesinde geri sarma kök ofsetini geri almıyor.
   *Kaynak:* MODEL-ANIMASYON-PLANI §2b · model notu (2026-11-17) · **İHTİYAÇ**
