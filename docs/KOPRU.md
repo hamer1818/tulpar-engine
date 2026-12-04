@@ -1026,7 +1026,7 @@ bölüm yorumlarına göre):
 | anlık-kip arayüz | 14 | `ui_begin`/`ui_end`, tema, etkin/pasif, panel, etiket, **düğme**, **onay kutusu**, **kaydırıcı**, basılı mı, tıklama sayacı, pencersiz doğrulama için **enjekte tıklama**, **yazı sığdırma sayaçları** (küçültülen / kırpılan) |
 | kalıcı kayıt | 10 | dosya bağla, yol, sayı/metin yaz-oku, var mı, diske yaz, temizle, sayı |
 | sahne sıcak yeniden yükleme | 6 | izlemeyi aç, yenilendi mi (bir kez), yenileme sayısı, yol, dosya kopyala, dosya değişim zamanı |
-| arayüz resmi | 5 | `eng_image_load` (PNG/JPG → **sRGB** doku, mip yok, sabit 32 yuva, aynı yol aynı tutamaç, tavan dolunca -1 + sayaç), `eng_image` / `eng_image_uv` (HUD sırasında; renk tint çarpanı, atlas hücresi uv ile; opak resim + alfa 255 harmanlamasız yoldan), `eng_image_w/h` — HudCmd tür 2, renderer değişmedi (M1, 2026-10-09; `bridge_ui_image_draws_srgb_png_like_rect`: resim ile aynı renkli dikdörtgen piksel piksel aynı ton) |
+| arayüz resmi | 11 | **döndürme / pivot / ayna** `eng_image_rot`, `eng_image_cell_rot` (F3, §12.1); 9 dilim, ızgara + hücre, titretme; `eng_image_load` (PNG/JPG → **sRGB** doku, mip yok, sabit 32 yuva, aynı yol aynı tutamaç, tavan dolunca -1 + sayaç), `eng_image` / `eng_image_uv` (HUD sırasında; renk tint çarpanı, atlas hücresi uv ile; opak resim + alfa 255 harmanlamasız yoldan), `eng_image_w/h` — HudCmd tür 2, renderer değişmedi (M1, 2026-10-09; `bridge_ui_image_draws_srgb_png_like_rect`: resim ile aynı renkli dikdörtgen piksel piksel aynı ton) |
 | ses | 14 | cihaz aç/kapat/durum/arka uç, klip yükle (WAV/FLAC/MP3; mono kaynak **mono** saklanır — 2026-10-09, M2: SFX arena payı yarıya iner, `bridge_mono_wav_stays_mono_clip_same_peak`), sentetik ton, çal, bip, durdur, hepsini durdur, ana seviye, **tek sesin seviyesi** (`eng_audio_gain` / `ses_kazanc`, rampalı; M3), **tek sesin perdesi** (`eng_audio_pitch` / `ses_perde`, S1; §28), çalan ses, tepe genlik — klip tavanı 128 (M3, 2026-10-09; `bridge_clip_pool_128_and_voice_gain_halves_peak`) |
 | sorgular: ışın + yakınlık | 13 | `eng_raycast` (+ nokta / normal / çarpılan köprü varlığı / çarpılan sahne varlığı), **küre örtüşmesi** (yakından uzağa sıralı), en yakın |
 | navmesh (blob'daki bake) | 13 | bake var mı, poligon sayısı, yol iste, yol kısmi mi, yol noktaları, **en yakın nokta** (mesh dışındaki konumu yapıştır), **doğru görüş** (`raycast` + çarpma parametresi) |
@@ -1491,6 +1491,30 @@ kıpırdamaz. Düşük alfalı geniş yumuşak geçişlerde (ışıltı, gölge)
 - Kapı `bridge_ui_image_dither_breaks_bands_default_unchanged`: alfa rampası koyu zeminde, en uzun düz koşu
   37 → 13 px. Ortalama ton değişmiyor (46.284 → 46.298). Varsayılan bayt bayt aynı, resmin dışı aynı.
   Kontrol: titretmesiz koşu ≥ 12 px.
+
+### 12.1 Resim döndürme / pivot / ayna (2026-12-04, F3)
+
+| Tulpar (TR / EN) | köprü | ne yapar |
+|---|---|---|
+| `resim_dondur(r, x, y, w, h, aci, renk)` / `image_rotate_e` | `eng_image_rot` | merkez etrafında döndürür (derece, ekranda **saat yönü**) |
+| `resim_ayna(r, x, y, w, h, ayna, renk)` / `image_flip_e` | `eng_image_rot` | ayna: 1 yatay (sola bakan karakter), 2 dikey, 3 ikisi |
+| `resim_ciz_don(r, x, y, w, h, aci, pivot_u, pivot_v, ayna, renk)` / `image_draw_rot_e` | `eng_image_rot` | pivot kutuya göreli: 0.5,0.5 merkez, 0,0 sol üst köşe; 0..1 dışı da olur (yörünge) |
+| `resim_hucre_don(r, i, x, y, w, h, aci, pivot_u, pivot_v, ayna, renk)` / `image_cell_rot_e` | `eng_image_cell_rot` | atlas hücresi (`resim_izgara`) aynı kurallarla |
+
+- Ayna dönmeden **önce**, resmin kendi eksenlerinde uygulanır (UV takası).
+- Açı 0 + ayna 0, `resim_ciz` / `resim_hucre` ile **bayt bayt aynı** yoldan çizilir.
+- Renderer dörtgeni pivot etrafında döndürür (`Renderer::ui_quad_rot`). Opak öne alma, atlas gruplama ve tam ekran
+  denetimi döndürülmüş şeklin **sınır kutusunu** kullanır (TUZAKLAR 8fh).
+- **Kırpma** (`kirp_ac`): döndürülmüş dörtgen eksen hizalı kutuyla kesilemez, çünkü kesit çokgen olur. Tamamen dışarıda
+  kalan çizilmez. Kutuyu **kısmen** aşan kesilmeden çizilir, `kirpma_sayaci(2)` sayar ve oturumda bir kez log düşer.
+- Sonlu olmayan açı / pivot ya da 0..3 dışı ayna HATA verir, çizim olmaz.
+- Kapı `bridge_ui_image_rotate_pivot_flip` (piksel, penceresiz) şunları ölçer:
+  - 0/360 derece bayt bayt aynı; 90 derece saat yönü (ters yön kontrol).
+  - Ayna 1/2/3; pivot (0,0); 45 derecede köşe boş, baklava ucu dolu.
+  - Harmanlı dikdörtgenin önünde opak döndürülmüş resim üstte; atlas gruplamada sıra korunur.
+  - Kırpma sayaçları; üç hata yolu.
+  - Bozmalar: döndürülmemiş kutu (öne alma 1, gruplama 1 kontrol) ve ters dönüş yönü (3 kontrol) kırmızı.
+- Tulpar tarafı: `engine_bridge.test.tpr` "resim dondur" (TR + EN sarmalayıcılar; geçersiz ayna ve ızgarasız hücre HATA).
 
 
 ## 13. 3B ses ve HRTF (2026-11-04)

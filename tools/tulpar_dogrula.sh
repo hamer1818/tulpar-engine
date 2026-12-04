@@ -329,7 +329,7 @@ if [ "$tam" = 1 ] && [ "$gpu" = 0 ]; then
   ozet="$(grep -m1 '^Tests:' "$gun/kopru.log")"
   if [ $rc -eq 0 ] && grep -q '^ *ATLANDI: motor kurulamadi' "$gun/kopru.log"; then
     gec "engine_bridge.test.tpr derlendi + linklendi + kostu (rc=0), ozet '$ozet'"
-    atla "engine_bridge.test.tpr: 27 test — $(grep -m1 '^ *ATLANDI: motor kurulamadi' "$gun/kopru.log" | sed 's/^ *ATLANDI: //')"
+    atla "engine_bridge.test.tpr: 28 test — $(grep -m1 '^ *ATLANDI: motor kurulamadi' "$gun/kopru.log" | sed 's/^ *ATLANDI: //')"
   else
     dus "engine_bridge.test.tpr (GPU'suz): rc=$rc '$ozet', kurulum atlama satiri yok"; tail -8 "$gun/kopru.log" >&2
   fi

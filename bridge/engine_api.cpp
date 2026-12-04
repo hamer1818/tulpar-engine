@@ -359,6 +359,7 @@ struct HudCmd {
   uint32_t rgba;
   uint32_t text_off;
   float u0 = 0, v0 = 0, u1 = 1, v1 = 1;
+  float rot = 0, px = 0, py = 0; // F3 (yalniz resim): radyan, saat yonu; donme merkezi ekran pikseli
 };
 // Arayuz RESMI (M1, 2026-10-09): PNG/JPG -> sRGB doku (mip yok) + malzeme; HUD'da
 // HudCmd tur 2 olarak kuyruklanir, flush'ta ui_set_atlas(malzeme) + ui_quad. Renderer
@@ -808,6 +809,8 @@ struct Bridge {
   uint32_t image_count = 0, image_rejected = 0;
   // WoE (2026-11-08): kirpma (teng_ui_clip) sayaclari — son karede tamamen kirpilan / kesilen dortgen
   uint32_t clip_last_clipped = 0, clip_last_cut = 0, clip_open = 0;
+  uint32_t clip_last_rot_uncut = 0; // F3: son karede kirpma kutusunu kismen asip KESILMEDEN cizilen donmus resim
+  bool clip_rot_uncut_logged = false;
   // Kare hizi siniri (teng_frame_cap): 0 kapali. Pencerede uyunur; penceresizde yalniz SAYILIR (kapi olcer).
   int frame_cap = 0;
   // Metin girisi (WoE M3): acikken yazilanlar UTF-8 olarak birikir, teng_text_input_take bosaltir.
@@ -819,6 +822,7 @@ struct Bridge {
   uint64_t cap_last_ns = 0, cap_sleeps = 0, cap_sleep_us_total = 0;
   uint64_t image_draws = 0, image_opaque_draws = 0;
   uint64_t image_nine_calls = 0, image_cell_calls = 0; // tek FFI cagrisi -> 9 / 1 HUD komutu
+  uint64_t image_rot_draws = 0, image_flip_draws = 0;   // F3: donmus / aynalanmis resim cizimi
   // Sahne karartma (Geri bildirim #16): duraklat/ayar ekraninda 3B sahneyi
   // koyultmak icin oyun tam ekran YARI SAYDAM dortgen ciziyordu; Mali'de (TBDR)
   // bu +2.57 ms/kare (P20 Pro, 2159x1080, parlama acik, 2026-10-08; compose
@@ -1532,7 +1536,11 @@ void render_frame() {
       // harmanlamasiz yola (TBDR'de tam ekran panel bedava; Geri bildirim #16).
       const Bridge::ImageSlot &im = b.images[c.text_off];
       b.ren.ui_set_atlas(im.mat);
-      if (im.opaque) { b.ren.ui_quad_opaque(c.x, c.y, c.w, c.h, c.u0, c.v0, c.u1, c.v1, c.rgba); if ((c.rgba >> 24) == 255u) b.image_opaque_draws++; }
+      if (c.rot != 0.0f) { // F3: donmus resim (aci 0 asagidaki eski yoldan, bayt bayt ayni)
+        b.ren.ui_quad_rot(c.x, c.y, c.w, c.h, c.u0, c.v0, c.u1, c.v1, c.rgba, c.rot, c.px, c.py, im.opaque);
+        if (im.opaque && (c.rgba >> 24) == 255u) b.image_opaque_draws++;
+        b.image_rot_draws++;
+      } else if (im.opaque) { b.ren.ui_quad_opaque(c.x, c.y, c.w, c.h, c.u0, c.v0, c.u1, c.v1, c.rgba); if ((c.rgba >> 24) == 255u) b.image_opaque_draws++; }
       else b.ren.ui_quad(c.x, c.y, c.w, c.h, c.u0, c.v0, c.u1, c.v1, c.rgba);
       b.image_draws++;
       b.ren.ui_set_atlas(b.font_ok ? b.font.atlas() : renderer::MaterialHandle{});
@@ -1556,6 +1564,12 @@ void render_frame() {
   b.clip_open = 0;
   b.clip_last_clipped = b.ren.ui_stats().clipped;
   b.clip_last_cut = b.ren.ui_stats().clip_cut;
+  b.clip_last_rot_uncut = b.ren.ui_stats().clip_rot_uncut;
+  if (b.clip_last_rot_uncut && !b.clip_rot_uncut_logged) { // oturumda bir kez: her kare yazmak gunlugu bogardi; sayac teng_ui_clip_stat(2)
+    BINFO("teng_image_rot: dondurulmus resim kirpma kutusunu (teng_ui_clip) kismen asiyor — kesilemez, kesilmeden cizildi "
+          "(%u dortgen; tamamen disaridaki cizilmez). Sayac: teng_ui_clip_stat(2)", b.clip_last_rot_uncut);
+    b.clip_rot_uncut_logged = true;
+  }
   b.hud_n = 0; b.hud_text_n = 0;
   {
     const uint32_t f = b.ren.ui_stats().fullscreen_blended, oyun = f > own_fsb ? f - own_fsb : 0;
@@ -3050,11 +3064,13 @@ void teng_shutdown(void) {
   if (b.scene_loads)
     BINFO("kapanis (sahne malzemesi): %u kuruldu, %u yeniden kullanildi (havuz sahneler arasi kalici, Tuzaklar 8dc)", b.scene_mats_created,
           b.scene_mats_reused);
-  if (b.image_count || b.image_rejected)
-    BINFO("kapanis (resim): 9 dilim %llu cagri, atlas hucresi %llu cagri",
-          (unsigned long long)b.image_nine_calls, (unsigned long long)b.image_cell_calls);
+  if (b.image_count || b.image_rejected) { // eskiden yalniz ilk satiri koruyordu (girinti yaniltici): resimsiz oyun da ikinciyi basardi
+    BINFO("kapanis (resim): 9 dilim %llu cagri, atlas hucresi %llu cagri, donmus %llu, aynali %llu cizim",
+          (unsigned long long)b.image_nine_calls, (unsigned long long)b.image_cell_calls, (unsigned long long)b.image_rot_draws,
+          (unsigned long long)b.image_flip_draws);
     BINFO("kapanis (resim): %u/%u resim, %llu cizim (%llu opak yoldan), tavan reddi %u", b.image_count, kMaxImages,
           (unsigned long long)b.image_draws, (unsigned long long)b.image_opaque_draws, b.image_rejected);
+  }
   if (b.music[0].buf || b.music[1].buf)
     BINFO("kapanis (muzik yuvasi): %u yuva x %u s (%u MB %s), yukleme %u/%u, uzun red %u/%u, bekleme %u/%u (zaman asimi %u)",
           b.music_slots, b.music_slot_sec,
@@ -5223,6 +5239,34 @@ void teng_image_uv(int h, double x, double y, double w, double hh, double u0, do
 }
 void teng_image(int h, double x, double y, double w, double hh, int64_t color) { teng_image_uv(h, x, y, w, hh, 0, 0, 1, 1, color); }
 
+// F3 (2026-12-04): DONDURME / PIVOT / AYNA. Aci DERECE, ekranda saat yonu (y asagi); pivot kutuya goreli (0..1; 0.5,0.5 =
+// merkez, 0,0 = sol ust kose — disari da verilebilir: yorunge). ayna bit maskesi: 1 yatay (sag-sol), 2 dikey (ust-alt);
+// ayna donmeden ONCE resmin kendi eksenlerinde uygulanir (UV takasi). Aci 0 + ayna 0 = teng_image_uv, bayt bayt ayni.
+// Sonlu olmayan aci / pivot ya da 0..3 disi ayna HATA, cizim yok (sessiz bozuk cizim degil).
+static void image_rot_push(int h, const char *fn, double x, double y, double w, double hh, double u0, double v0, double u1, double v1,
+                           double angle_deg, double pivot_u, double pivot_v, int flip, int64_t color) {
+  if (!image_ok(h, fn)) return;
+  Bridge &b = *g;
+  if (!std::isfinite(angle_deg) || !std::isfinite(pivot_u) || !std::isfinite(pivot_v)) { BERR("%s: aci / pivot sonlu degil", fn); return; }
+  if (flip < 0 || flip > 3) { BERR("%s: ayna %d gecersiz (0 yok, 1 yatay, 2 dikey, 3 ikisi)", fn, flip); return; }
+  if (!b.in_frame) { BERR("%s: kare disinda (teng_frame_begin ile teng_frame_end arasinda cagir)", fn); return; }
+  if (flip & 1) { const double t = u0; u0 = u1; u1 = t; }
+  if (flip & 2) { const double t = v0; v0 = v1; v1 = t; }
+  const double a = std::fmod(angle_deg, 360.0);
+  const uint32_t n0 = b.hud_n;
+  teng_image_uv(h, x, y, w, hh, u0, v0, u1, v1, color);
+  if (n0 >= kMaxHud || b.hud_n != n0 + 1) return; // tavan doldu: teng_image_uv soyledi (hud_n tavanda bir kez tasar — dizinin disi)
+  if (flip) b.image_flip_draws++;
+  if (a == 0.0) return;
+  HudCmd &c = b.hud[b.hud_n - 1];
+  c.rot = (float)(a * 3.14159265358979323846 / 180.0);
+  c.px = (float)(x + w * pivot_u);
+  c.py = (float)(y + hh * pivot_v);
+}
+void teng_image_rot(int h, double x, double y, double w, double hh, double angle_deg, double pivot_u, double pivot_v, int flip, int64_t color) {
+  image_rot_push(h, "teng_image_rot", x, y, w, hh, 0, 0, 1, 1, angle_deg, pivot_u, pivot_v, flip, color);
+}
+
 // KIRPMA (WoE M2, 2026-11-08): kaydirilabilir listeler icin. Acik oldugu surece sonraki HUD cizimleri
 // (dikdortgen, yazi, resim, 9 dilim, anlik-kip widget'lari) kutuya kesilir — CPU'da, renderer'da
 // (Renderer::ui_clip). Ic ice en cok 8; kesisim alinir. Dokunma alanlari KIRPILMAZ: cagiran kutu
@@ -5244,9 +5288,9 @@ void teng_ui_clip_end(void) {
   b.hud[b.hud_n++] = HudCmd{4, 0, 0, 0, 0, 1.0f, 0, 0};
   b.clip_open--;
 }
-int teng_ui_clip_stat(int which) {
+int teng_ui_clip_stat(int which) { // 0 kirpilan, 1 kesilen, 2 (F3) kesilemeyip kesilmeden cizilen donmus dortgen
   if (!ready("teng_ui_clip_stat")) return 0;
-  return which == 0 ? (int)g->clip_last_clipped : (int)g->clip_last_cut;
+  return which == 0 ? (int)g->clip_last_clipped : which == 1 ? (int)g->clip_last_cut : which == 2 ? (int)g->clip_last_rot_uncut : 0;
 }
 // KARE HIZI SINIRI (WoE M5): yonetim ekraninda 60 fps pil yer. 0 = sinirsiz. Pencerede kare basinda
 // uyunur; penceresizde uyunmaz ama uyku sayilir (teng_frame_cap_stat: 0 uyku sayisi, 1 toplam ms).
@@ -5393,18 +5437,32 @@ int teng_image_dither(int h, int on) {
   BDBG("resim %d titretme %s", h, on ? "ACIK" : "kapali");
   return 1;
 }
-void teng_image_cell(int h, int index, double x, double y, double w, double hh, int64_t color) {
-  if (!image_ok(h, "teng_image_cell")) return;
+// Hucrenin UV'si; izgara yok / numara disarida HATA ve false.
+static bool image_cell_uv(int h, int index, const char *fn, double *u0, double *v0, double *u1, double *v1) {
+  if (!image_ok(h, fn)) return false;
   const Bridge::ImageSlot &im = g->images[h];
-  if (im.cell_w == 0) { BERR("teng_image_cell: resim %d icin izgara yok (once teng_image_grid)", h); return; }
+  if (im.cell_w == 0) { BERR("%s: resim %d icin izgara yok (once teng_image_grid)", fn, h); return false; }
   const uint32_t cols = im.w / im.cell_w, rows = im.h / im.cell_h;
-  if (index < 0 || (uint32_t)index >= cols * rows) { BERR("teng_image_cell: hucre %d yok (resim %d: %ux%u = %u hucre)", index, h, cols, rows, cols * rows); return; }
+  if (index < 0 || (uint32_t)index >= cols * rows) { BERR("%s: hucre %d yok (resim %d: %ux%u = %u hucre)", fn, index, h, cols, rows, cols * rows); return false; }
   const uint32_t cx = (uint32_t)index % cols, cy = (uint32_t)index / cols;
   const double iw = (double)im.w, ih = (double)im.h;
-  const double u0 = (double)(cx * im.cell_w + im.cell_pad) / iw, v0 = (double)(cy * im.cell_h + im.cell_pad) / ih;
-  const double u1 = (double)((cx + 1) * im.cell_w - im.cell_pad) / iw, v1 = (double)((cy + 1) * im.cell_h - im.cell_pad) / ih;
+  *u0 = (double)(cx * im.cell_w + im.cell_pad) / iw; *v0 = (double)(cy * im.cell_h + im.cell_pad) / ih;
+  *u1 = (double)((cx + 1) * im.cell_w - im.cell_pad) / iw; *v1 = (double)((cy + 1) * im.cell_h - im.cell_pad) / ih;
+  return true;
+}
+void teng_image_cell(int h, int index, double x, double y, double w, double hh, int64_t color) {
+  double u0, v0, u1, v1;
+  if (!image_cell_uv(h, index, "teng_image_cell", &u0, &v0, &u1, &v1)) return;
   g->image_cell_calls++;
   teng_image_uv(h, x, y, w, hh, u0, v0, u1, v1, color);
+}
+// F3: atlas hucresi + donme / pivot / ayna (yuruyen karakter sola donunce ayna, donen ok, pervane).
+void teng_image_cell_rot(int h, int index, double x, double y, double w, double hh, double angle_deg, double pivot_u, double pivot_v, int flip,
+                         int64_t color) {
+  double u0, v0, u1, v1;
+  if (!image_cell_uv(h, index, "teng_image_cell_rot", &u0, &v0, &u1, &v1)) return;
+  g->image_cell_calls++;
+  image_rot_push(h, "teng_image_cell_rot", x, y, w, hh, u0, v0, u1, v1, angle_deg, pivot_u, pivot_v, flip, color);
 }
 
 // HUD metin genisligi: cizimle AYNI kural (shaping'li atlas metni tamamen kapsiyorsa onun genisligi, degilse font;

@@ -3,7 +3,7 @@
 
 Bu sayfa motorun **bütün özelliklerinin** aranabilir haritasıdır: bir şey nerede, hangi köprü fonksiyonu, hangi editör komutu, hangi test, hangi belge. Kaynaktan üretilir (eskirse `tools/ozellik_haritasi.py --denetle` kırmızı döner). Hızlı arama: `python3 tools/ozellik_haritasi.py --ara <kelime>` ya da bu dosyada grep.
 
-**Sayılar:** köprü 466 fonksiyon · 955 `ENGINE_TEST` · ~32 editör komutu.
+**Sayılar:** köprü 468 fonksiyon · 956 `ENGINE_TEST` · ~32 editör komutu.
 
 ## 0. Zihin haritası (üst düzey)
 
@@ -49,7 +49,7 @@ mindmap
       prefab
     Köprü L6
       TulparLang C ABI
-      466 fonksiyon
+      468 fonksiyon
       Android / masaüstü host
     Editör
       panel + gizmo
@@ -171,7 +171,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `rhi/vk_api.cpp` — 
 - `rhi/vk_api.hpp` — Vulkan yukleyici. Loader (libvulkan) DLOPEN ile: link zamani
 
-### renderer — L3 (36 dosya, 10484 satır)
+### renderer — L3 (36 dosya, 10542 satır)
 
 - `renderer/cluster.cpp` — 
 - `renderer/cluster.hpp` — kumelenmis (clustered) isik atamasi, CPU tarafinda.
@@ -448,7 +448,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `app/virtual_stick.cpp` — 
 - `app/virtual_stick.hpp` — sanal joystick: ekranin sol yarisi hareket cubugu (dokunulan
 
-### bridge — L6 (11 dosya, 11252 satır)
+### bridge — L6 (11 dosya, 11315 satır)
 
 - `bridge/android_host.cpp` — Android NativeActivity host: Tulpar oyununun (libtulpargame.so)
 - `bridge/android_lifecycle.hpp` — Android yasam dongusu: native_app_glue komutlarinin adlari.
@@ -462,7 +462,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `bridge/tulpar_kopru.cpp` — TulparLang yerel eklenti yapistiricisi (bkz. tulpar_kopru.h).
 - `bridge/tulpar_kopru.h` — TulparLang yerel eklenti yapistiricisi (K303, 2026-10-02).
 
-### tools — L7 (75 dosya, 18014 satır)
+### tools — L7 (75 dosya, 18016 satır)
 
 - `tools/android_adb_hazir.sh` — Tulpar Engine — adb cihazi HAZIR mi? (tools/android_*.sh kaynak olarak okur: `. android_adb_hazir.sh`)
 - `tools/android_google.py` — Tulpar Engine — Android yerli "Google ile giris" paketi (KOPRU §16) + motorun Java bilesenleri.
@@ -542,7 +542,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 
 ## 2. Köprü API (TulparLang ↔ motor)
 
-Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x` önüne `t` konmuş hali, Tulpar yüzü Türkçe `motor_ac`... + İngilizce ikiz). Tek kaynak: `tools/gen_engine_bindings.py` `SPEC`. Toplam **458** fonksiyon. Sözleşme: `docs/KOPRU.md`.
+Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x` önüne `t` konmuş hali, Tulpar yüzü Türkçe `motor_ac`... + İngilizce ikiz). Tek kaynak: `tools/gen_engine_bindings.py` `SPEC`. Toplam **460** fonksiyon. Sözleşme: `docs/KOPRU.md`.
 
 ### yasam dongusu (37)
 
@@ -798,7 +798,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `eng_mouse_y()` → float — Fare y (masaustu).
 - `eng_mouse_down(button:int)` → bool — Fare tusu basili mi (0 sol, 1 sag, 2 orta).
 
-### HUD (35)
+### HUD (37)
 
 - `eng_text(s:str, x:num, y:num, scale:num, color:color)` → void — Ekrana metin (kare icinde cagir; font yoksa sessizce atlanir, logda uyari).
 - `eng_rect(x:num, y:num, w:num, h:num, color:color)` → void — Ekrana duz dikdortgen (kare icinde cagir).
@@ -811,6 +811,8 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `eng_image_grid(img:int, cell_w:int, cell_h:int, pad:int)` → int — ATLAS: resmi cell_w x cell_h piksellik hucrelere boler (numara soldan saga, yukaridan asa…
 - `eng_image_dither(img:int, on:flag)` → bool — Resmin HARMANLI cizimlerinde alfa titretmesi (+-0.5/255, ekran pikseline bagli gurultu):…
 - `eng_image_cell(img:int, index:int, x:num, y:num, w:num, h:num, color:color)` → void — ATLAS hucresini (eng_image_grid) kutuya cizer. Izgara yoksa ya da numara disariysa HATA,…
+- `eng_image_rot(img:int, x:num, y:num, w:num, h:num, angle_deg:num, pivot_u:num, pivot_v:num, flip:int, color:color)` → void — Resmi DONDUREREK / AYNALAYARAK cizer: aci derece (ekranda saat yonu), pivot kutuya goreli…
+- `eng_image_cell_rot(img:int, index:int, x:num, y:num, w:num, h:num, angle_deg:num, pivot_u:num, pivot_v:num, flip:int, color:color)` → void — ATLAS hucresini donme / pivot / ayna ile cizer (eng_image_rot kurallari; sola yuruyen kar…
 - `eng_ui_clip(x:num, y:num, w:num, h:num)` → void — KIRPMA ac: sonraki HUD cizimleri (dikdortgen, yazi, resim, 9 dilim, widget) bu kutuya kes…
 - `eng_ui_clip_end()` → void — KIRPMA kapat (son acilan). Acik kirpma yokken HATA.
 - `eng_ui_clip_stat(which:int)` → int — Son karenin kirpma sayaci: 0 tamamen kirpilip uretilmeyen dortgen, 1 kesilerek kuculen do…
@@ -1155,12 +1157,12 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 
 ## 4. Testler ve kapılar
 
-`./yapi/engine_tests [alt dize]` — adın ALT DİZE eşleşmesi. Toplam **955** `ENGINE_TEST` (koşan sayı için özet satırı: `M atlandi`'yı oku). Yeni test dosyası `CMakeLists.txt` `ENGINE_TEST_SOURCES`'a ELLE eklenir.
+`./yapi/engine_tests [alt dize]` — adın ALT DİZE eşleşmesi. Toplam **956** `ENGINE_TEST` (koşan sayı için özet satırı: `M atlandi`'yı oku). Yeni test dosyası `CMakeLists.txt` `ENGINE_TEST_SOURCES`'a ELLE eklenir.
 
 ### Ad önekine göre (öne göre süz: `engine_tests <önek>`)
 
 - `editor` — 146
-- `bridge` — 75
+- `bridge` — 76
 - `scene` — 61
 - `renderer` — 42
 - `content` — 31
@@ -1299,7 +1301,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `tests/test_audio.cpp` — 18 test
 - `tests/test_behavior_tree.cpp` — 7 test
 - `tests/test_boids.cpp` — 1 test
-- `tests/test_bridge.cpp` — 54 test
+- `tests/test_bridge.cpp` — 55 test
 - `tests/test_bridge_log.cpp` — 1 test
 - `tests/test_bridge_net.cpp` — 11 test
 - `tests/test_bridge_para.cpp` — 3 test
@@ -1706,6 +1708,7 @@ Kaynak yorumları buraya "Tuzaklar 8l" diye atıf yapar. Bir şey kırıldığı
 - **8fe** — Malzeme kartı arazide "çalışıyordu" — oyun tür başına sabit malzeme çiziyordu, renk dosyaya bile yazılmıyordu
 - **8ff** — Muafiyet bayatladı, kapı susmaya devam etti
 - **8fg** — Geçmişe giren yuva yerinde değişiyordu — ve fırça kamerayı yontuyordu
+- **8fh** — Döndürülmüş dörtgen, eksen hizalı kutu varsayımıyla sıralanıyordu (önlendi)
 
 ## 8. Ortam değişkenleri (`TULPAR_*`)
 

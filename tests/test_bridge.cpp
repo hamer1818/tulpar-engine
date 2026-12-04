@@ -5619,3 +5619,156 @@ ENGINE_TEST(bridge_embed_dt_snap_makes_every_frame_one_physics_step_with_control
   CHECK(embed_dt_snap(0.050f) == 0.050f && embed_dt_snap(0.025f) == 0.025f && embed_dt_snap(0.004f) == 0.004f);
   CHECK(embed_dt_snap(0.0161f) == kEmbedDt && embed_dt_snap(0.0176f) == kEmbedDt && embed_dt_snap(0.0200f) == kEmbedDt);
 }
+
+// --- F3 (2026-12-04): resim DONDURME / PIVOT / AYNA ---------------------------------------------------------------------
+// 32x32 PNG: R = x*8, G = y*8 -> ceyrek, pikselin (R>=128, G>=128) cifti ile taninir. Iddialar (piksel, penceresiz):
+//  1) aci 0 + ayna 0 (ve 360) = teng_image BAYT BAYT; ayna 1 = UV'si takasli teng_image_uv BAYT BAYT; hucre_rot 0 = hucre.
+//  2) 90 derece merkez etrafinda SAAT YONU: sol ust ceyrek sag uste gider; KONTROL -90 sol alta goturur.
+//  3) ayna 1 / 2 / 3: sol ustte sag ust / sol alt / sag alt ceyrek.
+//  4) pivot (0,0) + 90: resim kutunun SOLUNA doner (kutunun kendi yeri bos).
+//  5) 45: kutunun kosesi bos, kutunun disinda kalan baklava ucu dolu.
+//  6) SIRA: harmanli A dikdortgeninin dondurulmemis kutuya degmeyen ama DONMUS sekle degen yerinde opak donmus resim ustte
+//     (opak one alma donmus sinir kutusunu kullanmali; eski kutuyla resim one alinir, A ustune biner). Atlas gruplama ayni.
+//  7) Kirpma: kutuyu kismen asan donmus resim kesilmeden cizilir ve teng_ui_clip_stat(2) sayar; tamamen disarisi cizilmez.
+//  8) Hatalar: NaN aci, ayna 4, izgarasiz hucre_rot — HATA, cizim yok.
+ENGINE_TEST(bridge_ui_image_rotate_pivot_flip) {
+  rhi::VkApi api;
+  if (!rhi::vk_api_load(api)) { skip("Vulkan loader yok"); return; }
+  teng_log_level(1);
+  teng_set_headless(100000, nullptr);
+  if (!teng_init("resim dondur", kW, kH)) { skip("Vulkan cihazi/kurulum yok"); return; }
+  const int e0 = teng_error_count();
+  char dir[512], yol[600];
+  CHECK(tmp_mkdir(dir, sizeof dir, "resim_dondur"));
+  std::snprintf(yol, sizeof yol, "%s/ceyrek.png", dir);
+  static uint8_t rgba[32 * 32 * 4];
+  for (int y = 0; y < 32; y++)
+    for (int x = 0; x < 32; x++) {
+      uint8_t *p = rgba + (y * 32 + x) * 4;
+      p[0] = (uint8_t)(x * 8); p[1] = (uint8_t)(y * 8); p[2] = 40; p[3] = 255;
+    }
+  CHECK(png_yaz(yol, 32, 32, rgba));
+  const int r = teng_image_load(yol);
+  CHECK(r >= 0);
+  static uint8_t a[kW * kH * 3], bb[kW * kH * 3];
+  uint32_t w = 0, h = 0;
+  const int64_t kZemin = 0x000000FF, kBeyaz = 0xFFFFFFFF;
+  auto ayni = [&](const uint8_t *p, const uint8_t *q) { return std::memcmp(p, q, (size_t)kW * kH * 3) == 0; };
+  auto px = [&](const uint8_t *p, int x, int y) { return p + ((size_t)y * kW + (size_t)x) * 3; };
+  // Ceyrek: 0 sol ust, 1 sag ust, 2 sol alt, 3 sag alt; -1 zemin (siyah).
+  auto ceyrek = [&](const uint8_t *p, int x, int y) {
+    const uint8_t *c = px(p, x, y);
+    if (c[0] < 8 && c[1] < 8 && c[2] < 8) return -1;
+    return (c[0] >= 128 ? 1 : 0) + (c[1] >= 128 ? 2 : 0);
+  };
+  // Kutu (100,60) 64x64, merkez (132,92); ceyrek merkezleri.
+  auto dort = [&](const uint8_t *p, int *q) { q[0] = ceyrek(p, 116, 76); q[1] = ceyrek(p, 148, 76); q[2] = ceyrek(p, 116, 108); q[3] = ceyrek(p, 148, 108); };
+  auto kare = [&](const char *ad, uint8_t *out, auto &&ciz) {
+    teng_frame_begin();
+    teng_rect(0, 0, kW, kH, kZemin);
+    ciz();
+    teng_frame_end();
+    ekran_al(ad, out, &w, &h);
+  };
+  // 1) Aci 0 = eski yol.
+  kare("d_duz", a, [&] { teng_image(r, 100, 60, 64, 64, kBeyaz); });
+  CHECK(w == kW);
+  kare("d_sifir", bb, [&] { teng_image_rot(r, 100, 60, 64, 64, 0.0, 0.5, 0.5, 0, kBeyaz); });
+  const bool sifir_ayni = ayni(a, bb);
+  kare("d_360", bb, [&] { teng_image_rot(r, 100, 60, 64, 64, 360.0, 0.5, 0.5, 0, kBeyaz); });
+  const bool tam_tur_ayni = ayni(a, bb);
+  int q[4];
+  dort(a, q);
+  CHECK(q[0] == 0 && q[1] == 1 && q[2] == 2 && q[3] == 3); // olcum ceyrekleri gercekten ayiriyor
+  // 2) 90 / -90.
+  kare("d_90", bb, [&] { teng_image_rot(r, 100, 60, 64, 64, 90.0, 0.5, 0.5, 0, kBeyaz); });
+  int q90[4];
+  dort(bb, q90);
+  kare("d_m90", bb, [&] { teng_image_rot(r, 100, 60, 64, 64, -90.0, 0.5, 0.5, 0, kBeyaz); });
+  int qm90[4];
+  dort(bb, qm90);
+  // Saat yonu: sol ust(0) -> sag ust, sag ust(1) -> sag alt, sag alt(3) -> sol alt, sol alt(2) -> sol ust.
+  CHECK(q90[1] == 0 && q90[3] == 1 && q90[2] == 3 && q90[0] == 2);
+  CHECK(qm90[2] == 0 && qm90[0] == 1 && qm90[1] == 3 && qm90[3] == 2); // KONTROL: ters yon baska yere
+  // 3) Ayna.
+  int qa[3][4];
+  for (int f = 1; f <= 3; f++) {
+    kare("d_ayna", bb, [&] { teng_image_rot(r, 100, 60, 64, 64, 0.0, 0.5, 0.5, f, kBeyaz); });
+    dort(bb, qa[f - 1]);
+    if (f == 1) {
+      static uint8_t c[kW * kH * 3];
+      kare("d_ayna_uv", c, [&] { teng_image_uv(r, 100, 60, 64, 64, 1.0, 0.0, 0.0, 1.0, kBeyaz); });
+      CHECK(ayni(bb, c));
+    }
+  }
+  CHECK(qa[0][0] == 1 && qa[0][1] == 0 && qa[1][0] == 2 && qa[1][2] == 0 && qa[2][0] == 3 && qa[2][3] == 0);
+  // 4) Pivot sol ust kose + 90: kutu x 36..100'e doner; kutunun kendi merkezi zemin.
+  kare("d_pivot", bb, [&] { teng_image_rot(r, 100, 60, 64, 64, 90.0, 0.0, 0.0, 0, kBeyaz); });
+  const int pv_sol = ceyrek(bb, 84, 76), pv_kutu = ceyrek(bb, 132, 92), pv_sol_alt = ceyrek(bb, 52, 108);
+  CHECK(pv_sol == 0 && pv_kutu == -1 && pv_sol_alt == 3);
+  // 5) 45: kutu kosesi bos, kutu disindaki baklava ucu dolu, merkez dolu.
+  kare("d_45", bb, [&] { teng_image_rot(r, 100, 60, 64, 64, 45.0, 0.5, 0.5, 0, kBeyaz); });
+  const int k45_kose = ceyrek(bb, 102, 62), k45_uc = ceyrek(bb, 92, 92), k45_merkez = ceyrek(bb, 132, 92);
+  CHECK(k45_kose == -1 && k45_uc >= 0 && k45_merkez >= 0);
+  // 6) Sira. Ref: yalniz donmus resim; A (harmanli kirmizi, dondurulmemis kutunun SOLUNDA) once, resim sonra.
+  static uint8_t ref[kW * kH * 3], yalniz_a[kW * kH * 3];
+  kare("d_sira_ref", ref, [&] { teng_image_rot(r, 100, 60, 64, 64, 45.0, 0.5, 0.5, 0, kBeyaz); });
+  kare("d_sira", bb, [&] { teng_rect(80, 88, 20, 8, 0xFF000080); teng_image_rot(r, 100, 60, 64, 64, 45.0, 0.5, 0.5, 0, kBeyaz); });
+  kare("d_sira_a", yalniz_a, [&] { teng_rect(80, 88, 20, 8, 0xFF000080); });
+  const bool opak_ustte = !std::memcmp(px(bb, 95, 92), px(ref, 95, 92), 3);
+  const bool a_gorunur = std::memcmp(px(yalniz_a, 95, 92), px(ref, 95, 92), 3) != 0; // KONTROL: A orada bir sey ciziyor
+  // Atlas gruplama: hepsi harmanli (resim alfasi < 255); uzak bir font dortgeni (A) once, sonra resim, sonra C. Dogru sira: C resmin USTUNDE.
+  kare("d_grup_ref", ref, [&] { teng_image_rot(r, 100, 60, 64, 64, 45.0, 0.5, 0.5, 0, 0xFFFFFFF0); teng_rect(80, 88, 20, 8, 0xFF000080); });
+  kare("d_grup", bb, [&] {
+    teng_rect(5, 5, 10, 10, 0x00FF0080);
+    teng_image_rot(r, 100, 60, 64, 64, 45.0, 0.5, 0.5, 0, 0xFFFFFFF0);
+    teng_rect(80, 88, 20, 8, 0xFF000080);
+  });
+  const bool grup_sirasi = !std::memcmp(px(bb, 95, 92), px(ref, 95, 92), 3);
+  std::printf("    [bilgi] dondur: 0/360 ayni %d/%d, 90 %d%d%d%d, -90 %d%d%d%d, pivot %d/%d/%d, 45 kose %d uc %d | sira: opak ustte %d (A gorunur %d), grup %d\n",
+              sifir_ayni, tam_tur_ayni, q90[0], q90[1], q90[2], q90[3], qm90[0], qm90[1], qm90[2], qm90[3], pv_sol, pv_kutu, pv_sol_alt, k45_kose,
+              k45_uc, opak_ustte, a_gorunur, grup_sirasi);
+  CHECK(sifir_ayni && tam_tur_ayni);
+  CHECK(opak_ustte && a_gorunur && grup_sirasi);
+  // Hucre: aci 0 = teng_image_cell; ayna 1 = UV'si takasli hucre.
+  CHECK(teng_image_grid(r, 16, 16, 0) == 4);
+  kare("d_hucre", a, [&] { teng_image_cell(r, 1, 20, 100, 64, 64, kBeyaz); });
+  kare("d_hucre_rot", bb, [&] { teng_image_cell_rot(r, 1, 20, 100, 64, 64, 0.0, 0.5, 0.5, 0, kBeyaz); });
+  CHECK(ayni(a, bb));
+  kare("d_hucre_ayna", a, [&] { teng_image_uv(r, 20, 100, 64, 64, 1.0, 0.0, 0.5, 0.5, kBeyaz); });
+  kare("d_hucre_rot_ayna", bb, [&] { teng_image_cell_rot(r, 1, 20, 100, 64, 64, 0.0, 0.5, 0.5, 1, kBeyaz); });
+  CHECK(ayni(a, bb));
+  CHECK(teng_error_count() == e0);
+  // 7) Kirpma: kutu = dondurulmemis kutu; 45 derecelik resim kutuyu kismen asar -> kesilmeden cizilir + sayilir.
+  kare("d_kirp", bb, [&] {
+    teng_ui_clip(100, 60, 64, 64);
+    teng_image_rot(r, 100, 60, 64, 64, 45.0, 0.5, 0.5, 0, kBeyaz);   // kismen asar
+    teng_image_rot(r, 120, 80, 20, 20, 30.0, 0.5, 0.5, 0, kBeyaz);   // tamamen icinde
+    teng_image_rot(r, 250, 120, 20, 20, 30.0, 0.5, 0.5, 0, kBeyaz);  // tamamen disarida
+    teng_ui_clip_end();
+  });
+  const int c_tasan = teng_ui_clip_stat(2), c_disari = teng_ui_clip_stat(0);
+  const int k_uc = ceyrek(bb, 92, 92), k_disari = ceyrek(bb, 260, 130);
+  std::printf("    [bilgi] kirpma: kismen asan donmus %d (kesilmeden, kutu disi uc %d), tamamen disarida %d (piksel %d)\n", c_tasan, k_uc, c_disari, k_disari);
+  CHECK(c_tasan == 1 && c_disari == 1 && k_uc >= 0 && k_disari == -1);
+  CHECK(teng_error_count() == e0);
+  // 8) Hatalar.
+  teng_frame_begin();
+  teng_image_rot(r, 0, 0, 10, 10, std::nan(""), 0.5, 0.5, 0, kBeyaz);
+  teng_image_rot(r, 0, 0, 10, 10, 10.0, 0.5, 0.5, 4, kBeyaz);
+  teng_frame_end();
+  const int r2 = teng_image_load(yol); // ayni yol ayni tutamac (izgara var) -> izgarasiz resim icin ikinci dosya
+  CHECK(r2 == r);
+  char yol2[600];
+  std::snprintf(yol2, sizeof yol2, "%s/izgarasiz.png", dir);
+  CHECK(png_yaz(yol2, 32, 32, rgba));
+  const int r3 = teng_image_load(yol2);
+  CHECK(r3 >= 0);
+  teng_frame_begin();
+  teng_image_cell_rot(r3, 0, 0, 0, 10, 10, 10.0, 0.5, 0.5, 0, kBeyaz);
+  teng_frame_end();
+  CHECK(teng_error_count() == e0 + 3);
+  kapanis_yakala();
+  CHECK(std::strstr(g_kapanis_log, "donmus") != nullptr && std::strstr(g_kapanis_log, "aynali") != nullptr);
+  std::remove(yol); std::remove(yol2); rmdir(dir);
+}

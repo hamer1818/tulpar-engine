@@ -1422,6 +1422,35 @@ func run_kare_bellegi() {
         + toString(dis) + " KB; geri sarilan kare " + toString(kare_bellegi_kare() - k0));
 }
 
+// F3) Resim döndürme / pivot / ayna sarmalayıcıları: TR ve EN ikizleri derlenir, bağlanır, çağrılınca HATA saymaz.
+//     KONTROL: geçersiz ayna (4) ve ızgarasız hücre HATA sayar (sarmalayıcı argümanı gerçekten motora ulaştırıyor).
+//     Piksel doğruluğu C++ kapısında: bridge_ui_image_rotate_pivot_flip.
+func run_resim_dondur() {
+    int r = resim_yukle("kit/varlik/arayuz.png");
+    assert(r >= 0, "arayuz.png yuklenmeli");
+    int once = hata_sayisi();
+    kare_basla();
+    resim_dondur(r, 40, 40, 64, 64, 30.0, renk(255, 255, 255));
+    resim_ayna(r, 120, 40, 64, 64, 1, renk(255, 255, 255));
+    resim_ciz_don(r, 200, 40, 64, 64, 90.0, 0.0, 0.0, 3, renk(255, 255, 255));
+    image_rotate_e(r, 40, 120, 32, 32, -45.0, renk(255, 255, 255));
+    image_flip_e(r, 80, 120, 32, 32, 2, renk(255, 255, 255));
+    image_draw_rot_e(r, 120, 120, 32, 32, 10.0, 0.5, 0.5, 0, renk(255, 255, 255));
+    kare_bitir();
+    assert_eq_int(hata_sayisi(), once);
+    kare_basla();
+    resim_ayna(r, 120, 40, 64, 64, 4, renk(255, 255, 255));
+    resim_hucre_don(r, 0, 0, 0, 16, 16, 15.0, 0.5, 0.5, 1, renk(255, 255, 255));
+    kare_bitir();
+    assert_eq_int(hata_sayisi(), once + 2);
+    assert(resim_izgara(r, 8, 8, 0) > 0, "izgara kurulmali");
+    kare_basla();
+    resim_hucre_don(r, 0, 0, 0, 16, 16, 15.0, 0.5, 0.5, 1, renk(255, 255, 255));
+    image_cell_rot_e(r, 0, 20, 0, 16, 16, 0.0, 0.5, 0.5, 2, renk(255, 255, 255));
+    kare_bitir();
+    assert_eq_int(hata_sayisi(), once + 2);
+}
+
 if (!kur()) {
     print("  ATLANDI: motor kurulamadi (" + eng_last_error() + ") — GPU/Vulkan yok");
 } else {
@@ -1454,6 +1483,7 @@ if (!kur()) {
     test("betik_ata: kodla uretilen varliga kanca, sira, bitir, hata", "run_betik_bagla");
     test("nesne ozellikleri: ustune yazilmis/varsayilan, dunya noktasi, hata", "run_ozellik");
     test("kare bellegi: kare ici geri sarilir, global kalir, kare disi kontrol", "run_kare_bellegi");
+    test("resim dondur / pivot / ayna: TR+EN sarmalayicilar, gecersiz ayna HATA", "run_resim_dondur");
     motor_kapat();
 }
 test_summary();

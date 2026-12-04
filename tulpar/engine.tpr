@@ -1184,6 +1184,16 @@ func resim_izgara(r, hucre_w, hucre_h, bosluk): int { return eng_image_grid(r, h
 func image_grid_e(img, cell_w, cell_h, pad): int { return eng_image_grid(img, cell_w, cell_h, pad); }
 func resim_hucre(r, i, x, y, w, h, renk_) { eng_image_cell(r, i, x, y, w, h, renk_); }
 func resim_titret(int r, bool acik): bool { return eng_image_dither(r, acik); }
+// F3 donme / pivot / ayna: aci DERECE (ekranda saat yonu); pivot kutuya goreli (0.5,0.5 merkez, 0,0 sol ust);
+// ayna 0 yok, 1 yatay (sola bakan karakter), 2 dikey, 3 ikisi. Aci 0 + ayna 0 = resim_ciz.
+func resim_dondur(r, x, y, w, h, aci, renk_) { eng_image_rot(r, x, y, w, h, aci, 0.5, 0.5, 0, renk_); }
+func resim_ayna(r, x, y, w, h, ayna, renk_) { eng_image_rot(r, x, y, w, h, 0.0, 0.5, 0.5, ayna, renk_); }
+func resim_ciz_don(r, x, y, w, h, aci, pivot_u, pivot_v, ayna, renk_) { eng_image_rot(r, x, y, w, h, aci, pivot_u, pivot_v, ayna, renk_); }
+func resim_hucre_don(r, i, x, y, w, h, aci, pivot_u, pivot_v, ayna, renk_) { eng_image_cell_rot(r, i, x, y, w, h, aci, pivot_u, pivot_v, ayna, renk_); }
+func image_rotate_e(img, x, y, w, h, deg, color) { eng_image_rot(img, x, y, w, h, deg, 0.5, 0.5, 0, color); }
+func image_flip_e(img, x, y, w, h, flip, color) { eng_image_rot(img, x, y, w, h, 0.0, 0.5, 0.5, flip, color); }
+func image_draw_rot_e(img, x, y, w, h, deg, pivot_u, pivot_v, flip, color) { eng_image_rot(img, x, y, w, h, deg, pivot_u, pivot_v, flip, color); }
+func image_cell_rot_e(img, index, x, y, w, h, deg, pivot_u, pivot_v, flip, color) { eng_image_cell_rot(img, index, x, y, w, h, deg, pivot_u, pivot_v, flip, color); }
 // Kirpma (WoE M2): kaydirilabilir listeler. kirp_ac ... kirp_kapat arasindaki cizimler kutuya kesilir.
 func kirp_ac(float x, float y, float w, float h) { eng_ui_clip(x, y, w, h); }
 func kirp_kapat() { eng_ui_clip_end(); }

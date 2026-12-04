@@ -3091,3 +3091,19 @@ eksik → dosya farklı.
 **Kural:** geri al kaydı bir **tanıtıcı** (indeks, işaretçi) saklıyorsa, tanıttığı şey değişmez olmalı. Değişebiliyorsa
 kayıt bir şey saklamıyordur. Ve bir ışın yürüyüşünün "önceki" değeri ancak gerçek bir önceki örnekten gelebilir.
 
+### 8fh. Döndürülmüş dörtgen, eksen hizalı kutu varsayımıyla sıralanıyordu (önlendi)
+**Belirti (2026-12-04, YAPILACAKLAR F3, eklerken ölçüldü):** 2B çizici her dörtgeni `(x, y, w, h)` kutusu sayıyordu:
+opak öne alma, atlas gruplama, tam ekran denetimi ve kırpma. Döndürme eklenip bu kutu döndürülmemiş haliyle bırakılınca
+45 derecelik opak resim, kendisinden önce çizilen harmanlı dikdörtgenle "örtüşmüyor" sayıldı. Resim öne alındı ve
+dikdörtgen resmin üstüne bindi. Atlas gruplamada da aynısı oldu: sonra çizilen font dörtgeni resmin altına kaydı.
+Piksel ancak döndürülmüş şeklin köşesi komşuya değdiğinde değişir; düz testlerde görünmez.
+**Kök sebep:** örtüşme sorusu dörtgenin **ekranda kapladığı** yer hakkındadır, ama kod sakladığı **parametreyi** soruyordu.
+İkisi yalnız dönmeyen dörtgende aynıdır.
+**Düzeltme:** `ui_quad_bounds` (renderer.cpp) döndürülmüş şeklin sınır kutusunu verir. Öne alma, gruplama ve tam ekran
+denetimi onu kullanır. Kırpma döndürülmüş dörtgeni kesemez (kesit çokgen olur). Bu yüzden kutuyu kısmen aşan dörtgen
+kesilmeden çizilir ve `clip_rot_uncut` / `teng_ui_clip_stat(2)` ile sayılır; sessiz değildir. Pozitif kontroller
+(`bridge_ui_image_rotate_pivot_flip`): öne almada ya da gruplamada döndürülmemiş kutuya dönmek kırmızı verir.
+**Yanında bulunan:** köprü kapanışındaki resim raporu `if` ile iki `BINFO` arasında süslü parantezsizdi. Girinti ikisini
+korunuyor gösteriyordu, ama ikincisi resimsiz oyunda da basılıyordu.
+**Kural:** bir şekle yeni serbestlik derecesi (dönme, eğme, ölçek) eklenince, o şeklin kapsamını kendi alanlarından
+okuyan **her** yer listelenir. Kapsam tek bir yardımcıdan okunur.

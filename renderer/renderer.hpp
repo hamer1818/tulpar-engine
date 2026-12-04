@@ -387,6 +387,10 @@ struct UiStats {
   uint32_t blocks_rebuilt = 0, blocks_reused = 0, blocks_overflow = 0;
   uint32_t sdf_quads = 0;             // SDF ornekleme yoluyla cizilen dortgen
   uint32_t clipped = 0, clip_cut = 0; // kirpma: tamamen disarida kalip uretilmeyen / kesilerek kuculen dortgen
+  // F3: DONDURULMUS dortgen kirpma kutusunu KISMEN asiyorsa CPU'da kesilemez (kesit cokgen olur, dortgen degil): kesilmeden
+  // uretilir ve burada SAYILIR (cagiran soyler). Tamamen disaridaki yine `clipped`.
+  uint32_t clip_rot_uncut = 0;
+  uint32_t rotated = 0; // F3: son karede uretilen dondurulmus dortgen
   uint32_t dither_batches = 0;        // titretmeli (set_ui_dither) cizim grubu
   const char *sdf_reason = "";        // SDF istendi ama kosmadiysa NEDEN
   uint32_t fullscreen_blended = 0;    // TBDR yasagi: tam ekrani kaplayan HARMANLI katman
@@ -727,6 +731,12 @@ public:
   // --- FAZ 4 UI eklentileri (mevcut imzalar DEGISMEDI) --------------------
   // Cagiran kaplamanin OPAK oldugunu biliyorsa: dortgen harmanlamasiz cizilebilir.
   void ui_quad_opaque(float x, float y, float w, float h, float u0, float v0, float u1, float v1, uint32_t rgba);
+  // F3: DONDURULMUS dortgen — (x,y,w,h) kutusu (pivot_x, pivot_y) ekran noktasi etrafinda `radians` kadar doner (y asagi
+  // ekranda pozitif aci SAAT YONU). opaque: kaplama opak biliniyorsa (ui_quad_opaque kurali: renk alfasi da 255 olmali).
+  // Aci 0 -> ui_quad / ui_quad_opaque ile BAYT BAYT ayni yol. Siralama / atlas gruplama / tam ekran denetimi dondurulmus
+  // kutunun SINIR kutusunu kullanir (dondurulmemis kutu ortusmeyi kacirir, opak one alma yanlis sira verirdi).
+  void ui_quad_rot(float x, float y, float w, float h, float u0, float v0, float u1, float v1, uint32_t rgba, float radians,
+                   float pivot_x, float pivot_y, bool opaque);
   // Dortgen uretimi bitti. Zorunlu DEGIL; cagrilirsa cpu_gen_ms olculur.
   void ui_end();
   void ui_set_sort_mode(UiSortMode m) { ui_sort_ = m; }
@@ -954,7 +964,7 @@ private:
   bool ui_ensure_overdraw_pipeline();
   bool ui_ensure_sdf_pipeline();
   void ui_push_quad(float x, float y, float w, float h, float u0, float v0, float u1, float v1, uint32_t rgba,
-                    bool opaque);
+                    bool opaque, float rc = 1.0f, float rs = 0.0f, float px = 0.0f, float py = 0.0f);
   uint32_t ui_build_order();                       // ui_order_'i doldurur, dortgen sayisi doner
   void ui_group_by_atlas(uint32_t from, uint32_t to); // GUVENLIYSE atlasa gore kararli sirala
   void ui_emit(VkCommandBuffer cb, bool overdraw);
@@ -1089,6 +1099,8 @@ private:
     float x, y, w, h;
     float u0, v0, u1, v1;
     uint32_t rgba;
+    float rc, rs;    // F3: donme cos/sin (1, 0 = donmesiz: eski yol, kose formulu dokunulmaz)
+    float px, py;    // F3: donme merkezi (ekran pikseli)
     uint32_t atlas;  // materials_ indeksi
     uint8_t opaque;  // 1: harmanlamasiz cizilebilir
     uint8_t hoist;   // 1: opak gruba tasindi (ui_build_order isaretler)

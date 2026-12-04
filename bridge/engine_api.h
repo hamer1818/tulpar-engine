@@ -566,11 +566,16 @@ int teng_image_h(int h);
 void teng_image_nine(int h, double x, double y, double w, double hh, double u0, double v0, double u1, double v1, double src_px, double edge, int64_t color);
 int teng_image_grid(int h, int cell_w, int cell_h, int pad); // hucre sayisi, 0 hata
 void teng_image_cell(int h, int index, double x, double y, double w, double hh, int64_t color);
+// F3: donme (derece, ekranda saat yonu) + pivot (kutuya goreli 0..1; 0.5,0.5 merkez) + ayna (1 yatay, 2 dikey, 3 ikisi).
+// Aci 0 + ayna 0 = teng_image / teng_image_cell ile bayt bayt ayni. Gecersiz aci/pivot/ayna HATA, cizim yok.
+void teng_image_rot(int h, double x, double y, double w, double hh, double angle_deg, double pivot_u, double pivot_v, int flip, int64_t color);
+void teng_image_cell_rot(int h, int index, double x, double y, double w, double hh, double angle_deg, double pivot_u, double pivot_v, int flip,
+                         int64_t color);
 int teng_image_dither(int h, int on); // harmanli cizimde alfa titretmesi (E1c); varsayilan kapali
 // Kirpma (WoE M2): sonraki HUD cizimleri kutuya kesilir (CPU, eksen hizali, UV orantili). Ic ice 8.
 void teng_ui_clip(double x, double y, double w, double h);
 void teng_ui_clip_end(void);
-int teng_ui_clip_stat(int which); // son kare: 0 tamamen kirpilan dortgen, 1 kesilen dortgen
+int teng_ui_clip_stat(int which); // son kare: 0 tamamen kirpilan dortgen, 1 kesilen dortgen, 2 kutuyu kismen asan donmus resim (kesilmeden cizildi)
 // Kare hizi siniri (WoE M5): 0 kapali; penceresizde uyunmaz, sayilir
 int teng_frame_cap(int fps);
 int teng_frame_cap_stat(int which); // 0 uyku sayisi, 1 toplam uyku ms

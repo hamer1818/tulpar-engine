@@ -6,7 +6,7 @@
 // tipli bir isaretci olarak atar: bildirim ile C kaydiginda motor DERLENMEZ.
 // eng_init'in Tulpar sembolu yapistiricidir (teng_tulpar_init, ayni imza);
 // kilit alttaki teng_init'i baglar, yapistirici kendi basliginda kilitli.
-#define TENG_ABI_COUNT 466
+#define TENG_ABI_COUNT 468
 TENG_ABI(int, eng_init, teng_init, (const char *, int, int))
 TENG_ABI(int, eng_running, teng_running, (void))
 TENG_ABI(void, eng_close, teng_close, (void))
@@ -250,6 +250,8 @@ TENG_ABI(void, eng_image_nine, teng_image_nine, (int, double, double, double, do
 TENG_ABI(int, eng_image_grid, teng_image_grid, (int, int, int, int))
 TENG_ABI(int, eng_image_dither, teng_image_dither, (int, int))
 TENG_ABI(void, eng_image_cell, teng_image_cell, (int, int, double, double, double, double, int64_t))
+TENG_ABI(void, eng_image_rot, teng_image_rot, (int, double, double, double, double, double, double, double, int, int64_t))
+TENG_ABI(void, eng_image_cell_rot, teng_image_cell_rot, (int, int, double, double, double, double, double, double, double, int, int64_t))
 TENG_ABI(void, eng_ui_clip, teng_ui_clip, (double, double, double, double))
 TENG_ABI(void, eng_ui_clip_end, teng_ui_clip_end, (void))
 TENG_ABI(int, eng_ui_clip_stat, teng_ui_clip_stat, (int))

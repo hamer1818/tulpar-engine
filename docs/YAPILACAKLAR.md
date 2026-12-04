@@ -169,8 +169,12 @@
 - [ ] **F2** Üçgen mesh / heightfield çarpıştırıcı ve shape cast / sweep sorgusu köprüde yok (kutu, küre,
   dışbükey; raycast + overlap var).
   *Kaynak:* İnceleme · **İHTİYAÇ**
-- [ ] **F3** 2B resim döndürme / pivot / ayna yok (`teng_image_*` ailesinde yok).
-  *Kaynak:* İnceleme · **İHTİYAÇ**
+- [x] **F3** 2B resim döndürme / pivot / ayna yok (`teng_image_*` ailesinde yok). **Bitti** (2026-12-04):
+  `eng_image_rot` / `eng_image_cell_rot` (Tulpar: `resim_dondur`, `resim_ayna`, `resim_ciz_don`, `resim_hucre_don` + EN
+  ikizleri; KOPRU §12.1). Renderer dörtgeni pivot etrafında döndürür; açı 0 bayt bayt eski yol. Kırpma kutusunu kısmen
+  aşan döndürülmüş resim kesilemez, kesilmeden çizilir ve sayılır (`kirpma_sayaci(2)`). Kapı
+  `bridge_ui_image_rotate_pivot_flip` (piksel; bozmalar kırmızı) + `engine_bridge.test.tpr` "resim dondur"; TUZAKLAR 8fh.
+  *Kaynak:* İnceleme
 - [ ] **F4** Betik hata ayıklayıcısı (breakpoint / adım / izleme) yok; ilk adım olarak canlı değişken izleyici.
   *Kaynak:* İnceleme · **İHTİYAÇ**
 - [ ] **F5** Sabit köprü tavanları (`kMaxUiIds` 64, `kMaxSaveKeys` 64, `kMaxImages` 96 —
