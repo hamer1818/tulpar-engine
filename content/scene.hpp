@@ -40,6 +40,7 @@ constexpr uint32_t kSceneMaxEntities = 256;
 constexpr uint32_t kSceneMaxAssets = 64;
 constexpr uint32_t kSceneNameLen = 32;   // NUL dahil
 constexpr uint32_t kScenePathLen = 128;  // NUL dahil
+constexpr uint32_t kSceneMaxTerrainSculpts = 256; // `.yontma` kayit siniri (arazi_yontma N < bu)
 // Betik alani bir AD degil YOLDUR: editor tarayicisi IKI kokten toplar (sahne
 // dizini + deponun `tulpar/` agaci) ve ikisi de ozyinelemelidir, yani deger
 // "tulpar/examples/engine_arena.tpr" gibi dizinli gelir.
@@ -97,6 +98,19 @@ enum SceneComponentBits : uint32_t {
 // diske yazilir, geri okunurken bileseni kaybolurdu). Yeni bir bit eklenince
 // burasi da buyumeli.
 constexpr uint32_t kSceneComponentMask = 0x003FFFFFu;
+// OYUNDA HENUZ ETKISI OLMAYAN bilesenler (YAPILACAKLAR H2, Tuzaklar 8ez). `.sahne`'ye
+// yazilir, editorde duzenlenir, ama derlenmis oyunda hicbir sey yapmazlar: blob
+// derleyicisi (content/scene_blob.cpp) onlari tasimaz -- Ruzgar tasinir ama okuyani
+// yok. 2026-12-03'e kadar editor bunu soylemiyordu; kullanici "Can / Zirh" ekleyip
+// oyunda calisiyor saniyordu. Editor kart basliginda ve "+ Bilesen ekle" listesinde
+// uyariyi BU maskeden cizer.
+// KAPI (tools/scene_check.py, not_in_game): blob'a girmeyen her bilesen burada
+// OLMALI; blob'a girmeye baslayan bit buradan CIKMALI (yoksa uyari yalan soyler) --
+// tek istisna kapinin gerekceli OKUYANSIZ listesi (blob'a girer, okuyan yok).
+constexpr uint32_t kSceneNotInGameMask = kSceneNavAgent | kSceneJoint | kSceneSkybox | kSceneRefProbe |
+                                         kSceneReverb | kSceneHealth | kSceneAbility | kSceneInventory |
+                                         kSceneWind;
+static_assert((kSceneNotInGameMask & ~kSceneComponentMask) == 0, "oyuna gitmeyen maske bilesen disi bit iceriyor");
 enum class SceneShape : uint32_t { Box = 0, Sphere = 1 };
 // Nokta: kSceneLight'in standart omni turu (yaricapli, konum onemli).
 // Yonlu: entity-bazli yon gostergesi (gizmo gunes-oku cizer).
@@ -263,6 +277,12 @@ struct SceneEntity {
   float terrain_cell = 1.0f, terrain_amp = 20.0f, terrain_freq = 0.02f;
   int32_t terrain_octaves = 5;
   uint32_t terrain_seed = 0;
+  // Yontma (fircayla elle sekillendirme) kaydi: sahnenin yanindaki `<sahne>.yontma` dosyasinda KACINCI
+  // kayit (content/terrain_sculpt.hpp); -1 = yontma yok, yalniz gurultu. Yukseklik farklari SceneDesc'e
+  // SIGMAZ (512x512 izgara 1 MB) — .sahneb gibi yan dosya. Derleyici kaydi blob'a gomer (SceneBlobTerrain::
+  // sculpt_offset), oyun dosyaya bakmaz. Editorde bu alan OTURUMUN yontma havuzundaki yuvadir; kayitta
+  // sikistirilmis kayit indeksine cevrilir (YAPILACAKLAR H3, Tuzaklar 8fa).
+  int32_t terrain_sculpt = -1;
   // IBL & yansima sondasi (kSceneRefProbe)
   float ref_probe_radius = 10.0f;
   float ref_probe_intensity = 1.0f;
@@ -327,7 +347,8 @@ struct SceneEntity {
 // 2026-11-16 (A8, anim_ctrl char[128]): 1736 -> 1864 B (SceneDesc 256 kez: +32 KB; gunluk islem basina 2 kez). Yigin kapisi derlemede.
 // 2026-11-22 (P2 duzenleme: poly_dy 128 + delik 4 + 128 + uv 8): 1864 -> 2132 B (SceneDesc 256 kez: +67 KB). Yigin kapisi derlemede.
 // 2026-11-22 (coklu delik: poly_hole_cnt 4 B): 2132 -> 2136 B.
-static_assert(sizeof(SceneEntity) == 2136, "SceneEntity boyutu degisti: arena/yigin butcesini yeniden olc (scene.hpp)");
+// 2026-12-03 (H3, terrain_sculpt int32 4 B): 2136 -> 2140 B (SceneDesc +1 KB). Farklarin kendisi BURADA DEGIL (yan dosya).
+static_assert(sizeof(SceneEntity) == 2140, "SceneEntity boyutu degisti: arena/yigin butcesini yeniden olc (scene.hpp)");
 // Veri modeli esitligi: yalniz mevcut bilesenlerin alanlari (dosyaya yazilanlar)
 // + ozellikler (bilesenden bagimsiz, yukarida).
 bool scene_entity_equal(const SceneEntity &a, const SceneEntity &b);

@@ -311,7 +311,7 @@ bool SceneRuntime::init(Arena &arena, renderer::Renderer &r, const SceneBlobView
     cfg.width = (uint32_t)t.width; cfg.height = (uint32_t)t.height;
     cfg.cell_size = t.cell; cfg.amplitude = t.amp; cfg.frequency = t.freq;
     cfg.octaves = t.octaves; cfg.seed = t.seed;
-    terrain_meshes_[t.entity] = make_terrain_mesh(arena, r, cfg);
+    terrain_meshes_[t.entity] = make_terrain_mesh(arena, r, cfg, view.terrain_sculpt(i)); // v15: yontma (yoksa nullptr)
     arena.reset_to(tmp_mark);
   }
   for (uint32_t i = 0; i < view.h->voxel_count; i++) {

@@ -2944,3 +2944,40 @@ henüz koşturulmadı** — ilk gönderimde Windows CI işi kapıyı ve `[bilgi]
 **Kural:** bir `skip()` gerekçesi, atlamaya yol açan hatayı **olduğu gibi** taşır; "X yok" demeden önce "X'i deneyebiliyor
 muyuz" ayrı ve donanımsız bir kapıyla ölçülür. `#if` platform zincirinin `#else`'i "geri kalan her şey" değil, bir platformdur:
 yeni bir hedef eklenince zincirin her kopyası (burada iki dosya) aynı anda güncellenmeli — ya da tek kaynaktan okunmalı.
+
+### 8ez. Kaydedilen ama oyunda olmayan bileşen — editör söylemiyordu, kapı bilerek saymıyordu
+**Belirti (2026-12-03, dış incelemeden):** Joint, Skybox, RefProbe, Reverb, NavAgent, Health, Ability, Inventory
+editörde eklenip ayarlanıyor ve `.sahne`'ye yazılıyordu; `scene_blob.cpp`, `SceneRuntime` ve köprüde **0 atıf** —
+derlenmiş oyunda yoklar. Wind blob'a giriyor ama okuyanı yok. Kullanıcı Can'ı 80 yapıp oyunda arıyor, hiçbir şey olmuyor;
+hata da yok. **Neden kimse görmedi:** `tools/scene_check.py` kısmi blob taşımayı (bazı alanlar eksik) yakalıyordu ama
+**bütünüyle** blob dışı grubu kasıtlı saymıyordu ("v7 kuralı: okuyanı olmayan tablo yazılmaz" — doğru kural, ama
+sonucu kullanıcıya hiçbir yerde söylenmiyordu). Editör yalnız Perde için elle "oyunda henüz yok" yazıyordu; kart başına
+elle yazılan uyarı yeni bileşende unutuldu. **Düzeltme:** tek kaynak maske `content::kSceneNotInGameMask`
+(`content/scene.hpp`, `static_assert` bileşen dışı bit içermez). `begin_component_card` maskedeki bileşenin kartı
+açılınca uyarıyı çizer; bileşen ağacı soluk + ipucu gösterir. **Kapı** `scene_check.py` "oyunda etkisi olmayan
+bileşenler": blob'a girmeyen her bileşen biti maskede olmalı; maskedeki bit ya blob dışıdır ya `OKUYANSIZ` tablosunda
+gerekçeli durur (Wind); bir bileşen blob'a taşınıp maskede unutulursa da kırmızı. Öz sınama 6 vaka; pozitif kontrol
+ölçüldü (Health maskeden çıkınca 1 uyuşmazlık, çıkış 1). Editör testi `editor_component_card_warns_when_not_in_game`
+gerçek piksel sayar (Can kartında Warn tonu 799 piksel, Model kartında 0 — RTX 5080 makinesi, 2026-12-03).
+**Kural:** "bilerek yapılmayan" bir şey kullanıcıya görünüyorsa (editörde eklenebiliyorsa) muafiyet listesi tek
+kaynak olur ve **kullanıcıya söylenir**; kart/menü başına elle yazılan uyarı ilk yeni bileşende unutulur.
+
+### 8fa. Varlık indeksine bağlı editör verisi — arazi yontması kaydedilmiyor, başka araziye geçiyordu
+**Belirti (2026-12-03, dış incelemeden):** editörün arazi fırçası farkları `EditorState::terrain_sculpt[varlık indeksi]`
+dizisine yazıyordu. Üç sessiz kayıp aynı kökten: (1) `.sahne`/`.sahneb`'ye yazan yol yoktu, sahne kapanınca ve oyunda
+yontma yoktu; (2) bir varlık silinince/eklenince indeksler kayıyor, yontma **başka bir araziye** geçiyordu; (3) yeni sahne
+açılınca dizi sıfırlanmıyor, eski sahnenin yontması aynı indeksteki araziye yapışıyordu. Hiçbir kapı editörün kendi
+belleğindeki bu diziye bakmıyordu: `scene_check` yalnız `SceneEntity` alanlarını görür. **Düzeltme:** veri `SceneDesc`'e
+sığmaz (512×512 = 1 MB) — `<sahne>.yontma` yan dosyası (`content/terrain_sculpt.hpp`), sahne metninde `arazi_yontma N`
+(`SceneEntity::terrain_sculpt`), blob v15 farkları gömer, `SceneRuntime` onlarla çizer, `engine_sahnec` hızlı kipte de
+okur. Editörde alan oturum havuzunun **yuvası**: varlıkla birlikte taşınır (geri al dahil), paylaşılan yuva ilk darbede
+kopyalanır, kayıtta kayıt indeksine sıkıştırılır. **İkinci tuzak, kapının ilk koşusunda yakalandı (2026-12-04):**
+editör açılış sahnesini `load_scene_from`'dan geçmeden yüklüyordu; `--scene` ile açılan sahnede yontma okunmuyor ve ilk
+Ctrl+S `.yontma`yı **boş** yazıyordu (yontma silinirdi). Düzeltme + emniyet: havuzda olmayan yuvaya bakan arazi varsa
+`sculpt_save` dosyaya dokunmaz ve hata basar. **Kapılar:** `tests/test_terrain_sculpt.cpp` (metin, dosya — kısa/fazla
+bayt reddi —, blob bit-tam, GPU piksel: yontmalı/yontmasız 4957 piksel, kontrol 0, RTX 5080; runtime bağlantısı
+kaldırılınca 0 → KIRMIZI ölçüldü) ve `tools/arayuz_kapi.sh` "arazi yontması" (damga → Ctrl+S → sahnec gömer → aç+kaydet
+bayt-eşit + emniyet uyarısı yok; kontrol: yontmasız sahnede dosya yaratılmaz). Açılış yüklemesi kaldırılınca kapı
+KIRMIZI ölçüldü. **Kural:** editörün `SceneDesc` dışında tuttuğu her kalıcı veri (1) varlığa indeksle değil, varlığın
+taşıdığı bir anahtarla bağlanır, (2) **her** yükleme yolundan geçer — yükleme yollarını tek fonksiyona topla ya da
+hepsini bir kapıyla ölç, (3) kaydedici "bilmediğim veri"yi boş sanıp üstüne yazmaz.

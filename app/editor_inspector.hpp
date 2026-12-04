@@ -85,6 +85,11 @@ inline bool begin_component_card(const char *icon, const char *name, uint32_t co
   const bool open = component_header(icon, name, enabled, &remove_clicked, default_open, icon_tone);
 
   ComponentCardAction act = draw_component_card_context_menu(name, component_bit);
+  // Oyunda etkisi olmayan bilesen (content::kSceneNotInGameMask, Tuzaklar 8ez):
+  // kullanici kaydedip oyunda calisiyor sanmasin. Tek kaynak maske; kart basina elle yazilmaz.
+  if (open && (component_bit & content::kSceneNotInGameMask)) {
+    component_warning("Oyunda henüz çalışmaz: bu bileşen sahneye kaydedilir ama oyunda henüz bir etkisi yok.");
+  }
   if (remove_clicked) {
     act = ComponentCardAction::Remove;
   }

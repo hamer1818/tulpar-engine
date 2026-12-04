@@ -1142,6 +1142,8 @@
 {"Motor Arena:", "Engine Arena:"},
 {"Neon", "Neon"},
 {"Perde (oyunda henüz yok)", "Curtain (not in game yet)"},
+{"Oyunda henüz çalışmaz: bu bileşen sahneye kaydedilir ama oyunda henüz bir etkisi yok.", "Not in the game yet: this component is saved with the scene but has no effect in the game yet."},
+{"Oyunda henüz çalışmaz (yalnız editörde)", "Not in the game yet (editor only)"},
 {"Son İşaretlenen Yüksekliği Hedef Al", "Target Last Marked Height"},
 {"Sivrilik 1'e yaklaştıkça tepeler sivrilir; çok yüksekte yörüngeler kesişir (dalga kıvrılır).", "As sharpness approaches 1 the peaks sharpen; set too high the orbits intersect (the wave curls)."},
 {"Alan / Dikdörtgen", "Area / Rectangle"},

@@ -65,6 +65,7 @@
 #include "app/editor_animator_grafik.hpp"
 #include "app/editor_animator_metin.hpp"
 #include "content/terrain.hpp"
+#include "content/terrain_sculpt.hpp"
 #include "content/voxel.hpp"
 #include "content/water_wave.hpp"
 #include "core/jobs/job_system.hpp"
@@ -591,9 +592,18 @@ struct EditorState {
   uint32_t water_hash[content::kSceneMaxEntities] = {};
   uint32_t terrain_mesh_w[content::kSceneMaxEntities] = {};
   uint32_t terrain_mesh_h[content::kSceneMaxEntities] = {};
-  // Arazi heykeltiras (sculpt) fircalari ve degisiklik katmani
+  // Arazi heykeltiras (sculpt) fircalari ve degisiklik katmani.
+  // YONTMA HAVUZU (H3, Tuzaklar 8fa): SceneEntity::terrain_sculpt bu havuzun YUVASIDIR. Eskiden katman
+  // varlik INDEKSINE bagliydi: bir varlik silinince/eklenince yontma baska araziye geciyor, yeni sahne
+  // acilinca eski sahnenin yontmasi ayni indeksteki araziye yapisiyordu, kaydedilmiyordu da. Yuva
+  // varlikla birlikte tasinir (geri al dahil); kayitta yuvalar `.yontma` kayitlarina sikistirilir
+  // (sculpt_save), acilista dosyadaki kayit sirasi yuva sirasi olur (sculpt_reload).
   TerrainBrushSettings terrain_brush;
-  TerrainSculptLayer terrain_sculpt[content::kSceneMaxEntities] = {};
+  static constexpr uint32_t kSculptPoolMax = 64;
+  TerrainSculptLayer sculpt_pool[kSculptPoolMax] = {};
+  uint32_t sculpt_pool_n = 0;
+  uint32_t sculpt_gen = 0;        // her yontma degisikliginde artar (canli sahne damgasi)
+  bool sculpt_load_failed = false; // `.yontma` okunamadi: o dosyaya dokunulmaz, yontma kilitli
   Arena sculpt_arena;
   // Malzemeler ACILISTA kurulur. create_material kare icinde cagrilirsa
   // "kare basina 0 ayirma" kapisi duser (scene_runtime.cpp ayni notu tasiyor).
@@ -1267,6 +1277,99 @@ uint32_t proc_hash(const void *p, size_t n) {
 
 // Bir varligin prosedurel mesh'lerini gerekiyorsa yeniden uretir.
 // begin_frame'den ONCE cagrilir (create_mesh kayit sirasinda degil).
+// --- Arazi yontmasi: havuz, kayit, acilis (H3, Tuzaklar 8fa) ------------------------------------
+bool commit(EditorState &st, int index, const SceneEntity &after);
+
+// Varligin yontmasi (salt okunur): arazi bileseni var, yuvasi havuzda ve izgara boyu katmaninkiyle ayni.
+// Boy degismisse (Genislik kaydirildi) yontma CIZILMEZ — eski izgaraya ait farklar yeni izgaraya oturmaz;
+// ilk firca darbesi yeni boyda bos bir yuva acar.
+static const TerrainSculptLayer *sculpt_of(const EditorState &st, uint32_t i) {
+  if (i >= st.scene.entity_count) return nullptr;
+  const SceneEntity &e = st.scene.entities[i];
+  if (!(e.components & content::kSceneTerrain) || e.terrain_sculpt < 0 || (uint32_t)e.terrain_sculpt >= st.sculpt_pool_n) return nullptr;
+  const TerrainSculptLayer &l = st.sculpt_pool[e.terrain_sculpt];
+  if (!l.deltas || l.width != (uint32_t)e.terrain_width || l.height != (uint32_t)e.terrain_height) return nullptr;
+  return &l;
+}
+static void sculpt_touched(EditorState &st, uint32_t i) {
+  if (i < st.scene.entity_count && st.scene.entities[i].terrain_sculpt >= 0 && (uint32_t)st.scene.entities[i].terrain_sculpt < st.sculpt_pool_n)
+    st.sculpt_pool[st.scene.entities[i].terrain_sculpt].version++;
+  st.sculpt_gen++;
+}
+// Sahne degisti (acildi / yeni / diskten yeniden okundu): havuz bosalir, `<sahne>.yontma` varsa kayitlari
+// SIRAYLA yuva olur (dosyadaki kayit indeksi = yuva; sahne metni de o indeksi tasir). Okunamazsa yontma
+// kilitlenir ve dosyaya DOKUNULMAZ (sculpt_save yazmaz): bozuk dosyanin ustune bos yazmak yontmayi silerdi.
+void sculpt_reload(EditorState &st) {
+  st.sculpt_pool_n = 0;
+  for (auto &l : st.sculpt_pool) l = TerrainSculptLayer{};
+  st.sculpt_load_failed = false;
+  st.sculpt_gen++;
+  if (st.sculpt_arena.capacity()) st.sculpt_arena.reset();
+  for (uint32_t i = 0; i < content::kSceneMaxEntities; i++) st.terrain_hash[i] = 0; // yontma degisti: araziyi yeniden kur
+  uint32_t want = 0;
+  for (uint32_t i = 0; i < st.scene.entity_count; i++)
+    if ((st.scene.entities[i].components & content::kSceneTerrain) && st.scene.entities[i].terrain_sculpt >= 0) want++;
+  if (!want || !st.scene_path[0]) return;
+  char yol[1024];
+  content::SceneError err{};
+  static content::SculptRecord recs[EditorState::kSculptPoolMax];
+  uint32_t n = 0;
+  if (!st.sculpt_arena.capacity() || !content::sculpt_path_for(st.scene_path, yol, sizeof yol) ||
+      !content::sculpt_file_load(st.sculpt_arena, yol, recs, EditorState::kSculptPoolMax, &n, &err)) {
+    st.sculpt_load_failed = true;
+    console_log(ConsoleLevel::Hata, kConsoleTagScene, "%u araz\xC4\xB1n\xC4\xB1n yontmas\xC4\xB1 okunamad\xC4\xB1: %s \xE2\x80\x94 dosyaya dokunulmayacak",
+                want, st.sculpt_arena.capacity() ? err.msg : "yontma arenas\xC4\xB1 yok");
+    return;
+  }
+  for (uint32_t k = 0; k < n; k++) {
+    // Arena editorun kendi bellegi: yukleyici const verir (kayit salt okunur sozlesmesi), editor yontar.
+    st.sculpt_pool[k] = TerrainSculptLayer{const_cast<float *>(recs[k].deltas), recs[k].width, recs[k].height, 0};
+  }
+  st.sculpt_pool_n = n;
+  uint32_t eksik = 0;
+  for (uint32_t i = 0; i < st.scene.entity_count; i++)
+    if ((st.scene.entities[i].components & content::kSceneTerrain) && st.scene.entities[i].terrain_sculpt >= 0 && !sculpt_of(st, i)) eksik++;
+  if (eksik) console_log(ConsoleLevel::Uyari, kConsoleTagScene, "%u arazinin yontma kayd\xC4\xB1 dosyada yok ya da boyu uyu\xC5\x9Fmuyor (%s)", eksik, yol);
+}
+// Kaydedilecek sahne: yuvalar `.yontma` kayitlarina SIKISTIRILIR (yalniz sifir olmayan, bir arazinin
+// kullandigi yuvalar; paylasilan yuva tek kayit). `out` st.scene'in kopyasi, alan kayit indeksine
+// cevrilmis; st.scene'e DOKUNULMAZ (geri al kayitlari yuva indeksi tasiyor). Yan dosya sahneden ONCE
+// yazilir: sahne olmayan bir kayda bakmasin. Hic yontma yoksa dosya YARATILMAZ; varsa bos yazilir.
+bool sculpt_save(EditorState &st, const char *scene_path, content::SceneDesc &out, char *why, size_t why_cap) {
+  out = st.scene;
+  if (st.sculpt_load_failed) return true; // okunamayan dosyaya dokunma; metindeki indeksler oldugu gibi
+  // EMNIYET: havuzda olmayan bir yuvaya bakan arazi = yontma hic yuklenmemis (yeni bir yukleme yolu
+  // sculpt_reload'u unuttu). Yazilsaydi dosya BOS yazilir, yontma silinirdi — 2026-12-04'te acilis yolu
+  // tam boyle yapiyordu. Dosyaya ve indekslere dokunma, yuksek sesle soyle.
+  for (uint32_t i = 0; i < out.entity_count; i++)
+    if ((out.entities[i].components & content::kSceneTerrain) && out.entities[i].terrain_sculpt >= (int32_t)st.sculpt_pool_n) {
+      console_log(ConsoleLevel::Hata, kConsoleTagScene, "yontma kaydedilmedi: '%s' y\xC3\xBCklenmemi\xC5\x9F bir kayda bak\xC4\xB1yor (%d) \xE2\x80\x94 .yontma dosyas\xC4\xB1na dokunulmad\xC4\xB1",
+                  out.entities[i].name, out.entities[i].terrain_sculpt);
+      return true;
+    }
+  int32_t yuva_kayit[EditorState::kSculptPoolMax];
+  for (auto &k : yuva_kayit) k = -1;
+  static content::SculptRecord recs[EditorState::kSculptPoolMax];
+  uint32_t n = 0;
+  for (uint32_t i = 0; i < out.entity_count; i++) {
+    SceneEntity &e = out.entities[i];
+    const TerrainSculptLayer *sc = sculpt_of(st, i);
+    if (!sc || !content::sculpt_nonzero(sc->deltas, sc->width * sc->height)) { e.terrain_sculpt = -1; continue; }
+    int32_t &k = yuva_kayit[e.terrain_sculpt];
+    if (k < 0) { k = (int32_t)n; recs[n++] = content::SculptRecord{sc->width, sc->height, sc->deltas}; }
+    e.terrain_sculpt = k;
+  }
+  char yol[1024];
+  if (!content::sculpt_path_for(scene_path, yol, sizeof yol)) { std::snprintf(why, why_cap, "yontma yolu \xC3\xA7ok uzun"); return false; }
+  if (n == 0) {
+    if (std::FILE *f = std::fopen(yol, "rb")) std::fclose(f);
+    else return true; // yontma yok, dosya yok: yaratma
+  }
+  content::SceneError err{};
+  if (!content::sculpt_file_save(yol, recs, n, &err)) { std::snprintf(why, why_cap, "%s", err.msg); return false; }
+  return true;
+}
+
 void proc_refresh(EditorState &st, renderer::Renderer &ren, uint32_t i) {
   // Arena kurulamadiysa hicbir sey uretilmez: Arena::alloc init EDILMEMIS bir
   // arenada assert eder, yani "sessizce bos mesh" degil dogrudan cokme olurdu.
@@ -1282,14 +1385,11 @@ void proc_refresh(EditorState &st, renderer::Renderer &ren, uint32_t i) {
     cfg.frequency = e.terrain_freq;
     cfg.octaves = e.terrain_octaves;
     cfg.seed = e.terrain_seed;
-    const uint32_t sculpt_ver = st.terrain_sculpt[i].version;
-    const uint32_t h = proc_hash(&cfg, sizeof cfg) ^ (sculpt_ver * 0x9e3779b9u);
+    const TerrainSculptLayer *sc = sculpt_of(st, i);
+    const uint32_t sculpt_key = sc ? (sc->version * 0x9e3779b9u) ^ ((uint32_t)e.terrain_sculpt + 1u) * 0x85ebca6bu : 0u;
+    const uint32_t h = proc_hash(&cfg, sizeof cfg) ^ sculpt_key;
     if (h != st.terrain_hash[i]) {
-      const float *deltas = (st.terrain_sculpt[i].deltas &&
-                             st.terrain_sculpt[i].width == cfg.width &&
-                             st.terrain_sculpt[i].height == cfg.height)
-                                ? st.terrain_sculpt[i].deltas
-                                : nullptr;
+      const float *deltas = sc ? sc->deltas : nullptr;
       bool updated = false;
       if (st.terrain_meshes[i].valid() &&
           st.terrain_mesh_w[i] == cfg.width &&
@@ -1349,19 +1449,50 @@ void proc_refresh(EditorState &st, renderer::Renderer &ren, uint32_t i) {
   }
 }
 
+// Yazilabilir yontma: varligin yuvasi yoksa (ya da izgara boyu degistiyse) YENI yuva; baska bir arazi
+// ayni yuvayi paylasiyorsa (cogaltilan / degeri yapistirilan arazi) KOPYA — ilk firca darbesi ayirir,
+// yoksa birini yontmak otekini de yontardi. Yuva degisince alan GECMIS uzerinden yazilir: geri al
+// yuvayi da geri alir (havuz oturum boyunca bosaltilmaz, eski yuva yerinde durur).
 static float *get_or_create_terrain_deltas(EditorState &st, uint32_t ent_idx, uint32_t width, uint32_t height) {
-  if (ent_idx >= content::kSceneMaxEntities) return nullptr;
-  auto &sc = st.terrain_sculpt[ent_idx];
-  const uint32_t total = width * height;
-  if (sc.deltas && sc.width == width && sc.height == height) return sc.deltas;
+  if (ent_idx >= st.scene.entity_count) return nullptr;
+  if (st.sculpt_load_failed) {
+    set_status(st, "arazi: .yontma dosyas\xC4\xB1 okunamad\xC4\xB1 \xE2\x80\x94 o dosya d\xC3\xBCzelene kadar yontma kilitli");
+    return nullptr;
+  }
+  const SceneEntity &e = st.scene.entities[ent_idx];
+  const int32_t slot = e.terrain_sculpt;
+  const TerrainSculptLayer *cur = sculpt_of(st, ent_idx); // boyu uyan mevcut yuva
+  bool shared = false;
+  if (cur) {
+    for (uint32_t j = 0; j < st.scene.entity_count && !shared; j++)
+      shared = j != ent_idx && (st.scene.entities[j].components & content::kSceneTerrain) && st.scene.entities[j].terrain_sculpt == slot;
+    if (!shared) return st.sculpt_pool[slot].deltas;
+  }
   if (st.sculpt_arena.capacity() == 0) return nullptr;
-  sc.deltas = st.sculpt_arena.alloc_array<float>(total);
-  if (!sc.deltas) return nullptr;
-  std::memset(sc.deltas, 0, total * sizeof(float));
-  sc.width = width;
-  sc.height = height;
-  sc.version = 0;
-  return sc.deltas;
+  if (st.sculpt_pool_n >= EditorState::kSculptPoolMax) {
+    set_status(st, "arazi: yontma havuzu dolu (%u) \xE2\x80\x94 sahneyi kaydedip yeniden a\xC3\xA7\xC4\xB1n", EditorState::kSculptPoolMax);
+    return nullptr;
+  }
+  const uint32_t total = width * height;
+  float *d = st.sculpt_arena.alloc_array<float>(total);
+  if (!d) {
+    set_status(st, "arazi: yontma belle\xC4\x9Fi dolu \xE2\x80\x94 sahneyi kaydedip yeniden a\xC3\xA7\xC4\xB1n");
+    return nullptr;
+  }
+  if (cur) std::memcpy(d, cur->deltas, total * sizeof(float)); // paylasilan yontmanin kopyasi
+  else std::memset(d, 0, total * sizeof(float));
+  const uint32_t yeni = st.sculpt_pool_n;
+  SceneEntity after = e;
+  after.terrain_sculpt = (int32_t)yeni;
+  // commit'ten ONCE yuvayi kur: commit basarisizsa yuva bos kalir (havuz sayaci geri alinir).
+  st.sculpt_pool[yeni] = TerrainSculptLayer{d, width, height, 0};
+  st.sculpt_pool_n++;
+  if (!commit(st, (int)ent_idx, after)) {
+    st.sculpt_pool_n--;
+    st.sculpt_pool[yeni] = TerrainSculptLayer{};
+    return nullptr;
+  }
+  return d;
 }
 
 static float sample_terrain_height_with_sculpt(const EditorState &st, uint32_t ent_idx, float lx, float lz) {
@@ -1395,10 +1526,7 @@ static float sample_terrain_height_with_sculpt(const EditorState &st, uint32_t e
     const float nx = (float)x * cell * cfg.frequency;
     const float nz = (float)z * cell * cfg.frequency;
     float base = fbm_2d(nx, nz, cfg.seed, cfg.octaves, cfg.lacunarity, cfg.gain) * cfg.amplitude;
-    const auto &sc = st.terrain_sculpt[ent_idx];
-    if (sc.deltas && sc.width == w && sc.height == h) {
-      base += sc.deltas[z * w + x];
-    }
+    if (const TerrainSculptLayer *sc = sculpt_of(st, ent_idx)) base += sc->deltas[z * w + x];
     return base;
   };
 
@@ -1517,7 +1645,7 @@ static void apply_terrain_brush(EditorState &st, uint32_t ent_idx, float center_
     }
   }
 
-  st.terrain_sculpt[ent_idx].version++;
+  sculpt_touched(st, ent_idx);
   st.terrain_hash[ent_idx] = 0;
   st.dirty = true;
 }
@@ -1542,7 +1670,7 @@ static void stamp_raise_mountain(EditorState &st, uint32_t ent_idx) {
       }
     }
   }
-  st.terrain_sculpt[ent_idx].version++;
+  sculpt_touched(st, ent_idx);
   st.terrain_hash[ent_idx] = 0;
   st.dirty = true;
   set_status(st, "arazi: tepe/zirve kabartildi (+12m)");
@@ -1574,7 +1702,7 @@ static void stamp_carve_crater(EditorState &st, uint32_t ent_idx) {
       }
     }
   }
-  st.terrain_sculpt[ent_idx].version++;
+  sculpt_touched(st, ent_idx);
   st.terrain_hash[ent_idx] = 0;
   st.dirty = true;
   set_status(st, "arazi: krater/cukur kazildi");
@@ -1609,7 +1737,7 @@ static void stamp_flatten_plateau(EditorState &st, uint32_t ent_idx) {
       }
     }
   }
-  st.terrain_sculpt[ent_idx].version++;
+  sculpt_touched(st, ent_idx);
   st.terrain_hash[ent_idx] = 0;
   st.dirty = true;
   set_status(st, "arazi: zirve platosu duzlestirildi (%.1f m)", target);
@@ -1638,7 +1766,7 @@ static void stamp_smooth_erosion(EditorState &st, uint32_t ent_idx) {
     }
     st.proc_arena.reset_to(mark);
   }
-  st.terrain_sculpt[ent_idx].version++;
+  sculpt_touched(st, ent_idx);
   st.terrain_hash[ent_idx] = 0;
   st.dirty = true;
   set_status(st, "arazi: erozyon yumusatmasi uygulandi");
@@ -1656,7 +1784,7 @@ static void stamp_add_rock_noise(EditorState &st, uint32_t ent_idx) {
       deltas[z * w + x] += n * 1.5f;
     }
   }
-  st.terrain_sculpt[ent_idx].version++;
+  sculpt_touched(st, ent_idx);
   st.terrain_hash[ent_idx] = 0;
   st.dirty = true;
   set_status(st, "arazi: kayalik mikro puruzler basildi");
@@ -1684,19 +1812,19 @@ static void stamp_terrace_steps(EditorState &st, uint32_t ent_idx) {
       deltas[z * w + x] += (stepped - cur_h) * 0.7f;
     }
   }
-  st.terrain_sculpt[ent_idx].version++;
+  sculpt_touched(st, ent_idx);
   st.terrain_hash[ent_idx] = 0;
   st.dirty = true;
   set_status(st, "arazi: basamakli teraslama uygulandi (%.1f m)", step);
 }
 
 static void stamp_reset_sculpt(EditorState &st, uint32_t ent_idx) {
-  if (ent_idx >= content::kSceneMaxEntities) return;
-  auto &sc = st.terrain_sculpt[ent_idx];
-  if (sc.deltas) {
-    std::memset(sc.deltas, 0, sc.width * sc.height * sizeof(float));
-  }
-  sc.version++;
+  if (ent_idx >= st.scene.entity_count || !sculpt_of(st, ent_idx)) return; // yontma yok: sifirlanacak bir sey yok
+  const SceneEntity &e = st.scene.entities[ent_idx];
+  float *d = get_or_create_terrain_deltas(st, ent_idx, (uint32_t)e.terrain_width, (uint32_t)e.terrain_height); // paylasiliyorsa ayirir
+  if (!d) return;
+  std::memset(d, 0, (size_t)e.terrain_width * (size_t)e.terrain_height * sizeof(float));
+  sculpt_touched(st, ent_idx);
   st.terrain_hash[ent_idx] = 0;
   st.dirty = true;
   set_status(st, "arazi: t\xC3\xBCm heykeltiras/firca degisiklikleri s\xC4\xB1" "f\xC4\xB1rland\xC4\xB1");
@@ -2736,6 +2864,10 @@ int editor_run(const EditorOptions &opts, const EditorHost *host) {
       return 1;
     }
   }
+  // Acilis sahnesinin yontmasi (H3). load_scene_from'dan GECMEYEN tek yukleme yolu: bu satir yokken
+  // `--scene` ile acilan sahne yontmasiz goruluyor ve ilk Ctrl+S `.yontma`yi BOS yaziyordu (yontma
+  // silinirdi). Olcen: tools/arayuz_kapi.sh "arazi yontmasi" (ac + kaydet bayt-esit), 2026-12-04.
+  sculpt_reload(st);
   char path[1024];
   auto asset = [&](const char *name) {
     std::snprintf(path, sizeof path, "%s/%s", st.scene_dir, name);
@@ -3311,7 +3443,12 @@ int editor_run(const EditorOptions &opts, const EditorHost *host) {
   auto save_scene_to = [&](const char *path) {
     st.scene.cam_target = cam.target; st.scene.cam_yaw = cam.yaw; st.scene.cam_pitch = cam.pitch; st.scene.cam_radius = cam.radius;
     content::SceneError err{};
-    if (!content::scene_save(frame, st.scene, path, &err)) { set_status(st, "KAYDEDILEMEDI: %s", err.msg); return false; }
+    // Arazi yontmasi (H3): yan dosya once, sahne kopyasi yuva -> kayit indeksiyle. STATIK: SceneDesc
+    // yuzlerce KB (load_scene_from'daki `nd` ile ayni yigin cercevesi sebebi).
+    static content::SceneDesc kayit;
+    char why[192];
+    if (!sculpt_save(st, path, kayit, why, sizeof why)) { set_status(st, "KAYDEDILEMEDI: %s", why); return false; }
+    if (!content::scene_save(frame, kayit, path, &err)) { set_status(st, "KAYDEDILEMEDI: %s", err.msg); return false; }
     // do_save `path` olarak st.scene_path'in KENDISINI verir: kaynak ile hedef ayni tamponda
     // snprintf tanimsiz; glibc yolu BOSALTIYORDU (kayit dogru dosyaya yazilip editor sahneyi
     // "unutuyordu": ikinci Ctrl+S motor dizininde Farkli kaydet acti; 2026-11-10 arayuz surucusu).
@@ -3355,6 +3492,7 @@ int editor_run(const EditorOptions &opts, const EditorHost *host) {
     std::snprintf(st.scene_path, sizeof st.scene_path, "%s", path);
     content::scene_dir_of(st.scene_path, st.scene_dir, sizeof st.scene_dir);
     oyun_kokunu_coz(st.scene_dir, st.tulpar_dir, sizeof st.tulpar_dir);
+    sculpt_reload(st); // scene_path guncel olduktan SONRA (yan dosya sahnenin yaninda)
     for (uint32_t i = 0; i < content::kSceneMaxAssets; i++) st.have[i] = false;
     for (uint32_t i = 0; i < st.scene.asset_count; i++) load_asset((int32_t)i);
     rescan_browse(st);
@@ -3394,6 +3532,7 @@ int editor_run(const EditorOptions &opts, const EditorHost *host) {
       std::memset(st.particle_spawn_accum, 0, sizeof st.particle_spawn_accum);
     });
     st.scene_path[0] = 0; // ADSIZ: ilk Kaydet "Farkli kaydet"e duser
+    sculpt_reload(st);    // onceki sahnenin yontmasi yeni sahnenin arazisine gecmesin
     for (uint32_t i = 0; i < content::kSceneMaxAssets; i++) st.have[i] = false;
     st.clip_count = 0;
     rescan_browse(st);
@@ -3452,9 +3591,15 @@ int editor_run(const EditorOptions &opts, const EditorHost *host) {
     content::SceneCompileReport crep;
     const bool ek = content::scene_compile(frame, st.scene, st.scene_dir, copt, &extras, &crep);
     if (!ek) console_log(ConsoleLevel::Uyari, kConsoleTagScene, "derle: navmesh bake adimi ba\xC5\x9F" "ar\xC4\xB1s\xC4\xB1z (arena?) — blob navmesh'SIZ yaz\xC4\xB1ld\xC4\xB1");
+    if (!ek) extras = content::SceneBlobExtras{};
+    // Arazi yontmasi (v15, H3) diskteki `.yontma`dan DEGIL bellekten: oyun kaydedilmemis yontmayi da gorsun
+    // (copt.sculpt_path bos). Bake basarisiz olsa da gider — yontma bake degil, icerik.
+    for (uint32_t i = 0; i < st.scene.entity_count; i++)
+      if (const TerrainSculptLayer *sc = sculpt_of(st, i))
+        if (content::sculpt_nonzero(sc->deltas, sc->width * sc->height)) extras.terrain_sculpt[i] = sc->deltas;
     // Nesne ozellikleri (E3) blob v8'den beri .sahneb'de (E4): E3'un burada
     // bastigi "henuz tasimiyor" uyarisi kalkti.
-    if (!content::scene_blob_save_ex(frame, st.scene, ek ? &extras : nullptr, out, &err)) { set_status(st, "DERLENEMEDI: %s", err.msg); return false; }
+    if (!content::scene_blob_save_ex(frame, st.scene, &extras, out, &err)) { set_status(st, "DERLENEMEDI: %s", err.msg); return false; }
     content::SceneBlobView v;
     if (!content::scene_blob_load(frame, out, &v, &err)) { set_status(st, "DERLENDI ama a\xC3\xA7\xC4\xB1lamad\xC4\xB1: %s", err.msg); return false; }
     if (!editor_gelismis()) { set_status(st, "derlendi: %s", out); return true; } // U11 A1: sayilar Gelismis'te
@@ -3624,7 +3769,7 @@ int editor_run(const EditorOptions &opts, const EditorHost *host) {
       st.canli_oturum = tercih.canli_kod != 0 && file_exists(oy);
       st.canli_damga = st.canli_oturum ? betik_proje_damgasi(st.tulpar_dir) : 0;
       st.canli_aday = 0;
-      st.sahne_damga = sahne_parmak_izi(st.scene);
+      st.sahne_damga = (sahne_parmak_izi(st.scene) ^ ((uint64_t)st.sculpt_gen * 0x9e3779b97f4a7c15ull));
       st.sahne_aday = 0;
     }
     set_status(st, "oyun haz\xC4\xB1rlan\xC4\xB1yor\xE2\x80\xA6 (F5 vazge\xC3\xA7" "er)");
@@ -4966,7 +5111,7 @@ int editor_run(const EditorOptions &opts, const EditorHost *host) {
     }
     // --- CANLI SAHNE: oyun calisirken sahne degisti mi? ---------------------------------------------------------------------
     if (st.playing && st.play_embedded && tercih.canli_kod && oyun.state == GameRunState::Running && frame_i % 15 == 7) {
-      const uint64_t d = sahne_parmak_izi(st.scene);
+      const uint64_t d = (sahne_parmak_izi(st.scene) ^ ((uint64_t)st.sculpt_gen * 0x9e3779b97f4a7c15ull));
       if (d != st.sahne_damga) {
         if (d == st.sahne_aday) {
           st.sahne_aday = 0;
@@ -4975,7 +5120,7 @@ int editor_run(const EditorOptions &opts, const EditorHost *host) {
             console_log(ConsoleLevel::Bilgi, "oyun", "sahne de\xC4\x9Fi\xC5\x9Fti: oyuna uyguland\xC4\xB1 (%u. kez)", st.sahne_canli_sayac);
             set_status(st, "sahne de\xC4\x9Fi\xC5\x9Fti \xE2\x86\x92 oyuna uyguland\xC4\xB1");
           }
-          st.sahne_damga = sahne_parmak_izi(st.scene); // derleme kamera alanlarini yazar: DERLEMEDEN SONRAKI hal yeni referans
+          st.sahne_damga = (sahne_parmak_izi(st.scene) ^ ((uint64_t)st.sculpt_gen * 0x9e3779b97f4a7c15ull)); // derleme kamera alanlarini yazar: DERLEMEDEN SONRAKI hal yeni referans
         } else {
           st.sahne_aday = d;
         }
@@ -9830,6 +9975,7 @@ int editor_run(const EditorOptions &opts, const EditorHost *host) {
             st.groups.clear();
             st.sel.clear();
           });
+          sculpt_reload(st); // diskteki indeksler dosyanin kayitlari
         }
         char exe[1024], comp[1024], ext[1024], why[768];
         if (!platform::exe_dir(exe, sizeof exe)) std::snprintf(exe, sizeof exe, ".");

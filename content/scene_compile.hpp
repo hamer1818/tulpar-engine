@@ -49,6 +49,9 @@ struct SceneCompileOptions {
   bool bake_gi = false;
   bool gi_include_models = true; // model ucgenleri de tikayici olsun mu
   SceneGiOptions gi{};
+  // v15 (H3): arazi yontma yan dosyasi (content/terrain_sculpt.hpp sculpt_path_for). nullptr = OKUNMAZ:
+  // editor farklari kendi belleginden (kaydedilmemis hali) SceneBlobExtras::terrain_sculpt'a koyar.
+  const char *sculpt_path = nullptr;
 };
 
 struct SceneCompileReport {
@@ -63,6 +66,8 @@ struct SceneCompileReport {
   uint64_t dag_hash = 0;      // butun DAG'larin ozeti (belirlenimlilik)
   bool nav_ok = false;
   char nav_error[112] = {0};
+  uint32_t sculpt_terrains = 0, sculpt_failed = 0; // v15: blob'a giren / giremeyen yontmali arazi
+  char sculpt_error[160] = {0};                     // ilk sorun (sculpt_failed > 0)
   SceneGiReport gi{};  // GI bake olcumu (probes = 0: bake yapilmadi)
   uint32_t gi_bytes = 0; // blob'a eklenen sonda baytlari
   bool gi_ok = false;

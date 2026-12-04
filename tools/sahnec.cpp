@@ -25,6 +25,7 @@
 #include "content/gi.hpp"
 #include "content/scene_blob.hpp"
 #include "content/scene_compile.hpp"
+#include "content/terrain_sculpt.hpp"
 #include "core/memory/arena.hpp"
 
 using namespace tulpar::engine;
@@ -127,6 +128,7 @@ void report_compile(const SceneCompileReport &rep, bool cache_on) {
     std::printf("  navmesh: %u ucgen -> %u poligon / %u vertex, %u bayt, ozet %016llx\n", rep.nav_tris, rep.nav_polys, rep.nav_verts,
                 rep.nav_bytes, (unsigned long long)rep.nav_hash);
   else std::printf("  navmesh: %s\n", rep.nav_error[0] ? rep.nav_error : "bake kapali");
+  if (rep.sculpt_terrains) std::printf("  arazi yontmasi: %u arazi\n", rep.sculpt_terrains);
   if (rep.gi_ok)
     std::printf("  GI: %u sonda (%ux%ux%u, adim %g), %u gecerli, %u tikayici + %u ucgen (%u BVH dugumu), %llu isin, %.2f s, %u B, "
                 "isima %g..%g, ozet %016llx\n",
@@ -343,14 +345,24 @@ int main(int argc, char **argv) {
   if (!fast && use_cache && import_cache_init(cache, cache_dir)) opt.cache = &cache;
   char dir[1024];
   scene_dir_of(in, dir, sizeof dir);
+  // Arazi yontmasi (v15, H3) --hizli'da da okunur: o bir bake degil, ICERIK — atlanirsa oyunda arazi
+  // duz gurultuye doner. Hizli kipte derleyici adimi yalniz yontmayi yapar (olcum/bake kapali).
+  char yontma[1024];
+  if (!sculpt_path_for(in, yontma, sizeof yontma)) { std::fprintf(stderr, "yontma yolu cok uzun\n"); return 1; }
+  opt.sculpt_path = yontma;
+  if (fast) { opt.build_cluster_dag = false; opt.bake_gi = false; }
   SceneBlobExtras extras;
   SceneCompileReport rep;
-  if (!fast && !scene_compile(sys, d, dir, opt, &extras, &rep)) { std::fprintf(stderr, "derleyici adimi basarisiz (arena?)\n"); return 1; }
+  if (!scene_compile(sys, d, dir, opt, &extras, &rep)) { std::fprintf(stderr, "derleyici adimi basarisiz (arena?)\n"); return 1; }
+  if (rep.sculpt_failed) {
+    std::fprintf(stderr, "%s: %u arazinin yontmasi blob'a giremedi: %s\n", in, rep.sculpt_failed, rep.sculpt_error);
+    return 1;
+  }
 
-  const size_t need = scene_blob_compile_ex(d, fast ? nullptr : &extras, nullptr, 0);
+  const size_t need = scene_blob_compile_ex(d, &extras, nullptr, 0);
   void *buf = sys.alloc(need, kSceneBlobAlign);
   if (!buf) { std::fprintf(stderr, "arena\n"); return 1; }
-  scene_blob_compile_ex(d, fast ? nullptr : &extras, buf, need);
+  scene_blob_compile_ex(d, &extras, buf, need);
   SceneBlobView v;
   if (!scene_blob_open(buf, need, &v, &err)) { std::fprintf(stderr, "derlenen blob acilamadi: %s\n", err.msg); return 1; }
   // Nesne ozellikleri (E3) blob v8'den beri .sahneb'de (E4); E3'un buradaki
@@ -360,7 +372,7 @@ int main(int argc, char **argv) {
   for (uint32_t k = 0; k < v.h->prop_count; k++)
     if (k == 0 || v.props[k].entity != v.props[k - 1].entity) oz_varlik++;
   if (!check) {
-    if (!scene_blob_save_ex(sys, d, fast ? nullptr : &extras, out, &err)) { std::fprintf(stderr, "%s: %s\n", out, err.msg); return 1; }
+    if (!scene_blob_save_ex(sys, d, &extras, out, &err)) { std::fprintf(stderr, "%s: %s\n", out, err.msg); return 1; }
     std::printf("%s -> %s: %u varlik, %u kaynak, %u cizim, %u isik, %u govde, %zu bayt, ozet %016llx\n", in, out, v.h->entity_count,
                 v.h->asset_count, v.h->draw_count, v.h->light_count, v.h->body_count, need, (unsigned long long)v.hash());
     if (v.h->prop_count) std::printf("  nesne ozellikleri: %u varlikta %u kayit (nokta DUNYA uzayinda)\n", oz_varlik, v.h->prop_count);

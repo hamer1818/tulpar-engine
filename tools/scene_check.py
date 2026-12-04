@@ -390,7 +390,9 @@ def multiedit_coverage_text(hdr, table):
     fields = entity_fields(hdr)
     code = strip_comments(table)
     # Bilerek disarida: ad/ebeveyn hic yayilmaz, bit alanlari ayri islenir.
-    exempt = {"name", "parent", "components", "flags"}
+    # terrain_sculpt (H3): yontma YUVASI varliga ozgu; yayilsaydi bir araziyi yontarken secili oteki
+    # arazi ayni yuvaya baglanir, ikisi ayni sekli alirdi (editor paylasilan yuvayi ilk darbede ayirir).
+    exempt = {"name", "parent", "components", "flags", "terrain_sculpt"}
     merge_ok = all(c in code for c in PROPS_MERGE_CALLS)
     out = []
     for fld in fields:
@@ -515,6 +517,66 @@ def blob_carry(root, src):
 
 
 # --------------------------------------------------------------------------
+# Oyunda etkisi olmayan bilesen: editor bunu SOYLUYOR mu (Tuzaklar 8ez).
+#
+# NEDEN (2026-12-03, dis inceleme + YAPILACAKLAR H2): sekiz bilesen (Joint,
+# Skybox, RefProbe, Reverb, NavAgent, Health, Ability, Inventory) `.sahne`'ye
+# yaziliyor, editorde duzenleniyordu ama blob derleyicisi hicbirini tasimiyordu;
+# Ruzgar tasiniyor ama okuyani yok. Yukaridaki kismi tasima kapisi "tablosu hic
+# olmayan grubu" bilerek saymaz (v7 kurali), editor de uyarmiyordu -- kullanici
+# "Can / Zirh" ekleyip oyunda calisiyor saniyordu.
+#
+# Olcu (tek kaynak: content/scene.hpp kSceneNotInGameMask; editor uyariyi oradan
+# cizer):
+#   1. blob derleyicisinde (yorum disinda) gecmeyen her bilesen biti maskede OLMALI
+#      -> yeni bilesen sessizce "oyunda calisir" gibi gorunemez;
+#   2. maskedeki bit blob'da geciyorsa OKUYANSIZ'da gerekcesiyle yazili olmali
+#      -> bilesen oyuna tasininca uyari kalkmali, yoksa uyari yalan soyler;
+#   3. maskede bilinmeyen ad, OKUYANSIZ'da maskede olmayan bit -> KIRMIZI.
+# --------------------------------------------------------------------------
+NOT_IN_GAME_MASK = "kSceneNotInGameMask"
+OKUYANSIZ = {
+    # Blob'a girer (SceneBlobWind) ama hicbir kod okumaz: ruzgari tuketen
+    # yaprak/vertex animasyonu yok (YAPILACAKLAR H5). Okuyan gelince maskeden cikar.
+    "kSceneWind": "blob tablosu var, okuyan yok (ruzgar tuketen shader yok)",
+}
+
+
+def not_in_game_text(hdr, blob_src, okuyansiz):
+    """Donus: (sorunlar, maskedeki bit sayisi)."""
+    bits = [b for b in BIT_RE.findall(hdr) if b not in NOT_COMPONENT]
+    m = re.search(NOT_IN_GAME_MASK + r"\s*=\s*([^;]+);", hdr)
+    if not m:
+        return ["content/scene.hpp: %s yok -> editor oyuna gitmeyen bilesenleri bilemez" % NOT_IN_GAME_MASK], 0
+    mask = set(re.findall(r"kScene[A-Za-z]+", m.group(1)))
+    blob = strip_comments(blob_src)
+    out = []
+    for b in sorted(mask):
+        if b not in bits:
+            out.append("%s: %s bilinmeyen bilesen biti" % (NOT_IN_GAME_MASK, b))
+    for b in bits:
+        carried = re.search(r"\b" + b + r"\b", blob) is not None
+        if not carried and b not in mask:
+            out.append("%s blob'a girmiyor (%s) ama %s'te DEGIL -> editor oyunda calisiyormus gibi gosteriyor"
+                       % (b, BLOB_SRC, NOT_IN_GAME_MASK))
+        if carried and b in mask and b not in okuyansiz:
+            out.append("%s artik blob'a giriyor ama %s'te -> editor 'oyunda calismaz' diye yalan soyler; "
+                       "maskeden cikar (ya da okuyani yoksa OKUYANSIZ'a gerekcesiyle yaz)" % (b, NOT_IN_GAME_MASK))
+    for b in sorted(okuyansiz):
+        if b not in mask:
+            out.append("OKUYANSIZ'da %s var ama %s'te yok" % (b, NOT_IN_GAME_MASK))
+    return out, len(mask)
+
+
+def not_in_game(root):
+    with open(os.path.join(root, "content/scene.hpp"), encoding="utf-8") as f:
+        hdr = f.read()
+    with open(os.path.join(root, BLOB_SRC), encoding="utf-8") as f:
+        blob = f.read()
+    return not_in_game_text(hdr, blob, OKUYANSIZ)
+
+
+# --------------------------------------------------------------------------
 # --oz-sinama: kapinin KENDI pozitif/negatif kontrolleri (CMake her derlemede
 # kosturur). Her fikstur kucuk bir scene.cpp/scene.hpp parcasidir; kapi bozuk
 # fiksturu YAKALAMALI, dogrusunu GECIRMELI. "Kapi yesil" demek ancak kapinin
@@ -627,7 +689,38 @@ def oz_sinama():
             fails += 1
             for x in probs:
                 print("    " + x)
-    total = len(cases) + 1 + len(me_cases) + len(bc_cases)
+    # Oyunda etkisi olmayan bilesen (8ez): 2026-12-03 oncesi durum (maske yok ya
+    # da eksik) KIRMIZI; maske dogru YESIL; tasinan bit maskede KIRMIZI.
+    hdr3 = ("enum SceneComponentBits : uint32_t {\n  kSceneModel = 1u << 0,\n  kSceneHealth = 1u << 18,\n"
+            "  kSceneWind = 1u << 12,\n};\n")
+    blob_eski = "if (e.components & kSceneModel) p.models++;\nif (e.components & kSceneWind) p.winds++;\n"
+    ng_cases = [
+        ("maske yok -> KIRMIZI (pozitif kontrol)", hdr3, blob_eski, {}, 1, "yok"),
+        ("Can blob'a girmiyor, maskede degil -> KIRMIZI (2026-12-03 oncesi)",
+         hdr3 + "constexpr uint32_t kSceneNotInGameMask = kSceneWind;\n", blob_eski, {"kSceneWind": "okuyan yok"}, 1,
+         "kSceneHealth blob'a girmiyor"),
+        ("Can maskede, Ruzgar gerekceli okuyansiz -> YESIL",
+         hdr3 + "constexpr uint32_t kSceneNotInGameMask = kSceneHealth | kSceneWind;\n", blob_eski,
+         {"kSceneWind": "okuyan yok"}, 0, None),
+        ("Can blob'a tasindi ama maskede kaldi -> KIRMIZI (uyari yalan)",
+         hdr3 + "constexpr uint32_t kSceneNotInGameMask = kSceneHealth | kSceneWind;\n",
+         blob_eski + "if (e.components & kSceneHealth) p.healths++;\n", {"kSceneWind": "okuyan yok"}, 1, "yalan"),
+        ("yalniz YORUMDA geciyor -> tasinmis sayilmaz, maskede olmali",
+         hdr3 + "constexpr uint32_t kSceneNotInGameMask = kSceneWind;\n", blob_eski + "// kSceneHealth sonra\n",
+         {"kSceneWind": "okuyan yok"}, 1, "kSceneHealth blob'a girmiyor"),
+        ("maskede bilinmeyen ad -> KIRMIZI",
+         hdr3 + "constexpr uint32_t kSceneNotInGameMask = kSceneHealth | kSceneWind | kSceneYok;\n", blob_eski,
+         {"kSceneWind": "okuyan yok"}, 1, "bilinmeyen"),
+    ]
+    for name, hdr_, blob_, oku, want_n, want_sub in ng_cases:
+        probs, _ = not_in_game_text(hdr_, blob_, oku)
+        ok = len(probs) == want_n and (want_sub is None or any(want_sub in p for p in probs))
+        print("scene_check --oz-sinama: oyunda yok, %s: %d sorun %s" % (name, len(probs), "OK" if ok else "HATA"))
+        if not ok:
+            fails += 1
+            for x in probs:
+                print("    " + x)
+    total = len(cases) + 1 + len(me_cases) + len(bc_cases) + len(ng_cases)
     print("scene_check --oz-sinama: %d/%d sinama tuttu" % (total - fails, total))
     return 1 if fails else 0
 
@@ -651,10 +744,16 @@ def main():
     carry, muaf_used = blob_carry(root, src)
     problems.extend(carry)
 
+    # 7) Oyunda etkisi olmayan bilesen editorde isaretli mi (Tuzaklar 8ez)
+    ng, ng_n = not_in_game(root)
+    problems.extend(ng)
+
     print("sahne bicim kapisi: %d yazici satiri, %d ayristirici dali, %d bilesen biti, kMaxTok=%s"
           % (len(w), len(p), len(bits), cap))
     print("sahne bicim kapisi: blob tasima: %d kismi tasima, %d gerekceli muaf (%s)"
           % (len(carry), len(muaf_used), ", ".join(muaf_used) if muaf_used else "-"))
+    print("sahne bicim kapisi: oyunda etkisi olmayan %d bilesen editorde isaretli (%d okuyansiz: %s)"
+          % (ng_n, len(OKUYANSIZ), ", ".join(sorted(OKUYANSIZ))))
     if not problems:
         print("sahne bicim kapisi: 0 uyusmazlik")
         return 0

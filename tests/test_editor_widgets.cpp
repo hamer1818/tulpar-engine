@@ -9,6 +9,8 @@
 #include "tests/editor_probe.hpp"
 #include "app/editor_widgets.hpp"
 #include "app/editor_ui.hpp"
+#include "app/editor_inspector.hpp"
+#include "content/scene.hpp"
 #include <imgui.h>
 #include <cmath>
 #include <cstdio>
@@ -1081,4 +1083,51 @@ ENGINE_TEST(editor_tema_karsitligi_with_control) {
   app::editor_tema_tonu(0, Tone::Bg1, k0);
   app::editor_tema_tonu(1, Tone::Bg1, k1);
   CHECK(wcag_l(k1) > wcag_l(k0) + 0.5);
+}
+
+// Oyunda etkisi olmayan bilesenin karti (Tuzaklar 8ez, YAPILACAKLAR H2): uyari satiri
+// GERCEKTEN cizilir. Olcu: Warn tonuna yakin piksel sayisi. KONTROL: ayni ad/simge/tonla
+// oyuna giden bir bilesen (Model) -> uyari yok, Warn pikseli yok; iki kart arasindaki
+// tek fark uyari satiri. Bitin maskede olmasi scene_check'te olculur; burasi cizimi olcer.
+namespace {
+struct UyariKartMock { uint32_t bit = 0; };
+void draw_uyari_karti(void *ctx, uint32_t) {
+  auto *m = static_cast<UyariKartMock *>(ctx);
+  ImGui::SetNextWindowPos(ImVec2(0, 0));
+  ImGui::SetNextWindowSize(ImVec2(380, 200));
+  ImGui::Begin("kart", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings);
+  app::ComponentCardAction act = app::ComponentCardAction::None;
+  if (app::begin_component_card("o", "Kart", m->bit, nullptr, &act, true, app::Tone::Text)) app::end_component_card();
+  ImGui::End();
+}
+uint32_t warn_pikselleri(const EditorProbe &p) {
+  uint32_t n = 0;
+  for (uint32_t i = 0; i < p.width * p.height; i++)
+    if (tone_dist(p.pixels + i * 4, app::Tone::Warn) <= 30) n++;
+  return n;
+}
+} // namespace
+
+ENGINE_TEST(editor_component_card_warns_when_not_in_game) {
+  static UyariKartMock m;
+  EditorProbe p;
+  p.width = 380; p.height = 200;
+  p.draw = draw_uyari_karti;
+  p.ctx = &m;
+  p.frames = 3;
+  m.bit = content::kSceneHealth;
+  CHECK((m.bit & content::kSceneNotInGameMask) != 0);
+  PROBE_OR_RETURN(p);
+  const uint32_t uyarili = warn_pikselleri(p);
+  keep(g_buf_a, p);
+  m.bit = content::kSceneModel; // KONTROL: oyuna giden bilesen
+  CHECK((m.bit & content::kSceneNotInGameMask) == 0);
+  PROBE_OR_RETURN(p);
+  const uint32_t uyarisiz = warn_pikselleri(p);
+  const uint32_t fark = probe_diff(g_buf_a, p.pixels, p.width * p.height);
+  std::printf("    [bilgi] Can karti Warn pikseli %u, Model karti (kontrol) %u, kart farki %u piksel\n", uyarili, uyarisiz,
+              fark);
+  CHECK(uyarili > 100);
+  CHECK(uyarisiz < 5);
+  CHECK(fark > 100);
 }

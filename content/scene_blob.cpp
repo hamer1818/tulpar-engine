@@ -15,6 +15,7 @@
 #include "content/gltf.hpp"
 #include "content/hash.hpp"
 #include "content/scene_compile.hpp"
+#include "content/terrain_sculpt.hpp"
 #include "platform/time.hpp"
 
 namespace tulpar::engine::content {
@@ -34,10 +35,11 @@ struct Plan {
   uint32_t props = 0;                                                                     // v8
   uint32_t cameras = 0, audios = 0;                                                       // v10
   uint32_t polys = 0;                                                                     // v12
+  size_t sculpt_bytes = 0;                                                                // v15
   size_t off_asset = 0, off_entity = 0, off_draw = 0, off_anim = 0, off_light = 0, off_body = 0, off_string = 0, off_resident = 0,
          off_nav = 0, off_dag_mesh = 0, off_dag_node = 0, off_dag_index = 0, off_dag_child = 0, off_gi = 0,
          off_particle = 0, off_terrain = 0, off_voxel = 0, off_water = 0, off_wind = 0, off_character = 0, off_script = 0,
-         off_prop = 0, off_camera = 0, off_audio = 0, off_poly = 0, total = 0;
+         off_prop = 0, off_camera = 0, off_audio = 0, off_poly = 0, off_sculpt = 0, total = 0;
 };
 // Varligin blob'a giden ozellik sayisi. SceneEntity::props sabit 16 yuvali;
 // prop_count'u scene_prop_set ve ayristirici 16'da tutuyor — buradaki kirpma
@@ -51,6 +53,15 @@ uint32_t blob_prop_arity(uint32_t type) {
   case kScenePropNokta: return 3;
   default: return 0;
   }
+}
+// v15: varligin blob'a gidecek yontma float sayisi (0 = yok). Uc sart: yontma kaydi var (e.terrain_sculpt),
+// derleyici farklari verdi (extras), izgara gecerli. Isaretcinin boyu cagiranin sozlesmesi (scene_compile
+// dosyadaki boyutu arazinin boyuyla OLCER, uymazsa vermez).
+uint32_t blob_sculpt_count(const SceneEntity &e, uint32_t i, const SceneBlobExtras *x) {
+  if (!x || e.terrain_sculpt < 0 || i >= kSceneMaxEntities || !x->terrain_sculpt[i]) return 0;
+  const uint32_t w = (uint32_t)e.terrain_width, h = (uint32_t)e.terrain_height;
+  if (w < 2 || h < 2) return 0;
+  return w * h;
 }
 Plan plan_of(const SceneDesc &d, const SceneBlobExtras *x) {
   Plan p;
@@ -80,7 +91,11 @@ Plan plan_of(const SceneDesc &d, const SceneBlobExtras *x) {
     if (e.components & kSceneLight) p.lights++;
     if (e.components & kSceneBody) p.bodies++;
     if (e.components & kSceneParticle) p.particles++;
-    if (e.components & kSceneTerrain) p.terrains++;
+    if (e.components & kSceneTerrain) {
+      p.terrains++;
+      const uint32_t n = blob_sculpt_count(e, i, x);
+      if (n) p.sculpt_bytes += align_up(sizeof(float) * n); // v15: arazi basina 16 hizali
+    }
     if (e.components & kSceneVoxel) p.voxels++;
     if (e.components & kSceneWater) p.waters++;
     if (e.components & kSceneWind) p.winds++;
@@ -135,7 +150,8 @@ Plan plan_of(const SceneDesc &d, const SceneBlobExtras *x) {
   p.off_prop = o; o = align_up(o + sizeof(SceneBlobProp) * p.props);       // v8
   p.off_camera = o; o = align_up(o + sizeof(SceneBlobCamera) * p.cameras); // v10: EN SONDA (onceki ofsetler kaymaz)
   p.off_audio = o; o = align_up(o + sizeof(SceneBlobAudio) * p.audios);
-  p.off_poly = o; o = align_up(o + sizeof(SceneBlobPoly) * p.polys);       // v12: EN SONDA
+  p.off_poly = o; o = align_up(o + sizeof(SceneBlobPoly) * p.polys);       // v12
+  p.off_sculpt = o; o = align_up(o + p.sculpt_bytes);                       // v15: EN SONDA (yontmasiz sahnede 0 bayt)
   p.total = o;
   return p;
 }
@@ -268,6 +284,7 @@ size_t scene_blob_compile_ex(const SceneDesc &d, const SceneBlobExtras *x, void 
   }
   uint32_t nd = 0, na = 0, nl = 0, nb = 0;
   uint32_t npart = 0, nterr = 0, nvox = 0, nwat = 0, nwind = 0, nchar = 0; // v6
+  size_t sculpt_cursor = p.off_sculpt; // v15: yontma farklari (arazi sirasiyla)
   uint32_t nscript = 0;                                                   // v7
   uint32_t nprop = 0;                                                     // v8
   uint32_t ncam = 0, naud = 0, npoly = 0;                                // v10, v12
@@ -328,6 +345,11 @@ size_t scene_blob_compile_ex(const SceneDesc &d, const SceneBlobExtras *x, void 
       te.entity = i;
       te.width = e.terrain_width; te.height = e.terrain_height; te.cell = e.terrain_cell;
       te.amp = e.terrain_amp; te.freq = e.terrain_freq; te.octaves = e.terrain_octaves; te.seed = e.terrain_seed;
+      if (const uint32_t ns = blob_sculpt_count(e, i, x)) { // v15
+        te.sculpt_offset = (uint32_t)sculpt_cursor;
+        std::memcpy(b + sculpt_cursor, x->terrain_sculpt[i], sizeof(float) * ns);
+        sculpt_cursor = align_up(sculpt_cursor + sizeof(float) * ns);
+      }
       terrains[nterr++] = te;
     }
     if (e.components & kSceneVoxel) {
@@ -554,8 +576,15 @@ bool scene_blob_open(const void *data, size_t size, SceneBlobView *out, SceneErr
   // disi yazmasini burada durdur, cizim yolunda degil.
   for (uint32_t i = 0; i < h->particle_count; i++)
     if (v.particles[i].entity >= h->entity_count) return E.fail("partikul kaydi tanimsiz varliga bakiyor");
-  for (uint32_t i = 0; i < h->terrain_count; i++)
-    if (v.terrains[i].entity >= h->entity_count) return E.fail("arazi kaydi tanimsiz varliga bakiyor");
+  for (uint32_t i = 0; i < h->terrain_count; i++) {
+    const SceneBlobTerrain &tr = v.terrains[i];
+    if (tr.entity >= h->entity_count) return E.fail("arazi kaydi tanimsiz varliga bakiyor");
+    if (tr.sculpt_offset) { // v15: SceneRuntime en*boy float okur
+      const float tw = tr.width, th = tr.height;
+      if (!(tw >= 2.0f && th >= 2.0f && tw <= 4096.0f && th <= 4096.0f)) return E.fail("yontmali arazinin izgarasi gecersiz");
+      if (!table_ok(tr.sculpt_offset, (uint32_t)tw * (uint32_t)th, sizeof(float), size)) return E.fail("arazi yontmasi sinir disi");
+    }
+  }
   for (uint32_t i = 0; i < h->voxel_count; i++)
     if (v.voxels[i].entity >= h->entity_count) return E.fail("voksel kaydi tanimsiz varliga bakiyor");
   for (uint32_t i = 0; i < h->water_count; i++)
@@ -1543,6 +1572,42 @@ bool scene_compile(Arena &arena, const SceneDesc &d, const char *dir, const Scen
   if (!rep) rep = &local;
   *rep = SceneCompileReport{};
   *out = SceneBlobExtras{};
+
+  // --- 0) Arazi yontmasi (v15, H3): `<sahne>.yontma`dan farklar. Olcum adimindan ONCE ve geri
+  // sarilmadan: isaretciler blob derlenene kadar yasamali. Sorun SAYILIR ve ilk hata metni rapora
+  // girer; derleme SURER (yontmasiz arazi), ama sessiz degil: sahnec ve editor raporu basar.
+  if (opt.sculpt_path) {
+    uint32_t want = 0;
+    for (uint32_t i = 0; i < d.entity_count; i++)
+      if ((d.entities[i].components & kSceneTerrain) && d.entities[i].terrain_sculpt >= 0) want++;
+    if (want) {
+      SculptRecord *recs = arena.alloc_array<SculptRecord>(kSceneMaxTerrainSculpts);
+      uint32_t nrec = 0;
+      SceneError serr{};
+      const bool loaded = recs && sculpt_file_load(arena, opt.sculpt_path, recs, kSceneMaxTerrainSculpts, &nrec, &serr);
+      if (!loaded) {
+        rep->sculpt_failed = want;
+        std::snprintf(rep->sculpt_error, sizeof rep->sculpt_error, "%s", recs ? serr.msg : "arena dolu");
+      }
+      for (uint32_t i = 0; loaded && i < d.entity_count; i++) {
+        const SceneEntity &e = d.entities[i];
+        if (!(e.components & kSceneTerrain) || e.terrain_sculpt < 0) continue;
+        const uint32_t k = (uint32_t)e.terrain_sculpt;
+        const char *sorun = nullptr;
+        if (k >= nrec) sorun = "kayit dosyada yok";
+        else if (!recs[k].deltas) sorun = "kayit bos";
+        else if (recs[k].width != (uint32_t)e.terrain_width || recs[k].height != (uint32_t)e.terrain_height) sorun = "izgara boyu uyusmuyor";
+        if (sorun) {
+          if (!rep->sculpt_failed)
+            std::snprintf(rep->sculpt_error, sizeof rep->sculpt_error, "%s: kayit %u %s", e.name, k, sorun);
+          rep->sculpt_failed++;
+          continue;
+        }
+        out->terrain_sculpt[i] = recs[k].deltas;
+        rep->sculpt_terrains++;
+      }
+    }
+  }
 
   // --- 1) Yerlesik kume: her kaynagi bir kez yukle, arenadan aldigi bayti OLC.
   if (opt.measure_resident && d.asset_count) {

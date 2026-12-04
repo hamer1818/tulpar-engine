@@ -3,7 +3,7 @@
 
 Bu sayfa motorun **bütün özelliklerinin** aranabilir haritasıdır: bir şey nerede, hangi köprü fonksiyonu, hangi editör komutu, hangi test, hangi belge. Kaynaktan üretilir (eskirse `tools/ozellik_haritasi.py --denetle` kırmızı döner). Hızlı arama: `python3 tools/ozellik_haritasi.py --ara <kelime>` ya da bu dosyada grep.
 
-**Sayılar:** köprü 458 fonksiyon · 926 `ENGINE_TEST` · ~32 editör komutu.
+**Sayılar:** köprü 458 fonksiyon · 931 `ENGINE_TEST` · ~32 editör komutu.
 
 ## 0. Zihin haritası (üst düzey)
 
@@ -283,7 +283,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `sim/timers.hpp` — Zamanlayici: "N tick sonra su islevi cagir" (tek atislik
 - `sim/voxel_smoke.hpp` — CS2 Tarzi Duyarli Voksel Dumani (Responsive Eulerian-Lagrangian Voxel Smoke).
 
-### content — L6 (76 dosya, 18983 satır)
+### content — L6 (78 dosya, 19213 satır)
 
 - `content/clod_format.cpp` — 
 - `content/clod_format.hpp` — .clod dosya formati: CEVRIMDISI firinlanmis surekli LOD verisi.
@@ -349,6 +349,8 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `content/scene_runtime.hpp` — Derlenmis sahnenin (SceneBlobView) runtime tuketicisi:
 - `content/terrain.cpp` — 
 - `content/terrain.hpp` — Prosedurel terrain: yukseklik haritasi uretimi + orneklemesi
+- `content/terrain_sculpt.cpp` — 
+- `content/terrain_sculpt.hpp` — Arazi yontma yan dosyasi (`<sahne>.yontma`, YAPILACAKLAR H3, Tuzaklar 8fa).
 - `content/text_shape.cpp` — 
 - `content/text_shape.hpp` — METIN SHAPING (2026-11-23): UTF-8 -> GORSEL SIRADA glif dizisi (kb_text_shape, OpenType GSUB/GPOS +
 - `content/usdc.cpp` — İkili USD (crate) -> USDA metni. Biçim ve gerekçe: content/usdc.hpp.
@@ -362,7 +364,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `content/wind.cpp` — 
 - `content/wind.hpp` — Prosedurel ruzgar alani (500 madde listesi #472 "Wind
 
-### app — L6 (79 dosya, 39618 satır)
+### app — L6 (79 dosya, 39790 satır)
 
 - `app/android_main.cpp` — Android NativeActivity host (native_app_glue). Iki kip, sistem
 - `app/baslatici_win.cpp` — Windows baslaticisi "Tulpar Editor.exe" (docs/EDITOR-UYGULAMA-PLANI.md U7b).
@@ -458,7 +460,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `bridge/tulpar_kopru.cpp` — TulparLang yerel eklenti yapistiricisi (bkz. tulpar_kopru.h).
 - `bridge/tulpar_kopru.h` — TulparLang yerel eklenti yapistiricisi (K303, 2026-10-02).
 
-### tools — L7 (75 dosya, 17649 satır)
+### tools — L7 (75 dosya, 17781 satır)
 
 - `tools/android_adb_hazir.sh` — Tulpar Engine — adb cihazi HAZIR mi? (tools/android_*.sh kaynak olarak okur: `. android_adb_hazir.sh`)
 - `tools/android_google.py` — Tulpar Engine — Android yerli "Google ile giris" paketi (KOPRU §16) + motorun Java bilesenleri.
@@ -1142,13 +1144,13 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 
 ## 4. Testler ve kapılar
 
-`./yapi/engine_tests [alt dize]` — adın ALT DİZE eşleşmesi. Toplam **926** `ENGINE_TEST` (koşan sayı için özet satırı: `M atlandi`'yı oku). Yeni test dosyası `CMakeLists.txt` `ENGINE_TEST_SOURCES`'a ELLE eklenir.
+`./yapi/engine_tests [alt dize]` — adın ALT DİZE eşleşmesi. Toplam **931** `ENGINE_TEST` (koşan sayı için özet satırı: `M atlandi`'yı oku). Yeni test dosyası `CMakeLists.txt` `ENGINE_TEST_SOURCES`'a ELLE eklenir.
 
 ### Ad önekine göre (öne göre süz: `engine_tests <önek>`)
 
-- `editor` — 140
+- `editor` — 141
 - `bridge` — 73
-- `scene` — 48
+- `scene` — 50
 - `renderer` — 41
 - `content` — 31
 - `updater` — 20
@@ -1247,6 +1249,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `particle` — 2
 - `perf` — 2
 - `sim` — 2
+- `terrain` — 2
 - `thermal` — 2
 - `usd` — 2
 - `yardim` — 2
@@ -1326,7 +1329,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `tests/test_editor_surucu.cpp` — 3 test
 - `tests/test_editor_update.cpp` — 9 test
 - `tests/test_editor_ux.cpp` — 6 test
-- `tests/test_editor_widgets.cpp` — 17 test
+- `tests/test_editor_widgets.cpp` — 18 test
 - `tests/test_editor_yardim.cpp` — 4 test
 - `tests/test_event_bus.cpp` — 1 test
 - `tests/test_fiber.cpp` — 1 test
@@ -1392,6 +1395,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `tests/test_state_machine.cpp` — 1 test
 - `tests/test_temporal.cpp` — 5 test
 - `tests/test_terrain.cpp` — 5 test
+- `tests/test_terrain_sculpt.cpp` — 4 test
 - `tests/test_text_shape.cpp` — 8 test
 - `tests/test_thermal.cpp` — 2 test
 - `tests/test_timers.cpp` — 13 test
@@ -1678,6 +1682,8 @@ Kaynak yorumları buraya "Tuzaklar 8l" diye atıf yapar. Bir şey kırıldığı
 - **8ew** — Testin kendi sunucusu SIGPIPE ile bütün koşumu öldürür — özet satırı hiç basılmaz
 - **8ex** — `alloc_array_zeroed` kurucu çalıştırmaz — üye varsayılanı (`= ~0u`) sessizce 0 olur
 - **8ey** — Atlama gerekçesi ortam gibi görünen kod hatası — Windows'ta hiçbir ses arka ucu derlenmiyordu
+- **8ez** — Kaydedilen ama oyunda olmayan bileşen — editör söylemiyordu, kapı bilerek saymıyordu
+- **8fa** — Varlık indeksine bağlı editör verisi — arazi yontması kaydedilmiyor, başka araziye geçiyordu
 
 ## 8. Ortam değişkenleri (`TULPAR_*`)
 
@@ -1825,10 +1831,11 @@ Kapasiteler init'te alınır; dolunca geçersiz handle döner ve SAYILIR (sessiz
 - `content/particle_meshlet.hpp`: `kParticleMeshletSize`=64
 - `content/poly.hpp`: `kPolyMaxPoints`=32, `kPolyMaxHolePoints`=16, `kPolyMaxHoles`=4, `kPolyMaxTris`=4, `kPolyMaxPartVerts`=3
 - `content/primitives.hpp`: `kPrimitiveSlotCount`=25
-- `content/scene.hpp`: `kSceneMaxEntities`=256, `kSceneMaxAssets`=64, `kSceneNameLen`=32, `kScenePathLen`=128, `kSceneScriptLen`=128, `kSceneMaxDepth`=16, `kSceneMaxProps`=16, `kScenePolyMaxPoints`=32, `kScenePropNameLen`=24
+- `content/scene.hpp`: `kSceneMaxEntities`=256, `kSceneMaxAssets`=64, `kSceneNameLen`=32, `kScenePathLen`=128, `kSceneMaxTerrainSculpts`=256, `kSceneScriptLen`=128, `kSceneMaxDepth`=16, `kSceneMaxProps`=16, `kScenePolyMaxPoints`=32, `kScenePropNameLen`=24
 - `content/scene_animators.hpp`: `kSceneAnimMaxClips`=64
 - `content/scene_blob.hpp`: `kGiBlobMaxProbes`=32768, `kSceneBlobParticleMaxSub`=64
 - `content/scene_compile.hpp`: `kSceneDagMaxMeshes`=64
+- `content/terrain_sculpt.hpp`: `kSculptMaxSide`=512
 - `sim/ability_system.hpp`: `kMaxInventorySlots`=16
 - `sim/animator.hpp`: `kAnimMaxStates`=16, `kAnimClipNameLen`=64, `kAnimMaxEntries`=4, `kAnimMaxEvents`=16
 - `sim/behavior_tree.hpp`: `kBtMaxNodes`=64, `kBtMaxChildren`=8

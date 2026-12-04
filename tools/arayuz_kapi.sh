@@ -36,6 +36,8 @@
 # tests/arayuz/klavye_acilis{,_bos}.txt: karsilama yalniz klavyeyle (odak + yaz + Enter); bos adla Enter olusturmaz.
 # tests/arayuz/dil_en.txt (TULPAR_EDITOR_DIL=en): menuler/paneller Ingilizce, Turkce basliklar kalmaz.
 # tests/arayuz/animasyon_onizleme.txt (A1): Animasyon karti klip secici + Onizle; goruntu farki (acikken degisir, durdurunca sabit).
+# tests/arayuz/arazi_yontma{,_yeniden}.txt (H3): damga + Ctrl+S -> .yontma + `arazi_yontma 0`, engine_sahnec gomer,
+#   ac + kaydet BAYT-ESIT; kontrol: yontmasiz sahnede .yontma yaratilmaz.
 # tests/arayuz/kaydet.txt GECICI KOPYA sahneyle: iki Ctrl+S, yol unutulmamali, dosya 7 varlikla yazilmali.
 # POZITIF KONTROL: tests/arayuz/pozitif_kontrol.txt (olmayan oge) cikis 1 + HATA satiri vermeli.
 #   tools/arayuz_kapi.sh [cikti-dizini]
@@ -628,5 +630,24 @@ PY6
     echo "  betik (eski proje): editor sordu, Bagla satiri ekledi, oyunda calisti"
   else echo "  KIRMIZI betik (eski proje, cikis $re):"; grep -E 'HATA|> ' "$B/ui_eski/yanit.txt" 2>/dev/null | tail -3 | sed 's/^/      /'; kirmizi=1; fi
 fi
+# H3: arazi yontmasi kaydedilir, derleyiciye ve yeniden acilisa kayipsiz gider.
+AY="$D/arazi"; mkdir -p "$AY/y" "$AY/k" "$AY/ui1" "$AY/ui2" "$AY/ui3"
+for s in y k; do
+  printf '%s\n' "tulpar-sahne 1" "kamera 8 0 8 0.7 0.6 30" 'nesne "zemin"' "  konum 0 0 0" "  donus 0 0 0" "  olcek 1 1 1" \
+    "  arazi 32 32 0.5 2 0.05 3 7" "son" > "$AY/$s/a.sahne"
+done
+kos arazi_yontma.txt "$AY/ui1" --scene "$AY/y/a.sahne"; ray1=$?
+cp "$AY/y/a.yontma" "$AY/ilk.yontma" 2>/dev/null
+"$KOK/yapi/engine_sahnec" "$AY/y/a.sahne" > "$AY/sahnec.log" 2>&1; ras=$?
+kos arazi_yontma_yeniden.txt "$AY/ui2" --scene "$AY/y/a.sahne"; ray2=$?
+kos arazi_yontma_yeniden.txt "$AY/ui3" --scene "$AY/k/a.sahne"; ray3=$?
+if [ $ray1 = 0 ] && [ $ray2 = 0 ] && [ -s "$AY/ilk.yontma" ] && grep -q '^  arazi_yontma 0$' "$AY/y/a.sahne" && [ $ras = 0 ] \
+   && grep -q 'arazi yontmasi: 1 arazi' "$AY/sahnec.log" && cmp -s "$AY/ilk.yontma" "$AY/y/a.yontma"; then
+  echo "  arazi yontmasi: damga + Ctrl+S -> $(stat -c %s "$AY/ilk.yontma") B .yontma, sahnec gomdu, ac+kaydet bayt-esit"
+else echo "  KIRMIZI arazi yontmasi (editor $ray1/$ray2, sahnec $ras):"; grep -E 'HATA|> ' "$AY/ui1/yanit.txt" "$AY/ui2/yanit.txt" 2>/dev/null | tail -3 | sed 's/^/      /'
+  tail -2 "$AY/sahnec.log" | sed 's/^/      /'; kirmizi=1; fi
+if [ $ray3 = 0 ] && [ ! -e "$AY/k/a.yontma" ] && ! grep -q arazi_yontma "$AY/k/a.sahne"; then
+  echo "  arazi yontmasi kontrol: yontmasiz sahnede .yontma yaratilmadi, satir yok"
+else echo "  KIRMIZI arazi yontmasi kontrol (cikis $ray3): yontmasiz sahne dosya/satir uretti"; kirmizi=1; fi
 [ $kirmizi = 0 ] && echo "ARAYUZ SURUCUSU: YESIL" || echo "ARAYUZ SURUCUSU: KIRMIZI"
 exit $kirmizi

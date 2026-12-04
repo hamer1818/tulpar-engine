@@ -33,16 +33,22 @@
   derlenmis` satırı; gerçek hoparlörden ses bir Windows makinesinde (kullanıcıda).
   *Kaynak:* İnceleme 2026-12-03 (Antigravity #20; kapsamı bu oturumda düzeltildi) · **ŞİMDİ**
 - [ ] **H2** Hayalet bileşenler: Joint, Skybox, RefProbe, Reverb, NavAgent, Health, Ability, Inventory
-  `.sahne`'ye yazılıyor (`content/scene.cpp:380-404`) ama `scene_blob.cpp`, `scene_runtime.cpp` ve köprüde
-  **0 atıf** — derlenmiş oyunda yoklar. `tools/scene_check.py` bütün grubu eksik olanı bilerek saymıyor
-  ("v7 kuralı: okuyanı olmayan tablo yazılmaz"), editör de uyarmıyor (perde için uyarıyor: "oyunda henüz
-  yok"). Yapılacak: (a) her biri için editörde "oyunda henüz çalışmaz" rozeti, (b) kapı: her `kScene*` biti
-  ya blob'a girer ya `BLOB_MUAF` gibi **gerekçeli ve sayılan** bir listede durur, (c) sonra tek tek blob'a
-  taşı (NavAgent → yol bulma, Reverb → `audio/dsp.hpp`, Joint → F1).
-  *Kaynak:* EDITOR-DURUM A.4, D.3, D.4, D.6 · Copilot P0.5 · İnceleme · **ŞİMDİ** (a, b), **SIRADA** (c)
-- [ ] **H3** Arazi yontma kaydedilmiyor: `terrain_sculpt` yalnız editör belleğinde (`app/editor_app.cpp:596`,
-  `:1352`); sahne kapanınca yontma kaybolur, `.sahne`/`.sahneb`'ye yazan yol yok.
-  *Kaynak:* İnceleme · **ŞİMDİ**
+  `.sahne`'ye yazılıyor ama `scene_blob.cpp`, `scene_runtime.cpp` ve köprüde **0 atıf** — derlenmiş oyunda
+  yoklar; Wind blob'a giriyor ama okuyanı yok (H5). (a) ve (b) **yapıldı 2026-12-03** (Tuzaklar 8ez): tek kaynak
+  maske `content::kSceneNotInGameMask` (9 bit); editör kartın başında "Oyunda henüz çalışmaz" uyarısı, bileşen
+  ağacında soluk + ipucu (test `editor_component_card_warns_when_not_in_game`); `tools/scene_check.py` kapısı:
+  blob'a girmeyen her bit maskede, maskedeki her bit ya blob dışı ya `OKUYANSIZ` listesinde (pozitif kontrol:
+  Health maskeden çıkınca KIRMIZI). Kalan: (c) tek tek blob'a taşı (NavAgent → yol bulma, Reverb →
+  `audio/dsp.hpp`, Joint → F1); taşınan bit maskeden çıkar, kapı bunu zorlar.
+  *Kaynak:* EDITOR-DURUM A.4, D.3, D.4, D.6 · Copilot P0.5 · İnceleme · **SIRADA** (c)
+- [x] **H3** Arazi yontma kaydedilmiyordu: `terrain_sculpt` yalnız editör belleğindeydi, sahne kapanınca ve oyunda
+  yoktu. **Düzeltildi 2026-12-04** (Tuzaklar 8fa): `<sahne>.yontma` yan dosyası (`content/terrain_sculpt.hpp`),
+  sahnede `arazi_yontma N`, blob v15 farkları gömer, `SceneRuntime` onlarla çizer; `engine_sahnec` hızlı kipte de
+  okur, sorunlu yontmada çıkış 1. Editör katmanı varlık indeksinden koparıldı (silme/ekleme yontmayı başka araziye
+  taşıyor, yeni sahne eski yontmayı devralıyordu). Kapılar: `tests/test_terrain_sculpt.cpp` (metin, dosya, blob,
+  GPU piksel — pozitif kontrol: runtime bağlantısı yokken fark 0) + `tools/arayuz_kapi.sh` "arazi yontması"
+  (damga → Ctrl+S → sahnec → aç+kaydet bayt-eşit; kontrol: yontmasız sahnede dosya yok). Kalan: E12.
+  *Kaynak:* İnceleme · **bitti** (commit: toplu commit'te)
 - [ ] **H4** Malzeme doku seçimleri yalnız editör önizlemesi, kaydedilmiyor (editör bunu söylüyor:
   `app/editor_app.cpp:6959`). Kalıcı malzeme ataması gerekiyor.
   *Kaynak:* İnceleme (Antigravity Ö2) · **SIRADA**
@@ -185,6 +191,10 @@
   *Kaynak:* EDITOR-DURUM §4 Faz E, §9 · Copilot P2 · **İHTİYAÇ**
 - [ ] **E11** macOS `.app` paketi.
   *Kaynak:* EDITOR-UYGULAMA-PLANI · **İHTİYAÇ**
+- [ ] **E12** Arazi fırçası geri alınamıyor: fırça darbeleri ve damgalar geçmişe girmiyor (yalnız ilk darbenin
+  açtığı yontma yuvası geri alınır). Darbe başına fark kaydı (önce/sonra bölge) gerekiyor. Ayrıca bir oturumda
+  64 yontma yuvası / 16 MB sınırı var (dolunca durum satırı söylüyor; kaydet + yeniden aç boşaltır).
+  *Kaynak:* H3 (2026-12-04) · **SIRADA**
 
 ## İ — İçerik hattı
 
@@ -240,6 +250,13 @@ temsil etmiyor.
 - [ ] **K1** `docs/OZELLIK-HARITASI.md` yeniden üretilmiş ama commit edilmemiş (HEAD 455 fonksiyon diyor,
   çalışma ağacı 458).
   *Kaynak:* İnceleme · **ŞİMDİ** (tek commit)
+- [ ] **K2** Yerel CI "Faz 8 shader + yerleşim" KIRMIZI (2026-12-04): kurulu TulparLang v3.48.1'in lexer'ı sayı
+  soneklerini (`1u`, `2f`) reddediyor; `tests/assets/shader/cull.comp.tprs` (56) ve `mesh.frag.tprs` (156) bunları
+  kullanıyor, `tools/tpr_shader.py` gramer kapısı "bilinen boşluk YOK — GERİLEME" diyor. Karar: ya TulparLang
+  soneki kabul eder (shader dili için gerekli: `uint` sabitleri) ya `.tprs` kaynakları soneksiz yazılır + `known_gaps()`.
+  Kapı gevşetilmez. (Aynı turda `tools/clang_syntax_check.sh`'ye eksik `third_party/ufbx` ve `third_party/kb`
+  include yolları eklendi — fbx.cpp / text_shape.cpp "başlık yok" diye kırmızıydı.)
+  *Kaynak:* yerel CI · **SIRADA**
 
 ---
 

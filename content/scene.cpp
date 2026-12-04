@@ -343,6 +343,7 @@ void write_entity(Out &o, const SceneEntity &e) {
     o.puts("  arazi "); o.num(e.terrain_width); o.ch(' '); o.num(e.terrain_height); o.ch(' ');
     o.num(e.terrain_cell); o.ch(' '); o.num(e.terrain_amp); o.ch(' '); o.num(e.terrain_freq); o.ch(' ');
     o.num(e.terrain_octaves); o.ch(' '); o.num(e.terrain_seed); o.ch('\n');
+    if (e.terrain_sculpt >= 0) { o.puts("  arazi_yontma "); o.num(e.terrain_sculpt); o.ch('\n'); }
   }
   if (e.components & kSceneVoxel) {
     o.puts("  voksel "); o.num(e.voxel_size_x); o.ch(' '); o.num(e.voxel_size_y); o.ch(' ');
@@ -511,7 +512,7 @@ bool scene_entity_equal(const SceneEntity &a, const SceneEntity &b) {
   if (c & kSceneTerrain) {
     if (!feq(a.terrain_width, b.terrain_width) || !feq(a.terrain_height, b.terrain_height) ||
         !feq(a.terrain_cell, b.terrain_cell) || !feq(a.terrain_amp, b.terrain_amp) || !feq(a.terrain_freq, b.terrain_freq) ||
-        a.terrain_octaves != b.terrain_octaves || a.terrain_seed != b.terrain_seed)
+        a.terrain_octaves != b.terrain_octaves || a.terrain_seed != b.terrain_seed || a.terrain_sculpt != b.terrain_sculpt)
       return false;
   }
   if (c & kSceneVoxel) {
@@ -947,6 +948,11 @@ bool scene_parse(const char *text, size_t len, SceneDesc *out, SceneError *err) 
             !p.uint(t[7], &cur.terrain_seed))
           return false;
         seen_comp |= kSceneTerrain;
+      } else if (tok_is(t[0], "arazi_yontma")) {
+        // `arazi` satirindan SONRA: yontma arazinin bir parcasi, tek basina anlamsiz.
+        if (n != 2 || !(seen_comp & kSceneTerrain) || cur.terrain_sculpt >= 0) return p.fail("arazi_yontma kayit (arazi satirindan sonra, bir kez)");
+        if (!p.sint(t[1], &cur.terrain_sculpt)) return false;
+        if (cur.terrain_sculpt < 0 || cur.terrain_sculpt >= (int32_t)kSceneMaxTerrainSculpts) return p.fail("arazi_yontma kayit indeksi sinir disi");
       } else if (tok_is(t[0], "voksel")) {
         if (n != 5 || (seen_comp & kSceneVoxel)) return p.fail("voksel nx ny nz hucre (bir kez)");
         if (!p.uint(t[1], &cur.voxel_size_x) || !p.uint(t[2], &cur.voxel_size_y) || !p.uint(t[3], &cur.voxel_size_z) ||

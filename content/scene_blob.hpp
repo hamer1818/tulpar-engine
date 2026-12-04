@@ -87,7 +87,10 @@ constexpr uint32_t kSceneBlobMagic = 0x4E485354u;   // "TSHN" (LE)
 // Okuyani ayni degisiklikte: SceneRuntime animatoru yukler ve hareketten 'hiz'/'dikey' besler (content/scene_animators.hpp).
 // Eski v12 blob'lar REDDEDILIR (surum kapisi) — .sahneb turetilmistir, engine_sahnec / editor Derle yeniden uretir.
 // v14 (P2 duzenleme, 2026-11-22): SceneBlobPoly 272 -> 544 bayt (kose yuksekligi, delik, doku olcegi/acisi). Eski v13 REDDEDILIR.
-constexpr uint32_t kSceneBlobVersion = 14;
+// v15 (H3, 2026-12-03): arazi YONTMASI. SceneBlobTerrain::reserved0 -> sculpt_offset (0 = yontma yok); farklar blob'un EN
+// SONUNDA (arazi basina 16 hizali float[en*boy]). Okuyani ayni degisiklikte: SceneRuntime araziyi farklarla kurar. Eskiden
+// yontma yalniz editor belleginde yasiyordu, oyunda (ve sahne yeniden acilinca) yoktu. Eski v14 REDDEDILIR.
+constexpr uint32_t kSceneBlobVersion = 15;
 constexpr uint32_t kSceneBlobEndian = 0x01020304u;
 constexpr uint32_t kSceneBlobAlign = 16;
 constexpr uint32_t kGiBlobMaxProbes = 32768; // GI sonda tablosu ust siniri (dosya formati)
@@ -304,7 +307,9 @@ struct SceneBlobTerrain {
   // ayni sozlesme); dunya boyu = (N-1) * cell.
   float width, height, cell, amp, freq;
   int32_t octaves;
-  uint32_t seed, reserved0, reserved1, reserved2, reserved3;
+  uint32_t seed;
+  uint32_t sculpt_offset; // v15: yontma farklari (float[en*boy], 16 hizali, blob basindan); 0 = yontma yok
+  uint32_t reserved1, reserved2, reserved3;
 }; // 48 bayt
 
 struct SceneBlobWater {
@@ -459,6 +464,10 @@ struct SceneBlobView {
   const char *script_path(uint32_t i) const { return str(scripts[i].path); }
   const char *anim_ctrl(uint32_t i) const { return anims[i].ctrl_len ? str(anims[i].ctrl) : ""; }   // v13: "" = animator yok
   const char *audio_clip(uint32_t i) const { return str(audios[i].clip); } // i SES TABLOSU indeksi
+  // v15: i ARAZI TABLOSU indeksi; nullptr = yontma yok. scene_blob_open sinirini olctu.
+  const float *terrain_sculpt(uint32_t i) const {
+    return terrains[i].sculpt_offset ? reinterpret_cast<const float *>(reinterpret_cast<const uint8_t *>(h) + terrains[i].sculpt_offset) : nullptr;
+  }
   uint64_t hash() const { return ((uint64_t)h->hash_hi << 32) | h->hash_lo; }
   SceneWorld world() const;
   Mat4 entity_matrix(uint32_t i) const;
@@ -491,6 +500,9 @@ struct SceneBlobExtras {
   const uint32_t *dag_children = nullptr;
   uint32_t dag_mesh_count = 0, dag_node_count = 0, dag_index_count = 0, dag_child_count = 0;
   uint32_t dag_levels = 0, dag_device_class = 0;
+  // v15: arazi yontmasi, VARLIK indeksine gore (nullptr = yok). Isaretci varligin arazisinin
+  // en*boy float'ina bakmali — scene_compile bunu dosyadan olculmus boyutla doldurur.
+  const float *terrain_sculpt[kSceneMaxEntities] = {};
   // v4: GI sonda izgarasi (content/gi.hpp -> scene_gi_bake)
   const SceneBlobGiProbe *gi_probes = nullptr;
   uint32_t gi_probe_count = 0, gi_flags = 0, gi_rays = 0, gi_bounces = 0, gi_valid = 0;
