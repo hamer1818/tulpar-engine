@@ -215,13 +215,15 @@ KodEylem kod_paneli_ciz(KodPaneli &k, const char *secili_ad, bool secilide_bu);
 // secili nesneye atanir ve Kod panelinde acilir. Hazirlar BUGUNKU kopruyle calisanlar (2026-11-11 gercek oyunda
 // denendi: 4 hazir derlendi, 7 kanca cozuldu; "Dokununca yok ol" sabit duvari carpisinca gizledi). Dondur ve Salla
 // (B4b) koprunun sahne_dondur / sahne_konum_ver islevleriyle; govdesiz ya da sabit govdeli nesnede calisir.
-enum class BetikSablon : int { Bos = 0, Hareket, Zipla, YokOl, Dondur, Salla, Devriye, Sayi };
+enum class BetikSablon : int { Bos = 0, Hareket, Zipla, YokOl, Dondur, Salla, Devriye, Patlat, Sayi };
 struct BetikSablonBilgi {
   const char *ad;        // secimde gorunen
   const char *aciklama;  // tek satir: ne yapar, ne ister
   const char *oneri;     // bos ad alanina onerilen dosya adi
 };
 const BetikSablonBilgi &betik_sablon_bilgi(BetikSablon t);
+// Hazirin istedigi bileseni varliga ekler (Patlat: Parcacik karti yoksa kivilcim gorunusuyle, yogunluk 0). true: varlik degisti.
+bool betik_sablon_varlik_hazirla(BetikSablon t, content::SceneEntity &e);
 // {AD} yerine taban adi koyarak betik metnini yazar. Donus: bayt (sigmazsa 0).
 uint32_t betik_sablon_metni(BetikSablon t, const char *ad, char *out, uint32_t cap);
 // Kullanicinin yazdigi addan dosya/kanca adi: Turkce harf katlanir (zıpla -> zipla), bosluk '_' olur, kucuk harf.

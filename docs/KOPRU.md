@@ -1924,3 +1924,32 @@ söyler). Editör önizlemesi aynı kümeyi (`scene_wind_set_of(SceneDesc)`) kul
 yalnız parçacıklar). Kapılar: `tests/test_wind.cpp`, `bridge_runs_a_scripted_game_headless` (`teng_wind`),
 `tools/arayuz_kapi.sh` "rüzgar" (önizlemede parçacık ağırlık merkezi rüzgâr yönüne kayar; bağlantı kaldırılınca iki ekran
 aynı → KIRMIZI ölçüldü).
+
+## 25. Betikten parçacık — `eng_particle_*` (G3, 2026-12-04)
+
+Parçacığın **görünüşü editörde** tasarlanır (varlığa Parçacık bileşeni: renk, ömür, hız, alt yayıcı); betik yalnız
+**ne zaman, nerede, ne kadar** der. Ayrı bir "betik yayıcısı" yok: görünüşü betikte sayılarla kurmak "belge okumadan,
+fareyle" ilkesini bozardı. Yoğunluğu 0 kaydedilen yayıcı kendiliğinden hiç yaymaz, yalnız patlatılır.
+
+```tulpar
+let k = sahne_bul("kivilcim");
+parcacik_patlat(k, 30);                    // varlığın şu anki yerinde, bir anda (eng_particle_burst)
+parcacik_patlat_konum(k, 30, x, y, z);     // verilen dünya noktasında (çarpma noktası) (eng_particle_burst_at)
+parcacik_yogunluk(k, 0.0);                 // sürekli yaymayı sustur; eksi değer sahnedekine döndürür (eng_particle_rate)
+let n = parcacik_sayisi();                 // canlı parçacık (sahne + betik, tek havuz) (eng_particle_alive)
+```
+
+- Patlatma gerçekten doğanların sayısını döndürür: havuz (4096) dolunca az doğar, sahne başına bir kez **UYARI** basılır
+  ve `SceneRuntimeStats::particles_burst_dropped` sayar.
+- Parçacık bileşeni olmayan varlık, 1..havuz dışı sayı, NaN hız: **HATA** + 0.
+- Patlatma sahnenin kalıcı üretecini kullanır: aynı betik + aynı adımlar = bit-tam aynı parçacıklar
+  (`scene_particles_burst_is_deterministic`).
+- Hız ezmesi ve sayaçlar sahne yeniden yüklenince kalkar.
+- Editör: "Davranış ekle" → **Çarpınca parçacık patlat** hazırı (`BetikSablon::Patlat`). Nesnede Parçacık kartı yoksa
+  editör kıvılcım görünüşüyle, yoğunluk 0 ekler (`betik_sablon_varlik_hazirla`). Hazır `hiz < EN_AZ` temasları eler:
+  üstünde duran gövde her kare ~0 hızla temas üretir (motor tekilleştirmez, §7.9).
+
+Kapılar: `tests/test_particle_script.cpp` (renk/konum sahneden, yoğunluk 0 → hiç doğmaz, hız ezmesi, havuz dolu; ezme
+satırı kaldırılınca KIRMIZI ölçüldü), `bridge_runs_a_scripted_game_headless` (`teng_particle_*`, hatalı çağrı başına bir
+HATA), `tools/arayuz_kapi.sh` "hazirlar" (editörde hazır seçilir → kart eklenir → oyunda 25 parçacık; kontrol: eşik 100
+→ 0). Yok: derlenmiş oyunda parçacıklar hâlâ küp çiziliyor (G2).

@@ -120,13 +120,22 @@ double teng_camera_fov_get(void);
 // 1 = ayna acik; 0 = kapali ya da acilamadi (sarimi ters boru hatlari, hata loglanir).
 int teng_camera_mirror(int on);
 int teng_camera_mirror_get(void);
-// Ekran noktasindan (teng_width/teng_height pikseli = dokunma/fare koordinati,
-// sol ust 0,0) dunyaya isin: hesapla (1 basari), sonra _ox.._dz oku (birim yon).
 // H5: sahne ruzgari (x,z) dunya noktasinda: hesapla (1 = sahnede ruzgar var), sonra teng_wind_x / teng_wind_z (m/s,
 // yatay). Parcaciklari surukleyen alanin AYNISI ve ayni an.
 int teng_wind(double x, double z);
 double teng_wind_x(void);
 double teng_wind_z(void);
+// G3: betikten parcacik. Gorunus sahnedeki parcacik bileseninden (editorde tasarlanir); `i` sahne dizini
+// (teng_scene_find), varligin parcacik bileseni yoksa HATA + 0. burst: `count` (1..havuz) parcacigi bir anda
+// dogurur — varligin yerinde ya da _at ile verilen dunya noktasinda; gercekten doganlarin sayisini dondurur
+// (havuz dolunca az: sahne basina bir kez UYARI). rate: surekli yayma hizi (parcacik/sn) ezmesi; 0 sustur, <0
+// sahnedeki degere don. alive: canli parcacik sayisi (sahne + betik, tek havuz).
+int teng_particle_burst(int i, int count);
+int teng_particle_burst_at(int i, int count, double x, double y, double z);
+int teng_particle_rate(int i, double rate);
+int teng_particle_alive(void);
+// Ekran noktasindan (teng_width/teng_height pikseli = dokunma/fare koordinati,
+// sol ust 0,0) dunyaya isin: hesapla (1 basari), sonra _ox.._dz oku (birim yon).
 int teng_screen_ray(double sx, double sy);
 double teng_screen_ray_ox(void);
 double teng_screen_ray_oy(void);

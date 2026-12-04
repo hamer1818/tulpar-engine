@@ -715,6 +715,7 @@ struct Bridge {
   bool cam_mirror = false; // teng_camera_mirror: sahne yatay aynali (renderer view'a S(-1,1,1)); ekran isini / dunya->ekran ayni aynada
   Vec3 sray_o{0, 0, 0}, sray_d{0, 0, -1}; // son teng_screen_ray (hesapla-sonra-oku)
   Vec2 wind_v{0, 0};                       // son teng_wind (H5)
+  bool particle_full_warned = false;       // G3: havuz dolu uyarisi sahne basina bir kez
   float scr_x = 0, scr_y = 0;             // son teng_world_to_screen
   Vec3 sun_dir{0.5f, 1.0f, 0.35f}, ambient{0.16f, 0.17f, 0.2f};
   float sun_diffuse = 0.85f;
@@ -3429,6 +3430,7 @@ int teng_scene_load(const char *path) {
          b.srt.stats().materials_failed);
   b.scene_mats_created += b.srt.stats().materials_created;
   b.scene_mats_reused += b.srt.stats().materials_reused;
+  b.particle_full_warned = false;
   if (v.h->particle_count) BINFO("sahne parcaciklari: %u yayici (havuz %u parcacik, sim adimiyla)", v.h->particle_count, b.srt.particles().capacity());
   if (b.srt.stats().particle_ribbons) {
     blog(1, "UYARI sahne: %u parcacik yayicisi serit (ribbon) istiyor; editor ciziyor ama derlenmis oyunda serit cizicisi YOK (parcaciklar kup)",
@@ -4025,6 +4027,46 @@ int teng_wind(double x, double z) {
 }
 double teng_wind_x(void) { return g ? (double)g->wind_v.x : 0.0; }
 double teng_wind_z(void) { return g ? (double)g->wind_v.y : 0.0; }
+// G3: betikten parcacik (gorunus sahnedeki yayicidan). Hatali cagri sessiz degil: yayicisiz varlik, sayi
+// siniri, havuz dolu (sahne basina bir kez) loglanir.
+static bool particle_emitter_ok(int i, const char *fn) {
+  if (!scene_idx_ok(i, fn)) return false;
+  if (g->srt.emitter_of((uint32_t)i) >= 0) return true;
+  BERR("%s: \"%s\" varliginda parcacik bileseni yok (editorde Parcacik ekle; gorunus oradan gelir)", fn,
+       g->srt.view().entity_name((uint32_t)i));
+  return false;
+}
+static int particle_burst(int i, int count, const Vec3 *at, const char *fn) {
+  if (!particle_emitter_ok(i, fn)) return 0;
+  const uint32_t cap = g->srt.particles().capacity();
+  if (count < 1 || (uint32_t)count > cap) {
+    BERR("%s: sayi %d sinir disi (1..%u)", fn, count, cap);
+    return 0;
+  }
+  const uint32_t n = g->srt.burst((uint32_t)i, (uint32_t)count, at, &g->phys);
+  if (n < (uint32_t)count && !g->particle_full_warned) {
+    g->particle_full_warned = true;
+    blog(1, "UYARI %s: parcacik havuzu dolu (%u), %d istendi %u dogdu (bu sahnede bir kez soylenir)", fn, cap, count, n);
+    g_log.warnings++;
+  }
+  return (int)n;
+}
+int teng_particle_burst(int i, int count) {
+  CALLF("teng_particle_burst", "%d %d", i, count);
+  return particle_burst(i, count, nullptr, "teng_particle_burst");
+}
+int teng_particle_burst_at(int i, int count, double x, double y, double z) {
+  CALLF("teng_particle_burst_at", "%d %d (%.2f %.2f %.2f)", i, count, x, y, z);
+  const Vec3 at{(float)x, (float)y, (float)z};
+  return particle_burst(i, count, &at, "teng_particle_burst_at");
+}
+int teng_particle_rate(int i, double rate) {
+  CALLF("teng_particle_rate", "%d %.2f", i, rate);
+  if (!particle_emitter_ok(i, "teng_particle_rate")) return 0;
+  if (rate != rate || rate > 100000.0) { BERR("teng_particle_rate: hiz %.2f gecersiz (<0 sahnedeki, 0..100000)", rate); return 0; }
+  return g->srt.set_emit_rate((uint32_t)i, (float)rate) ? 1 : 0;
+}
+int teng_particle_alive(void) { return g && g->scene_ok ? (int)g->srt.particles().alive_count() : 0; }
 int teng_scene_unload(void) {
   CALL("teng_scene_unload");
   if (!ready("teng_scene_unload")) return 0;

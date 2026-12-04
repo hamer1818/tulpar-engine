@@ -11330,17 +11330,22 @@ int editor_run(const EditorOptions &opts, const EditorHost *host) {
         else {
           char label[content::kSceneScriptLen];
           std::snprintf(label, sizeof label, "betikler/%s.tpr", taban);
+          bool parcacik_eklendi = false;
           if (yb.hedef >= 0 && yb.hedef < (int32_t)st.scene.entity_count) {
             SceneEntity after = st.scene.entities[yb.hedef];
             after.components |= content::kSceneScript;
             after.script_enabled = true;
+            parcacik_eklendi = betik_sablon_varlik_hazirla((BetikSablon)yb.tur, after); // G3: Patlat -> Parcacik karti
             std::snprintf(after.script_file, sizeof after.script_file, "%s", label);
             commit(st, yb.hedef, after);
+            if (parcacik_eklendi)
+              console_log(ConsoleLevel::Bilgi, kConsoleTagEditor, "%s: Par\xC3\xA7" "ac\xC4\xB1k kart\xC4\xB1 eklendi (k\xC4\xB1v\xC4\xB1lc\xC4\xB1m, yo\xC4\x9Funluk 0: yaln\xC4\xB1z \xC3\xA7" "arp\xC4\xB1nca patlar)", yb.hedef_ad);
           }
           rescan_browse(st);
           kodu_ac(label, yol, 0);
           betikleri_bagla();
-          set_status(st, "betik olu\xC5\x9Fturuldu: %s%s%s", label, yb.hedef >= 0 ? " \xE2\x86\x92 " : "", yb.hedef >= 0 ? yb.hedef_ad : "");
+          set_status(st, "betik olu\xC5\x9Fturuldu: %s%s%s%s", label, yb.hedef >= 0 ? " \xE2\x86\x92 " : "", yb.hedef >= 0 ? yb.hedef_ad : "",
+                     parcacik_eklendi ? " \xC2\xB7 Par\xC3\xA7" "ac\xC4\xB1k kart\xC4\xB1 eklendi" : "");
           std::printf("[engine_editor] yeni betik: %s (hazir %d)\n", yol, yb.tur);
           yb.kapat = true;
         }

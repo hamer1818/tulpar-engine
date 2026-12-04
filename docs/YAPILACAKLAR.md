@@ -62,7 +62,7 @@
   sorgusu `eng_wind` / `ruzgar(x, z)`; `kSceneWind` "oyunda yok" maskesinden çıktı, kart rüzgârın ne yaptığını ve
   etkisiz (sıfır yön / şiddet 0) olduğunu söylüyor, "Yön Y" etiketi "Yön Z" oldu (dünya XZ). Kapılar:
   `tests/test_wind.cpp` (pozitif kontrol: runtime bağlantısı yokken kayma 0,06 → KIRMIZI), köprü testi,
-  `tools/arayuz_kapi.sh` "rüzgar". Kalan: G3.
+  `tools/arayuz_kapi.sh` "rüzgar". Kalan: G15.
   *Kaynak:* EDITOR-DURUM C.7c, D.5 · **bitti** (commit: toplu commit'te)
 
 ## G — Görüntü
@@ -77,13 +77,16 @@
 - [ ] **G2** Derlenmiş oyunda partiküller küp; şerit (ribbon) çizicisi yok (köprü bunu logluyor:
   `bridge/engine_api.cpp:3428`). Kameraya bakan dokulu dörtgen (billboard), G1(a-c)'ye bağlı.
   *Kaynak:* EDITOR-DURUM C.1 · İnceleme · PARTIKUL_VE_VFX_MIMARISI · **SIRADA**
-- [ ] **G3** Rüzgârın görsel tüketicisi yalnız parçacıklar: bitki/yaprak/bayrak vertex animasyonu yok (500 madde
+- [ ] **G15** Rüzgârın görsel tüketicisi yalnız parçacıklar: bitki/yaprak/bayrak vertex animasyonu yok (500 madde
   #472'nin `foliage.vert` notu kablolanmadı, shader depoda yok). Vertex başına rüzgâr ağırlığı (renk kanalı ya da
   glTF özel nitelik) + malzeme bayrağı + `SceneRuntime`'ın `WindSet`'ini UBO'ya yazmak; Mali-G72'de vertex maliyeti
   ölçülür.
   *Kaynak:* H5 (2026-12-04) · **İHTİYAÇ**
-- [ ] **G3** Betikten partikül yok: `teng_particle_*` yok, yayıcılar yalnız sahneden kuruluyor
-  (`content/scene_runtime.cpp:275-285`).
+- [x] **G3** Betikten partikül yok: `teng_particle_*` yok, yayıcılar yalnız sahneden kuruluyor
+  (`content/scene_runtime.cpp:275-285`). **Yapıldı 2026-12-04** (KOPRU §25): `parcacik_patlat` / `_konum` /
+  `parcacik_yogunluk` / `parcacik_sayisi`. Görünüş sahnedeki yayıcıdan gelir. Yoğunluk 0 = yalnız betikten. Editörde
+  "Çarpınca parçacık patlat" hazırı kartı kendisi ekler. Yolda bulunan: `engine_api.h`'de H5 rüzgâr bloğu
+  `teng_screen_ray` yorumunu ikiye bölmüştü (düzeltildi).
   *Kaynak:* İnceleme · **SIRADA**
 - [ ] **G4** Skybox renderer'da yok; editör HDRI yolunu kaydediyor ama çizen yok (H2'ye bağlı). IBL ayrı ve
   daha düşük öncelikli: sanat yönü "PBR yok, basit BRDF + bake GI" (CIHAZ-MATRISI).
@@ -267,8 +270,9 @@ temsil etmiyor.
 
 ## Küçük işler
 
-- [ ] **K1** `docs/OZELLIK-HARITASI.md` yeniden üretilmiş ama commit edilmemiş (HEAD 455 fonksiyon diyor,
-  çalışma ağacı 458).
+- [x] **K1** `docs/OZELLIK-HARITASI.md` yeniden üretilmiş ama commit edilmemiş (HEAD 455 fonksiyon diyor,
+  çalışma ağacı 458). **Kapandı 2026-12-04**: harita sonraki commit'lerle girdi, HEAD ile çalışma ağacı aynı
+  (yerel CI "Özellik haritası taze" kapısı da ölçüyor).
   *Kaynak:* İnceleme · **ŞİMDİ** (tek commit)
 - [ ] **K2** Yerel CI "Faz 8 shader + yerleşim" KIRMIZI (2026-12-04): kurulu TulparLang v3.48.1'in lexer'ı sayı
   soneklerini (`1u`, `2f`) reddediyor; `tests/assets/shader/cull.comp.tprs` (56) ve `mesh.frag.tprs` (156) bunları

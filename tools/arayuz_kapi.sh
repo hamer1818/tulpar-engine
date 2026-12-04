@@ -4,7 +4,8 @@
 # tests/arayuz/sade_dil.txt (U11 A1): Basit kipte Konsol sade (motor satiri, uzun yol, fps yok); Gelismis'te
 #   gorunur (pozitif kontrol). tulpar yoksa ATLANDI.
 # tests/arayuz/hazirlar.txt (U10 B4b): Dondur + Salla hazirlari oyunda hareket ettirir (sonda _bitir kancasi);
-#   pozitif kontrol: hiz/yukseklik 0 -> yerinde. tulpar yoksa ATLANDI.
+#   pozitif kontrol: hiz/yukseklik 0 -> yerinde. G3: Patlat haziri Parcacik kartini ekler, carpma sondasi 25 parcacik
+#   patlatir; kontrol: esik 100 -> 0. tulpar yoksa ATLANDI.
 # tests/arayuz/kaynaklar.txt (U11 B5): bos Kaynaklar eylemli, Model ice aktar kopyalar; kontrol: once karo yok.
 # tests/arayuz/ilk_adimlar{,_gizli}.txt (U11 B4): kart sablonu anlatir, adimlar isaretlenir, gizle kalici.
 # tests/arayuz/izgara.txt (U11 C4): Izgara dugmesi gercekten cizer; kontrol: kapaliyken goruntu duz.
@@ -392,14 +393,16 @@ else
   # Olcum kancasi (_bitir; hazirlarda yok): donen duvarin eski ucuna isin, sallanan duvarin yuksekligi.
   sonda() {
     printf '\nfunc dondur_kapi_bitir(id) {\n    float d = isin(sahne_ilk_x(id) + 7.0, 6.0, sahne_ilk_z(id), 0.0, -1.0, 0.0, 20.0, 0);\n    if (d >= 0.0 && isin_sahne() == id) { logla("KAPI_DONDUR uc_dolu"); } else { logla("KAPI_DONDUR uc_bos"); }\n}\n' >> "$hb/dondur_kapi.tpr"
+    printf '\nfunc patlat_baslat(id) {\n    patlat_carpisma(id, -1, 0, sahne_x(id), 2.0, sahne_z(id), 5.0);\n    logla(t"KAPI_PATLAT {parcacik_sayisi()}");\n}\n' >> "$hb/patlat.tpr"
     printf '\nfunc salla_kapi_bitir(id) {\n    float f = sahne_y(id) - sahne_ilk_y(id);\n    if (f * f > 0.0025) { logla("KAPI_SALLA oynadi"); } else { logla("KAPI_SALLA yerinde"); }\n}\n' >> "$hb/salla_kapi.tpr"
   }
-  if [ $rhz = 0 ] && [ -f "$hb/dondur_kapi.tpr" ] && [ -f "$hb/salla_kapi.tpr" ]; then
+  if [ $rhz = 0 ] && [ -f "$hb/dondur_kapi.tpr" ] && [ -f "$hb/salla_kapi.tpr" ] && [ -f "$hb/patlat.tpr" ]; then
     sonda
     oyun_kos "$B/hz" "$B/hz.log"
     # Pozitif kontrol: hiz / yukseklik 0 -> ayni sonda "yerinde" demeli.
     sed -i 's/^float dondur_kapi_HIZ = 90.0;/float dondur_kapi_HIZ = 0.0;/; ' "$hb/dondur_kapi.tpr"
     sed -i 's/^float salla_kapi_YUKSEKLIK = 0.5;/float salla_kapi_YUKSEKLIK = 0.0;/' "$hb/salla_kapi.tpr"
+    sed -i 's/^float patlat_EN_AZ = 1.0;/float patlat_EN_AZ = 100.0;/' "$hb/patlat.tpr"
     oyun_kos "$B/hz" "$B/hz_pk.log"
   fi
   # --- A8: kullanici akisi — model -> otomatik animator -> Devriye -> oyunda yurur (tulpar gerekir) ---
@@ -422,8 +425,9 @@ else
     grep -E 'KAPI_DEVRIYE|animator|HATA' "$B/kk.log" "$B/kk_pk.log" 2>/dev/null | head -6 | sed 's/^/      /'; kirmizi=1
   fi
   if [ $rhz = 0 ] && grep -q 'KAPI_DONDUR uc_bos' "$B/hz.log" && grep -q 'KAPI_SALLA oynadi' "$B/hz.log" && grep -q 'kapanis: .* hata 0,' "$B/hz.log" \
-     && grep -q 'KAPI_DONDUR uc_dolu' "$B/hz_pk.log" && grep -q 'KAPI_SALLA yerinde' "$B/hz_pk.log"; then
-    echo "  hazirlar: Dondur duvari cevirdi, Salla oynatti (hata 0); pozitif kontrol: hiz/yukseklik 0 -> ikisi de yerinde"
+     && grep -q 'KAPI_DONDUR uc_dolu' "$B/hz_pk.log" && grep -q 'KAPI_SALLA yerinde' "$B/hz_pk.log" \
+     && grep -qE '^ *partikul 0 ' "$B/hz/assets/arena.sahne" && grep -q 'KAPI_PATLAT 25' "$B/hz.log" && grep -q 'KAPI_PATLAT 0' "$B/hz_pk.log"; then
+    echo "  hazirlar: Dondur duvari cevirdi, Salla oynatti, Patlat 25 parcacik (kart editorde eklendi, yogunluk 0; hata 0); pozitif kontrol: hiz/yukseklik 0 -> yerinde, esik 100 -> patlamadi"
   else echo "  KIRMIZI hazirlar (cikis $rhz):"; grep -E 'HATA|> ' "$B/ui_hz/yanit.txt" 2>/dev/null | tail -3 | sed 's/^/      /'
     grep -hE 'KAPI_|hata:| hata [1-9]|kanca' "$B/hz.log" "$B/hz_pk.log" 2>/dev/null | head -6 | sed 's/^/      /'; kirmizi=1; fi
   if [ $rb = 0 ] && grep -q 'betik "betikler/deneme_davranis.tpr" etkin' "$B/yb/assets/arena.sahne" && grep -q 'deneme_davranis başladı: duvar_guney' "$B/yb.log"; then

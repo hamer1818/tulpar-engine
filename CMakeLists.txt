@@ -578,6 +578,7 @@ set(ENGINE_TEST_SOURCES
     tests/test_terrain.cpp
     tests/test_lod_select.cpp
     tests/test_wind.cpp
+    tests/test_particle_script.cpp
     tests/test_occlusion.cpp
     tests/test_frame_pacer.cpp
     tests/test_job_graph.cpp

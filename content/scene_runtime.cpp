@@ -285,10 +285,15 @@ bool SceneRuntime::init(Arena &arena, renderer::Renderer &r, const SceneBlobView
   // isaretcisini tutuyor (olum aninda okur), yani yigin/kare omurlu olamaz.
   particle_sub_cfg_ = view.h->particle_count ? arena.alloc_array<ParticleEmitterConfig>(view.h->particle_count) : nullptr;
   if (view.h->particle_count && !particle_sub_cfg_) return false;
+  // G3: betigin yayma hizi ezmesi (yayici basina; -1 = sahnedeki deger). Sahne yeniden yuklenince ezmeler kalkar.
+  particle_rate_ = view.h->particle_count ? arena.alloc_array<float>(view.h->particle_count) : nullptr;
+  if (view.h->particle_count && !particle_rate_) return false;
   stats_.particle_ribbons = 0;
+  stats_.particles_burst = stats_.particles_burst_dropped = 0;
   for (uint32_t i = 0; i < view.h->particle_count; i++) {
     if (view.particles[i].flags & kSceneBlobParticleRibbon) stats_.particle_ribbons++;
     particle_sub_cfg_[i] = ParticleEmitterConfig{};
+    particle_rate_[i] = -1.0f;
   }
   // Ilkel mesh tablosu SAHNE BASINA DEGIL, renderer basina bir kez: kopru
   // (eng_scene_load) ayni SceneRuntime'i bolum gecislerinde yeniden init
@@ -506,28 +511,70 @@ void SceneRuntime::update(float dt, const sim::Physics *ph) {
   Rng &rng = particle_rng_;
   for (uint32_t i = 0; i < view_.h->particle_count; i++) {
     const SceneBlobParticle &ep = view_.particles[i];
-    if (!(ep.spawn_rate > 0)) continue;
+    const float rate = particle_rate_[i] >= 0.0f ? particle_rate_[i] : ep.spawn_rate; // G3: betik ezmesi
+    if (!(rate > 0)) continue;
     // Tam sayi kismi + kesirli kismin OLASILIGI: saniyede 200 parcacik isteyen
     // bir yayici 60 fps'te karede 3.33 dogurur. Tek bir "rastgele < oran"
     // testi kare basina en fazla 1 ile sinirlar ve yuksek hizlari sessizce kirpar.
-    const float want = ep.spawn_rate * dt;
+    const float want = rate * dt;
     uint32_t k = (uint32_t)want;
     if (rng.next_float() < want - (float)k) k++;
     if (!k) continue;
     const Mat4 m = entity_matrix(ep.entity, ph);
-    // v9: renk / yercekimi / turbulans / carpisma / alt yayici -- editorle
-    // AYNI cevirim (scene_particle_emitter). v8'e kadar burada yalniz bes alan
-    // kopyalaniyordu ve oyunda her parcacik BEYAZDI (Geri bildirim #3).
-    ParticleEmitterConfig cfg = scene_particle_emitter(ep, Vec3{m.m[3][0], m.m[3][1], m.m[3][2]});
-    if (ep.sub_on_death) {
-      particle_sub_cfg_[i] = scene_particle_sub_emitter(cfg);
-      cfg.sub_emitter = &particles_;
-      cfg.sub_emitter_cfg = &particle_sub_cfg_[i];
-    }
-    particles_.emit(cfg, k, rng);
+    particles_.emit(emitter_config(i, Vec3{m.m[3][0], m.m[3][1], m.m[3][2]}), k, rng);
   }
   // rng YALNIZ alt yayici dogarken cekilir: alt yayicisiz sahnede dizi v8'le ayni.
   particles_.update(dt, &rng);
+}
+
+ParticleEmitterConfig SceneRuntime::emitter_config(uint32_t i, Vec3 at) {
+  const SceneBlobParticle &ep = view_.particles[i];
+  // v9: renk / yercekimi / turbulans / carpisma / alt yayici -- editorle
+  // AYNI cevirim (scene_particle_emitter). v8'e kadar burada yalniz bes alan
+  // kopyalaniyordu ve oyunda her parcacik BEYAZDI (Geri bildirim #3).
+  ParticleEmitterConfig cfg = scene_particle_emitter(ep, at);
+  if (ep.sub_on_death) {
+    particle_sub_cfg_[i] = scene_particle_sub_emitter(cfg);
+    cfg.sub_emitter = &particles_;
+    cfg.sub_emitter_cfg = &particle_sub_cfg_[i];
+  }
+  return cfg;
+}
+
+int32_t SceneRuntime::emitter_of(uint32_t entity) const {
+  if (!view_.particles) return -1;
+  for (uint32_t i = 0; i < view_.h->particle_count; i++)
+    if (view_.particles[i].entity == entity) return (int32_t)i;
+  return -1;
+}
+
+uint32_t SceneRuntime::burst(uint32_t entity, uint32_t count, const Vec3 *at, const sim::Physics *ph) {
+  const int32_t i = emitter_of(entity);
+  if (i < 0 || !count) return 0;
+  Vec3 p;
+  if (at) p = *at;
+  else {
+    const Mat4 m = entity_matrix(entity, ph);
+    p = Vec3{m.m[3][0], m.m[3][1], m.m[3][2]};
+  }
+  // Ayni kalici uretec: patlatma dizisi de belirlenimli (ayni betik + ayni adimlar = ayni parcaciklar).
+  const uint32_t n = particles_.emit(emitter_config((uint32_t)i, p), count, particle_rng_);
+  stats_.particles_burst += n;
+  stats_.particles_burst_dropped += count - n; // havuz dolu: sessiz degil, kopru da loglar
+  return n;
+}
+
+bool SceneRuntime::set_emit_rate(uint32_t entity, float rate) {
+  const int32_t i = emitter_of(entity);
+  if (i < 0 || rate != rate) return false; // NaN reddedilir
+  particle_rate_[i] = rate < 0.0f ? -1.0f : rate;
+  return true;
+}
+
+float SceneRuntime::emit_rate(uint32_t entity) const {
+  const int32_t i = emitter_of(entity);
+  if (i < 0) return 0.0f;
+  return particle_rate_[i] >= 0.0f ? particle_rate_[i] : view_.particles[i].spawn_rate;
 }
 
 bool SceneRuntime::wind_at(float x, float z, Vec2 *out) const {

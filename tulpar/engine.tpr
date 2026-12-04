@@ -630,6 +630,19 @@ func ruzgar_x(): float { return eng_wind_x(); }
 func wind_x(): float { return eng_wind_x(); }
 func ruzgar_z(): float { return eng_wind_z(); }
 func wind_z(): float { return eng_wind_z(); }
+
+// Betikten parcacik (G3): gorunus editorde (varliga Parcacik bileseni: renk, omur, hiz...), betik yalniz ne zaman /
+// nerede / ne kadar der. Yogunlugu 0 kaydedilen yayici kendiliginden yaymaz, yalniz patlatilir (vurus kivilcimi,
+// patlama, toz). Ornek: kivilcim = sahne_bul("Kivilcim"); parcacik_patlat_konum(kivilcim, 30, x, y, z);
+func parcacik_patlat(i, int sayi): int { return eng_particle_burst(i, sayi); }
+func particle_burst(i, int count): int { return eng_particle_burst(i, count); }
+func parcacik_patlat_konum(i, int sayi, float x, float y, float z): int { return eng_particle_burst_at(i, sayi, x, y, z); }
+func particle_burst_at(i, int count, float x, float y, float z): int { return eng_particle_burst_at(i, count, x, y, z); }
+// Surekli yayma hizi (parcacik/sn): 0 sustur (mesaleyi sondur), eksi deger sahnedeki yogunluga dondurur.
+func parcacik_yogunluk(i, float hiz): bool { return eng_particle_rate(i, hiz); }
+func particle_rate(i, float rate): bool { return eng_particle_rate(i, rate); }
+func parcacik_sayisi(): int { return eng_particle_alive(); }
+func particles_alive(): int { return eng_particle_alive(); }
 func ekran_isini(float sx, float sy): bool { return eng_screen_ray(sx, sy); }
 func screen_ray(float sx, float sy): bool { return eng_screen_ray(sx, sy); }
 func ekran_isini_baslangic(): Vec3 { return { x: eng_screen_ray_ox(), y: eng_screen_ray_oy(), z: eng_screen_ray_oz() }; }

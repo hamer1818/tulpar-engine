@@ -82,6 +82,8 @@ struct SceneRuntimeStats {
   // CIZMEZ (serit cizicisi yok) -- sessiz kayip olmasin diye sayilir, kopru
   // sahne yuklerken uyarir.
   uint32_t particle_ribbons = 0;
+  // G3: betikten patlatilan parcacik / havuz dolu oldugu icin DOGMAYAN (istenen - doğan; sessiz degil).
+  uint32_t particles_burst = 0, particles_burst_dropped = 0;
   // Malzeme havuzu (Tuzaklar 8dc): bu yuklemede yeni kurulan / onceki sahneden
   // yeniden kullanilan / kurulamayan (renderer malzeme havuzu dolu -> varlik
   // CIZILMEZ; kopru HATA basar) malzeme sayisi.
@@ -132,6 +134,16 @@ public:
   // Canli parcaciklar (salt okunur): kapilar rengin/yercekiminin blob'dan
   // GERCEKTEN geldigini cizmeden olcer.
   const ParticleSystem &particles() const { return particles_; }
+  // G3 BETIKTEN PARCACIK: yayicinin GORUNUSU editorde tasarlanir (renk, omur, hiz, alt yayici — sahnedeki parcacik
+  // bileseni), betik yalniz NE ZAMAN / NEREDE / NE KADAR der. emitter_of: varligin yayici tablosundaki yeri (-1 yok).
+  // burst: varligin yayicisindan `count` parcacigi BIR ANDA dogurur, `at` verilirse orada (yoksa varligin su anki
+  // konumunda); gercekten doganlarin sayisini dondurur (havuz dolunca az, stats'ta sayilir). Uretec sahneninkiyle ayni:
+  // belirlenimli. set_emit_rate: surekli yaymanin hizini ezer (0 = sustur, <0 = sahnedeki degere don; NaN / yayicisiz
+  // varlik false). Yogunluk 0 kaydedilen yayici kendiliginden hic yaymaz: yalniz betikten patlatilir.
+  int32_t emitter_of(uint32_t entity) const;
+  uint32_t burst(uint32_t entity, uint32_t count, const Vec3 *at, const sim::Physics *ph);
+  bool set_emit_rate(uint32_t entity, float rate);
+  float emit_rate(uint32_t entity) const; // gecerli hiz (ezme ya da sahne); yayicisiz 0
   // H5: sahne ruzgari (x,z) dunya noktasinda, parcaciklarin gordugu AYNI anda. false = sahnede ruzgar yok (vektor 0).
   bool wind_at(float x, float z, Vec2 *out) const;
   const Model *model(uint32_t asset) const { return asset < view_.h->asset_count && have_[asset] ? &models_[asset] : nullptr; }
@@ -206,6 +218,8 @@ private:
   static constexpr uint32_t kParticleSeed = 0x2545F491u;
   Rng particle_rng_{kParticleSeed}; // deterministik yayma: tek kalici uretec (init sifirlar)
   ParticleEmitterConfig *particle_sub_cfg_ = nullptr; // [particle_count] alt yayici ayari (v9)
+  float *particle_rate_ = nullptr;                    // [particle_count] G3 betik hiz ezmesi (-1 = sahnedeki)
+  ParticleEmitterConfig emitter_config(uint32_t i, Vec3 at); // yayici i'nin ayari `at`ta (alt yayici dahil)
   renderer::MeshHandle prims_[kPrimitiveSlotCount] = {};
   renderer::MeshHandle terrain_meshes_[kSceneMaxEntities] = {};
   renderer::MeshHandle voxel_meshes_[kSceneMaxEntities] = {};

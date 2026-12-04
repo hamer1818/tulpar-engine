@@ -140,11 +140,27 @@ ENGINE_TEST(editor_betik_hazir_davranislar_with_control) {
     CHECK(std::strstr(m, "Unity") != nullptr);                       // karsilik tablosu her hazirda
     for (const char *p = m; (p = std::strstr(p, "\nfloat ")); p++)   // global = onekli
       CHECK(!std::strncmp(p + 7, "altin_para_", 11));
+    for (const char *p = m; (p = std::strstr(p, "\nint ")); p++)
+      CHECK(!std::strncmp(p + 5, "altin_para_", 11));
     char o[64];
     CHECK(app::betik_adi_oner(b.oneri, o, sizeof o) && !std::strcmp(o, b.oneri)); // oneri zaten gecerli ad
   }
   CHECK(app::betik_sablon_metni(app::BetikSablon::YokOl, "x", m, sizeof m) && std::strstr(m, "func x_carpisma(id, diger, olay, x, y, z, hiz)"));
   CHECK(app::betik_sablon_metni(app::BetikSablon::Hareket, "x", m, sizeof m) && std::strstr(m, "func x_guncelle(id, dt)"));
+  // G3: Patlat carpma noktasinda patlatir; secildigi nesneye Parcacik kartini KENDILIGINDEN YAYMAYAN haliyle ekler.
+  CHECK(app::betik_sablon_metni(app::BetikSablon::Patlat, "x", m, sizeof m) && std::strstr(m, "func x_carpisma(id, diger, olay, x, y, z, hiz)") &&
+        std::strstr(m, "parcacik_patlat_konum(id, x_SAYI, x, y, z)"));
+  {
+    content::SceneEntity e{};
+    e.components = content::kSceneModel | content::kSceneBody;
+    CHECK(app::betik_sablon_varlik_hazirla(app::BetikSablon::Patlat, e));
+    CHECK((e.components & content::kSceneParticle) && e.particle_spawn_rate == 0.0f && !e.particle_ribbon && (e.components & content::kSceneBody));
+    // KONTROL: kart zaten varsa kullanicinin ayarina DOKUNULMAZ; baska hazir hic degistirmez.
+    e.particle_spawn_rate = 7.0f;
+    CHECK(!app::betik_sablon_varlik_hazirla(app::BetikSablon::Patlat, e) && e.particle_spawn_rate == 7.0f);
+    content::SceneEntity d{};
+    CHECK(!app::betik_sablon_varlik_hazirla(app::BetikSablon::Dondur, d) && !(d.components & content::kSceneParticle));
+  }
   char o[64];
   CHECK(app::betik_adi_oner("Altın Para", o, sizeof o) && !std::strcmp(o, "altin_para"));
   CHECK(app::betik_adi_oner("zıpla", o, sizeof o) && !std::strcmp(o, "zipla"));

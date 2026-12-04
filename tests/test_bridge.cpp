@@ -487,6 +487,10 @@ ENGINE_TEST(bridge_runs_a_scripted_game_headless) {
       desc.entities[i].wind_direction = Vec2{0.0f, 2.0f}; // normalize edilir -> (0, 1)
       desc.entities[i].wind_strength = 2.5f;
       desc.entities[i].wind_gustiness = 0.0f;
+      // G3: ayni varliga KENDILIGINDEN YAYMAYAN parcacik (yogunluk 0): betik patlatir.
+      desc.entities[i].components |= content::kSceneParticle;
+      desc.entities[i].particle_spawn_rate = 0.0f;
+      desc.entities[i].particle_lifetime_min = desc.entities[i].particle_lifetime_max = 5.0f;
     }
     if (authored) CHECK(teng_wind(1, 2) == 0 && teng_wind_x() == 0.0 && teng_wind_z() == 0.0); // KONTROL: sahne yok -> ruzgar yok
     if (authored && content::scene_blob_save(arena, desc, blob, &serr)) {
@@ -525,6 +529,25 @@ ENGINE_TEST(bridge_runs_a_scripted_game_headless) {
       // Sinir disi sahne dizini de hata verir, 0 doner.
       CHECK(teng_scene_x(9999) == 0.0);
       CHECK(teng_error_count() == errs_dup + 3);
+      // G3: betikten parcacik. Yogunluk 0: kendiliginden hic dogmadi; patlatma tam sayiyi dogurur, _at verilen noktada.
+      {
+        const int kure = teng_scene_find("kure_1");
+        CHECK(kure >= 0 && teng_particle_alive() == 0);
+        const int errs_p = teng_error_count();
+        CHECK(teng_particle_burst(kure, 12) == 12 && teng_particle_alive() == 12);
+        CHECK(teng_particle_burst_at(kure, 8, 40.0, 3.0, -40.0) == 8 && teng_particle_alive() == 20);
+        CHECK(teng_particle_rate(kure, 120.0) == 1);
+        run_frames(30);
+        const int sonra = teng_particle_alive();
+        CHECK(sonra > 30); // ezme: yayici artik kendiliginden yayiyor
+        CHECK(teng_particle_rate(kure, -1.0) == 1);
+        CHECK(teng_error_count() == errs_p); // KONTROL: dogru cagrilar hata uretmez
+        // KONTROL: parcaciksiz varlik, sinir disi sayi, NaN hiz -> her biri bir hata, 0.
+        CHECK(teng_particle_burst(teng_scene_find("duvar_sabit"), 5) == 0 && teng_error_count() == errs_p + 1);
+        CHECK(teng_particle_burst(kure, 0) == 0 && teng_particle_burst(kure, 1 << 20) == 0 && teng_error_count() == errs_p + 3);
+        CHECK(teng_particle_rate(kure, std::nan("")) == 0 && teng_error_count() == errs_p + 4);
+        std::printf("    [bilgi] betikten parcacik: 20 patlatildi, hiz ezmesiyle 30 karede %d canli\n", sonra);
+      }
 
       // --- 4.5c) BETIK YASAM DONGUSU: motor betigi CAGIRIYOR mu? ---------
       // Sahte bir betik VM'i kuruluyor: Tulpar'a hic ihtiyac yok, olculen sey
@@ -2154,7 +2177,7 @@ ENGINE_TEST(bridge_runs_a_scripted_game_headless) {
   int beklenen = 2 /*olu id*/ + 1 /*kare disi HUD*/ + 1 /*gecersiz tus adi*/ + 1 /*model olmayan varlikta animasyon*/ + 1 /*sinir disi tetik olayi*/ + 1 /*karakterde hiz_ver*/;
   beklenen += kod_hata; // 10d: kodla betik baglamanin kasitli reddleri (orada tek tek sayildi)
   beklenen += hiz_hata; // 10c2: 9 parametreli kanca (2) + bozulan esleme girdisi (1)
-  if (sahne_kapisi) beklenen += 3 /*ikinci yukleme, olmayan dosya, sinir disi dizin*/ + 1 /*sabit govdeye durtu*/ + 1 /*bos sahnede bosaltma*/ + 1 /*sinir disi betik erisimi*/ + 1 /*sahne karakterine hiz_ver*/;
+  if (sahne_kapisi) beklenen += 3 /*ikinci yukleme, olmayan dosya, sinir disi dizin*/ + 1 /*sabit govdeye durtu*/ + 1 /*bos sahnede bosaltma*/ + 1 /*sinir disi betik erisimi*/ + 1 /*sahne karakterine hiz_ver*/ + 4 /*G3: parcaciksiz varlik, sayi 0, sayi fazla, NaN hiz*/;
   beklenen += mesh_hata; // 10a: kodla mesh'in kasitli reddleri (aralik disi indeks, gecersiz cokgen, kapali kurucu, tavan, bos mesh)
   beklenen += lod_hata; // A7: gecersiz LOD mesafesi (lod2 < lod1, NaN, olmayan model, negatif)
   beklenen += oz_hata; // 4.8: nesne ozelliklerinin kasitli hatalari (tur uyusmazligi, ad kurali, sinir disi)

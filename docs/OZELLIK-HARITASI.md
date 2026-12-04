@@ -3,7 +3,7 @@
 
 Bu sayfa motorun **bütün özelliklerinin** aranabilir haritasıdır: bir şey nerede, hangi köprü fonksiyonu, hangi editör komutu, hangi test, hangi belge. Kaynaktan üretilir (eskirse `tools/ozellik_haritasi.py --denetle` kırmızı döner). Hızlı arama: `python3 tools/ozellik_haritasi.py --ara <kelime>` ya da bu dosyada grep.
 
-**Sayılar:** köprü 461 fonksiyon · 941 `ENGINE_TEST` · ~32 editör komutu.
+**Sayılar:** köprü 465 fonksiyon · 943 `ENGINE_TEST` · ~32 editör komutu.
 
 ## 0. Zihin haritası (üst düzey)
 
@@ -49,7 +49,7 @@ mindmap
       prefab
     Köprü L6
       TulparLang C ABI
-      461 fonksiyon
+      465 fonksiyon
       Android / masaüstü host
     Editör
       panel + gizmo
@@ -283,7 +283,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `sim/timers.hpp` — Zamanlayici: "N tick sonra su islevi cagir" (tek atislik
 - `sim/voxel_smoke.hpp` — CS2 Tarzi Duyarli Voksel Dumani (Responsive Eulerian-Lagrangian Voxel Smoke).
 
-### content — L6 (78 dosya, 19598 satır)
+### content — L6 (78 dosya, 19659 satır)
 
 - `content/clod_format.cpp` — 
 - `content/clod_format.hpp` — .clod dosya formati: CEVRIMDISI firinlanmis surekli LOD verisi.
@@ -364,7 +364,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `content/wind.cpp` — 
 - `content/wind.hpp` — Prosedurel ruzgar alani (500 madde listesi #472 "Wind
 
-### app — L6 (79 dosya, 40079 satır)
+### app — L6 (79 dosya, 40119 satır)
 
 - `app/android_main.cpp` — Android NativeActivity host (native_app_glue). Iki kip, sistem
 - `app/baslatici_win.cpp` — Windows baslaticisi "Tulpar Editor.exe" (docs/EDITOR-UYGULAMA-PLANI.md U7b).
@@ -446,7 +446,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `app/virtual_stick.cpp` — 
 - `app/virtual_stick.hpp` — sanal joystick: ekranin sol yarisi hareket cubugu (dokunulan
 
-### bridge — L6 (11 dosya, 11068 satır)
+### bridge — L6 (11 dosya, 11119 satır)
 
 - `bridge/android_host.cpp` — Android NativeActivity host: Tulpar oyununun (libtulpargame.so)
 - `bridge/android_lifecycle.hpp` — Android yasam dongusu: native_app_glue komutlarinin adlari.
@@ -460,7 +460,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `bridge/tulpar_kopru.cpp` — TulparLang yerel eklenti yapistiricisi (bkz. tulpar_kopru.h).
 - `bridge/tulpar_kopru.h` — TulparLang yerel eklenti yapistiricisi (K303, 2026-10-02).
 
-### tools — L7 (75 dosya, 17858 satır)
+### tools — L7 (75 dosya, 17866 satır)
 
 - `tools/android_adb_hazir.sh` — Tulpar Engine — adb cihazi HAZIR mi? (tools/android_*.sh kaynak olarak okur: `. android_adb_hazir.sh`)
 - `tools/android_google.py` — Tulpar Engine — Android yerli "Google ile giris" paketi (KOPRU §16) + motorun Java bilesenleri.
@@ -540,7 +540,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 
 ## 2. Köprü API (TulparLang ↔ motor)
 
-Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x` önüne `t` konmuş hali, Tulpar yüzü Türkçe `motor_ac`... + İngilizce ikiz). Tek kaynak: `tools/gen_engine_bindings.py` `SPEC`. Toplam **453** fonksiyon. Sözleşme: `docs/KOPRU.md`.
+Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x` önüne `t` konmuş hali, Tulpar yüzü Türkçe `motor_ac`... + İngilizce ikiz). Tek kaynak: `tools/gen_engine_bindings.py` `SPEC`. Toplam **457** fonksiyon. Sözleşme: `docs/KOPRU.md`.
 
 ### yasam dongusu (37)
 
@@ -582,7 +582,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `eng_warning_count()` → int — UYARI sayisi (pencere yok -> headless, font bulunamadi...).
 - `eng_log_truncated()` → int — 1024 bayti asip kesilen log satiri sayisi (satir \" ...[kesildi +N bayt]\" ile biter). 0…
 
-### dunya / kamera (33)
+### dunya / kamera (37)
 
 - `eng_bloom(enable:flag, threshold:num, intensity:num)` → void — Parlama (bloom): eng_init'ten ONCE acilir (ic HDR hedefi kurulur). Esik DOGRUSAL parlakli…
 - `eng_scene_dim(f:num)` → void — Sahne karartma 0..1 (1 normal): 3B sahne koyulur, arayuz karartilmaz. Parlama aciksa birl…
@@ -606,6 +606,10 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `eng_wind(x:num, z:num)` → bool — Sahnenin ruzgarini (x,z) dunya noktasinda hesaplar (parcaciklari surukleyen alanin aynisi…
 - `eng_wind_x()` → float — Son eng_wind sonucunun x bileseni (m/s).
 - `eng_wind_z()` → float — Son eng_wind sonucunun z bileseni (m/s).
+- `eng_particle_burst(i:int, count:int)` → int — Sahne varliginin parcacik yayicisindan count (1..havuz) parcacigi BIR ANDA dogurur (varli…
+- `eng_particle_burst_at(i:int, count:int, x:num, y:num, z:num)` → int — eng_particle_burst gibi, ama (x,y,z) dunya noktasinda (vurulan yer, patlama noktasi).
+- `eng_particle_rate(i:int, rate:num)` → bool — Yayicinin surekli yayma hizini (parcacik/sn) ezer: 0 sustur, <0 sahnedeki degere don. Sah…
+- `eng_particle_alive()` → int — Canli parcacik sayisi (sahne + betik, tek havuz).
 - `eng_screen_ray(sx:num, sy:num)` → bool — Ekran noktasindan (eng_width/eng_height pikseli = dokunma/fare koordinati, sol ust 0,0) d…
 - `eng_screen_ray_ox()` → float — Son ekran isininin baslangici x (kamera gozu).
 - `eng_screen_ray_oy()` → float — Son ekran isininin baslangici y.
@@ -1147,13 +1151,13 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 
 ## 4. Testler ve kapılar
 
-`./yapi/engine_tests [alt dize]` — adın ALT DİZE eşleşmesi. Toplam **941** `ENGINE_TEST` (koşan sayı için özet satırı: `M atlandi`'yı oku). Yeni test dosyası `CMakeLists.txt` `ENGINE_TEST_SOURCES`'a ELLE eklenir.
+`./yapi/engine_tests [alt dize]` — adın ALT DİZE eşleşmesi. Toplam **943** `ENGINE_TEST` (koşan sayı için özet satırı: `M atlandi`'yı oku). Yeni test dosyası `CMakeLists.txt` `ENGINE_TEST_SOURCES`'a ELLE eklenir.
 
 ### Ad önekine göre (öne göre süz: `engine_tests <önek>`)
 
 - `editor` — 143
 - `bridge` — 73
-- `scene` — 55
+- `scene` — 57
 - `renderer` — 41
 - `content` — 31
 - `updater` — 20
@@ -1375,6 +1379,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `tests/test_npc_motivation.cpp` — 1 test
 - `tests/test_occlusion.cpp` — 4 test
 - `tests/test_pack.cpp` — 6 test
+- `tests/test_particle_script.cpp` — 2 test
 - `tests/test_particles.cpp` — 25 test
 - `tests/test_perf_hint.cpp` — 2 test
 - `tests/test_physics.cpp` — 17 test

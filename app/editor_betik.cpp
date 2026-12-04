@@ -2099,6 +2099,25 @@ const char *const kSablon_DEVRIYE =
     "    sahne_donus_ver(id, 0.0, yon, 0.0);\n"
     "}\n";
 
+// G3 (2026-12-04): betikten parcacik. Gorunus Parcacik kartinda (secilince yoksa editor kendisi ekler: betik_sablon_varlik_hazirla),
+// betik yalniz carpma noktasinda patlatir. `hiz` ContactEvent::speed: ustunde duran govde her kare ~0 hizla temas uretir, esik onu eler.
+const char *const kSablon_PATLAT =
+    "// {AD} \xE2\x80\x94 bu nesnenin davran\xC4\xB1\xC5\x9F\xC4\xB1 (\xC3\xA7" "arp\xC4\xB1nca par\xC3\xA7" "ac\xC4\xB1k patlat).\n"
+    "// Motor bu dosyadaki i\xC5\x9Flevleri KEND\xC4\xB0S\xC4\xB0 \xC3\xA7" "a\xC4\x9F\xC4\xB1r\xC4\xB1r; adlar\xC4\xB1 dosya ad\xC4\xB1yla ba\xC5\x9Flar:\n"
+    "//   {AD}_carpisma(id, diger, olay, x, y, z, hiz)   bir \xC5\x9F" "eye \xC3\xA7" "arp\xC4\xB1nca (Unity'de OnCollisionEnter)\n"
+    "// id = bu nesne. Kaydet (Ctrl+S), sonra Oynat (F5).\n"
+    "// K\xC4\xB1v\xC4\xB1lc\xC4\xB1m, toz, k\xC4\xB1r\xC4\xB1lan kutu... Bir \xC5\x9F" "ey \xC3\xA7" "arp\xC4\xB1nca, \xC3\xA7" "arpt\xC4\xB1\xC4\x9F\xC4\xB1 noktada par\xC3\xA7" "ac\xC4\xB1k patlar.\n"
+    "// G\xC3\xB6r\xC3\xBCn\xC3\xBC\xC5\x9F\xC3\xBC (renk, \xC3\xB6m\xC3\xBCr, h\xC4\xB1z) nesnenin Par\xC3\xA7" "ac\xC4\xB1k kart\xC4\xB1nda ayarla; Yo\xC4\x9Funluk 0 iken kendili\xC4\x9Finden yaymaz.\n"
+    "// Nesnenin G\xC3\xB6vde bile\xC5\x9F" "eni olmal\xC4\xB1 (sabit ya da dinamik). Par\xC3\xA7" "ac\xC4\xB1k kart\xC4\xB1 silinirse oyun bunu hata olarak s\xC3\xB6yler.\n"
+    "\n"
+    "int {AD}_SAYI = 25;         // her \xC3\xA7" "arp\xC4\xB1\xC5\x9Fmada ka\xC3\xA7 par\xC3\xA7" "ac\xC4\xB1k\n"
+    "float {AD}_EN_AZ = 1.0;     // bundan yava\xC5\x9F de\xC4\x9Fmeler patlatmaz (\xC3\xBCst\xC3\xBCnde duran nesne her kare de\xC4\x9F" "er)\n"
+    "\n"
+    "func {AD}_carpisma(id, diger, olay, x, y, z, hiz) {\n"
+    "    if (hiz < {AD}_EN_AZ) { return; }\n"
+    "    parcacik_patlat_konum(id, {AD}_SAYI, x, y, z);\n"
+    "}\n";
+
 const BetikSablonBilgi kBilgi[(int)BetikSablon::Sayi] = {
     {"Bo\xC5\x9F", "Ba\xC5\x9Flang\xC4\xB1\xC3\xA7 ve her kare i\xC5\x9Flevleri; kendin doldur.", "davranis"},
     {"Ok tu\xC5\x9Flar\xC4\xB1yla hareket", "Nesneyi ok tu\xC5\x9Flar\xC4\xB1yla y\xC3\xBCr\xC3\xBCt\xC3\xBCr (G\xC3\xB6vde dinamik olmal\xC4\xB1).", "hareket"},
@@ -2107,13 +2126,29 @@ const BetikSablonBilgi kBilgi[(int)BetikSablon::Sayi] = {
     {"D\xC3\xB6nd\xC3\xBCr", "Kendi \xC3\xA7" "evresinde d\xC3\xB6ner: para, \xC3\xB6" "d\xC3\xBCl, pervane (G\xC3\xB6vde yok ya da sabit).", "dondur"},
     {"Yukar\xC4\xB1-a\xC5\x9F" "a\xC4\x9F\xC4\xB1 salla", "Yerinde inip kalkar: s\xC3\xBCz\xC3\xBClen \xC3\xB6" "d\xC3\xBCl, platform (G\xC3\xB6vde yok ya da sabit).", "salla"},
     {"Devriye (ileri-geri y\xC3\xBCr\xC3\xBC)", "\xC4\xB0leri y\xC3\xBCr\xC3\xBCr, d\xC3\xB6ner, geri gelir: bek\xC3\xA7i, NPC. Animat\xC3\xB6r varsa y\xC3\xBCr\xC3\xBC/ko\xC5\x9F klibi kendili\xC4\x9Finden.", "devriye"},
+    {"\xC3\x87" "arp\xC4\xB1nca par\xC3\xA7" "ac\xC4\xB1k patlat", "Bir \xC5\x9F" "ey \xC3\xA7" "arp\xC4\xB1nca o noktada k\xC4\xB1v\xC4\xB1lc\xC4\xB1m/toz patlar (Par\xC3\xA7" "ac\xC4\xB1k kart\xC4\xB1 yoksa eklenir; G\xC3\xB6vde olmal\xC4\xB1).", "patlat"},
 };
-const char *const kMetin[(int)BetikSablon::Sayi] = {kSablon_BOS, kSablon_HAREKET, kSablon_ZIPLA, kSablon_YOK_OL, kSablon_DONDUR, kSablon_SALLA, kSablon_DEVRIYE};
+const char *const kMetin[(int)BetikSablon::Sayi] = {kSablon_BOS, kSablon_HAREKET, kSablon_ZIPLA, kSablon_YOK_OL, kSablon_DONDUR, kSablon_SALLA, kSablon_DEVRIYE, kSablon_PATLAT};
 } // namespace
 
 const BetikSablonBilgi &betik_sablon_bilgi(BetikSablon t) {
   const int i = (int)t >= 0 && (int)t < (int)BetikSablon::Sayi ? (int)t : 0;
   return kBilgi[i];
+}
+
+bool betik_sablon_varlik_hazirla(BetikSablon t, content::SceneEntity &e) {
+  if (t != BetikSablon::Patlat || (e.components & content::kSceneParticle)) return false;
+  // Kivilcim gorunusu, KENDILIGINDEN YAYMAZ (yogunluk 0): yalniz betik patlatir. Serit yok (derlenmis oyunda serit cizicisi yok, G2).
+  e.components |= content::kSceneParticle;
+  e.particle_spawn_rate = 0.0f;
+  e.particle_lifetime_min = 0.4f; e.particle_lifetime_max = 0.9f;
+  e.particle_size_start = 0.09f; e.particle_size_end = 0.01f;
+  e.particle_velocity = Vec3{0.0f, 3.0f, 0.0f}; e.particle_jitter = Vec3{3.0f, 2.0f, 3.0f};
+  e.particle_color_start = Vec3{1.0f, 0.95f, 0.4f}; e.particle_color_end = Vec3{0.9f, 0.15f, 0.0f};
+  e.particle_gravity = -9.8f; e.particle_billboard_type = 0;
+  e.particle_curl_strength = 0.0f; e.particle_drag = 0.08f;
+  e.particle_collision = false; e.particle_sub_on_death = 0; e.particle_ribbon = false;
+  return true;
 }
 
 uint32_t betik_sablon_metni(BetikSablon t, const char *ad, char *out, uint32_t cap) {
