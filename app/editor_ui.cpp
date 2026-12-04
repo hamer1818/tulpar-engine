@@ -687,6 +687,14 @@ void OpGroups::push(uint32_t n) {
   sizes_[count_++] = n;
   cursor_ = count_;
 }
+void OpGroups::drop_oldest_op() {
+  if (count_ > cursor_) { count_ = cursor_; return; }
+  if (cursor_ == 0) return;
+  if (sizes_[0] > 1) { sizes_[0]--; return; }
+  for (uint32_t i = 1; i < count_; i++) sizes_[i - 1] = sizes_[i];
+  count_--;
+  cursor_--;
+}
 uint32_t OpGroups::undo_size() { return cursor_ ? sizes_[--cursor_] : 1u; }
 uint32_t OpGroups::redo_size() { return cursor_ < count_ ? sizes_[cursor_++] : 1u; }
 

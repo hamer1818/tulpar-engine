@@ -39,6 +39,8 @@
 # tests/arayuz/animasyon_onizleme.txt (A1): Animasyon karti klip secici + Onizle; goruntu farki (acikken degisir, durdurunca sabit).
 # tests/arayuz/arazi_yontma{,_yeniden}.txt (H3): damga + Ctrl+S -> .yontma + `arazi_yontma 0`, engine_sahnec gomer,
 #   ac + kaydet BAYT-ESIT; kontrol: yontmasiz sahnede .yontma yaratilmaz.
+# tests/arayuz/arazi_geri_al.txt + arazi_firca.txt (E12): damga/darbe/sifirla tek tek geri alinir (sonuc yalniz-tepe
+#   dosyasiyla bayt-esit); kontrol: tepe + 1 darbe farkli (firca yontuyor).
 # tests/arayuz/malzeme_doku{,_yeniden}.txt (H4): deneme dokusu sec + Ctrl+S -> `doku` + `malzeme_doku` satiri ve PNG,
 #   engine_sahnec okur ve gomer, ac + kaydet BAYT-ESIT; kontrol: PNG silinince sahnec durur, editor uyarir.
 # tests/arayuz/ruzgar.txt (H5): ruzgarli/ruzgarsiz ates sahnesi; onizlemede parcacik agirlik merkezi ruzgar yonune kaymali.
@@ -638,8 +640,8 @@ PY6
   else echo "  KIRMIZI betik (eski proje, cikis $re):"; grep -E 'HATA|> ' "$B/ui_eski/yanit.txt" 2>/dev/null | tail -3 | sed 's/^/      /'; kirmizi=1; fi
 fi
 # H3: arazi yontmasi kaydedilir, derleyiciye ve yeniden acilisa kayipsiz gider.
-AY="$D/arazi"; mkdir -p "$AY/y" "$AY/k" "$AY/ui1" "$AY/ui2" "$AY/ui3"
-for s in y k; do
+AY="$D/arazi"; mkdir -p "$AY/y" "$AY/k" "$AY/g" "$AY/f" "$AY/ui1" "$AY/ui2" "$AY/ui3" "$AY/ui4" "$AY/ui5"
+for s in y k g f; do
   printf '%s\n' "tulpar-sahne 1" "kamera 8 0 8 0.7 0.6 30" 'nesne "zemin"' "  konum 0 0 0" "  donus 0 0 0" "  olcek 1 1 1" \
     "  arazi 32 32 0.5 2 0.05 3 7" "son" > "$AY/$s/a.sahne"
 done
@@ -656,6 +658,16 @@ else echo "  KIRMIZI arazi yontmasi (editor $ray1/$ray2, sahnec $ras):"; grep -E
 if [ $ray3 = 0 ] && [ ! -e "$AY/k/a.yontma" ] && ! grep -q arazi_yontma "$AY/k/a.sahne"; then
   echo "  arazi yontmasi kontrol: yontmasiz sahnede .yontma yaratilmadi, satir yok"
 else echo "  KIRMIZI arazi yontmasi kontrol (cikis $ray3): yontmasiz sahne dosya/satir uretti"; kirmizi=1; fi
+# E12: firca darbeleri ve damgalar TEK TEK geri alinir (tepe + krater + 2 darbe + sifirla, 4 Ctrl+Z = yalniz tepe).
+kos arazi_geri_al.txt "$AY/ui4" --scene "$AY/g/a.sahne"; ryg=$?
+kos arazi_firca.txt "$AY/ui5" --scene "$AY/f/a.sahne"; ryf=$?
+if [ $ryg = 0 ] && [ -s "$AY/ilk.yontma" ] && cmp -s "$AY/ilk.yontma" "$AY/g/a.yontma"; then
+  echo "  arazi geri al: tepe + krater + 2 firca darbesi + sifirla, 4 Ctrl+Z -> .yontma yalniz-tepeyle BAYT-ESIT"
+else echo "  KIRMIZI arazi geri al (editor $ryg): 4 Ctrl+Z sonrasi .yontma yalniz-tepe dosyasindan farkli ya da yok"
+  grep -E 'HATA|> ' "$AY/ui4/yanit.txt" 2>/dev/null | tail -3 | sed 's/^/      /'; kirmizi=1; fi
+if [ $ryf = 0 ] && [ -s "$AY/f/a.yontma" ] && [ -s "$AY/ilk.yontma" ] && ! cmp -s "$AY/ilk.yontma" "$AY/f/a.yontma"; then
+  echo "  arazi firca kontrol: tepe + 1 darbe yalniz-tepeden farkli (firca gercekten yontuyor)"
+else echo "  KIRMIZI arazi firca kontrol (editor $ryf): darbe hicbir sey yontmadi"; kirmizi=1; fi
 # H4: malzeme dokusu sahneye kaydedilir; PNG projeye yazilir, derleyici okur, yeniden acilis kayipsiz.
 MD="$D/malzeme"; mkdir -p "$MD/s" "$MD/ui1" "$MD/ui2"
 printf '%s\n' "tulpar-sahne 1" "kamera 0 0.5 0 0.7 0.5 6" 'nesne "kup"' "  konum 0 0 0" "  donus 0 0 0" "  olcek 1 1 1" \

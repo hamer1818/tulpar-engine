@@ -66,6 +66,7 @@
 #include "app/editor_animator_metin.hpp"
 #include "content/terrain.hpp"
 #include "content/terrain_sculpt.hpp"
+#include "app/editor_sculpt.hpp"
 #include "content/voxel.hpp"
 #include "content/water_wave.hpp"
 #include "core/jobs/job_system.hpp"
@@ -526,13 +527,6 @@ enum class TerrainBrushMode : uint8_t {
   Teras        // Terrace
 };
 
-struct TerrainSculptLayer {
-  float *deltas = nullptr;
-  uint32_t width = 0;
-  uint32_t height = 0;
-  uint32_t version = 0;
-};
-
 struct TerrainBrushSettings {
   TerrainBrushMode mode = TerrainBrushMode::Yukselt;
   float radius = 8.0f;
@@ -600,9 +594,12 @@ struct EditorState {
   // varlikla birlikte tasinir (geri al dahil); kayitta yuvalar `.yontma` kayitlarina sikistirilir
   // (sculpt_save), acilista dosyadaki kayit sirasi yuva sirasi olur (sculpt_reload).
   TerrainBrushSettings terrain_brush;
-  static constexpr uint32_t kSculptPoolMax = 64;
-  TerrainSculptLayer sculpt_pool[kSculptPoolMax] = {};
-  uint32_t sculpt_pool_n = 0;
+  // E12: her firca darbesi / damga yeni bir SURUM yuvasi acar (app/editor_sculpt.hpp); geri al eski yuvaya doner.
+  static constexpr uint32_t kSculptPoolMax = SculptPool::kMax;
+  SculptPool sculpt;
+  int32_t sculpt_stroke_ent = -1;  // suren darbe: varlik + yuvasi (fare birakilinca -1; darbe icinde yuva yerinde yazilir)
+  int32_t sculpt_stroke_slot = -1;
+  uint32_t sculpt_hist_dropped = 0; // yontma bellegi icin kirpilan en eski gecmis islemi (birikimli, gorunur)
   uint32_t sculpt_gen = 0;        // her yontma degisikliginde artar (canli sahne damgasi)
   bool sculpt_load_failed = false; // `.yontma` okunamadi: o dosyaya dokunulmaz, yontma kilitli
   Arena sculpt_arena;
@@ -1470,22 +1467,22 @@ bool commit(EditorState &st, int index, const SceneEntity &after);
 static const TerrainSculptLayer *sculpt_of(const EditorState &st, uint32_t i) {
   if (i >= st.scene.entity_count) return nullptr;
   const SceneEntity &e = st.scene.entities[i];
-  if (!(e.components & content::kSceneTerrain) || e.terrain_sculpt < 0 || (uint32_t)e.terrain_sculpt >= st.sculpt_pool_n) return nullptr;
-  const TerrainSculptLayer &l = st.sculpt_pool[e.terrain_sculpt];
+  if (!(e.components & content::kSceneTerrain) || e.terrain_sculpt < 0 || (uint32_t)e.terrain_sculpt >= st.sculpt.n) return nullptr;
+  const TerrainSculptLayer &l = st.sculpt.layers[e.terrain_sculpt];
   if (!l.deltas || l.width != (uint32_t)e.terrain_width || l.height != (uint32_t)e.terrain_height) return nullptr;
   return &l;
 }
 static void sculpt_touched(EditorState &st, uint32_t i) {
-  if (i < st.scene.entity_count && st.scene.entities[i].terrain_sculpt >= 0 && (uint32_t)st.scene.entities[i].terrain_sculpt < st.sculpt_pool_n)
-    st.sculpt_pool[st.scene.entities[i].terrain_sculpt].version++;
+  if (i < st.scene.entity_count && st.scene.entities[i].terrain_sculpt >= 0 && (uint32_t)st.scene.entities[i].terrain_sculpt < st.sculpt.n)
+    st.sculpt.layers[st.scene.entities[i].terrain_sculpt].version++;
   st.sculpt_gen++;
 }
 // Sahne degisti (acildi / yeni / diskten yeniden okundu): havuz bosalir, `<sahne>.yontma` varsa kayitlari
 // SIRAYLA yuva olur (dosyadaki kayit indeksi = yuva; sahne metni de o indeksi tasir). Okunamazsa yontma
 // kilitlenir ve dosyaya DOKUNULMAZ (sculpt_save yazmaz): bozuk dosyanin ustune bos yazmak yontmayi silerdi.
 void sculpt_reload(EditorState &st) {
-  st.sculpt_pool_n = 0;
-  for (auto &l : st.sculpt_pool) l = TerrainSculptLayer{};
+  st.sculpt.reset();
+  st.sculpt_stroke_ent = st.sculpt_stroke_slot = -1;
   st.sculpt_load_failed = false;
   st.sculpt_gen++;
   if (st.sculpt_arena.capacity()) st.sculpt_arena.reset();
@@ -1507,9 +1504,10 @@ void sculpt_reload(EditorState &st) {
   }
   for (uint32_t k = 0; k < n; k++) {
     // Arena editorun kendi bellegi: yukleyici const verir (kayit salt okunur sozlesmesi), editor yontar.
-    st.sculpt_pool[k] = TerrainSculptLayer{const_cast<float *>(recs[k].deltas), recs[k].width, recs[k].height, 0};
+    st.sculpt.layers[k] = TerrainSculptLayer{const_cast<float *>(recs[k].deltas), recs[k].width, recs[k].height, 0};
+    st.sculpt.cap[k] = recs[k].width * recs[k].height;
   }
-  st.sculpt_pool_n = n;
+  st.sculpt.n = n;
   uint32_t eksik = 0;
   for (uint32_t i = 0; i < st.scene.entity_count; i++)
     if ((st.scene.entities[i].components & content::kSceneTerrain) && st.scene.entities[i].terrain_sculpt >= 0 && !sculpt_of(st, i)) eksik++;
@@ -1526,7 +1524,7 @@ bool sculpt_save(EditorState &st, const char *scene_path, content::SceneDesc &ou
   // sculpt_reload'u unuttu). Yazilsaydi dosya BOS yazilir, yontma silinirdi — 2026-12-04'te acilis yolu
   // tam boyle yapiyordu. Dosyaya ve indekslere dokunma, yuksek sesle soyle.
   for (uint32_t i = 0; i < out.entity_count; i++)
-    if ((out.entities[i].components & content::kSceneTerrain) && out.entities[i].terrain_sculpt >= (int32_t)st.sculpt_pool_n) {
+    if ((out.entities[i].components & content::kSceneTerrain) && out.entities[i].terrain_sculpt >= (int32_t)st.sculpt.n) {
       console_log(ConsoleLevel::Hata, kConsoleTagScene, "yontma kaydedilmedi: '%s' y\xC3\xBCklenmemi\xC5\x9F bir kayda bak\xC4\xB1yor (%d) \xE2\x80\x94 .yontma dosyas\xC4\xB1na dokunulmad\xC4\xB1",
                   out.entities[i].name, out.entities[i].terrain_sculpt);
       return true;
@@ -1633,50 +1631,49 @@ void proc_refresh(EditorState &st, renderer::Renderer &ren, uint32_t i) {
   }
 }
 
-// Yazilabilir yontma: varligin yuvasi yoksa (ya da izgara boyu degistiyse) YENI yuva; baska bir arazi
-// ayni yuvayi paylasiyorsa (cogaltilan / degeri yapistirilan arazi) KOPYA — ilk firca darbesi ayirir,
-// yoksa birini yontmak otekini de yontardi. Yuva degisince alan GECMIS uzerinden yazilir: geri al
-// yuvayi da geri alir (havuz oturum boyunca bosaltilmaz, eski yuva yerinde durur).
-static float *get_or_create_terrain_deltas(EditorState &st, uint32_t ent_idx, uint32_t width, uint32_t height) {
+// Yazilabilir yontma (E12): her firca DARBESI (fare basili kaldigi surece; stroke=true) ve her damga (stroke=false) yeni
+// bir SURUM yuvasi acar: mevcut yontmanin (yoksa sifirin) kopyasi, varliga gecmis uzerinden baglanir. Geri al eski
+// yuvaya doner. Darbe icinde ayni yuva yerinde yazilir; darbe bitince yuva bir daha degismez. Eskiden paylasilmayan yuva
+// yerinde yaziliyordu: gecmise yalniz ilk darbe giriyor, sonraki darbeler ve damgalar geri alinamiyordu. Paylasilan yuva
+// (cogaltilan arazi) da boylece kendiliginden ayrilir. Yer yoksa gecmisin en eskisi kirpilir — sessiz degil, sayilir.
+static float *get_or_create_terrain_deltas(EditorState &st, uint32_t ent_idx, uint32_t width, uint32_t height, bool stroke) {
   if (ent_idx >= st.scene.entity_count) return nullptr;
   if (st.sculpt_load_failed) {
     set_status(st, "arazi: .yontma dosyas\xC4\xB1 okunamad\xC4\xB1 \xE2\x80\x94 o dosya d\xC3\xBCzelene kadar yontma kilitli");
     return nullptr;
   }
   const SceneEntity &e = st.scene.entities[ent_idx];
-  const int32_t slot = e.terrain_sculpt;
   const TerrainSculptLayer *cur = sculpt_of(st, ent_idx); // boyu uyan mevcut yuva
-  bool shared = false;
-  if (cur) {
-    for (uint32_t j = 0; j < st.scene.entity_count && !shared; j++)
-      shared = j != ent_idx && (st.scene.entities[j].components & content::kSceneTerrain) && st.scene.entities[j].terrain_sculpt == slot;
-    if (!shared) return st.sculpt_pool[slot].deltas;
-  }
+  if (stroke && cur && st.sculpt_stroke_ent == (int32_t)ent_idx && e.terrain_sculpt == st.sculpt_stroke_slot)
+    return st.sculpt.layers[e.terrain_sculpt].deltas; // suren darbe
   if (st.sculpt_arena.capacity() == 0) return nullptr;
-  if (st.sculpt_pool_n >= EditorState::kSculptPoolMax) {
-    set_status(st, "arazi: yontma havuzu dolu (%u) \xE2\x80\x94 sahneyi kaydedip yeniden a\xC3\xA7\xC4\xB1n", EditorState::kSculptPoolMax);
-    return nullptr;
+  const int32_t src = cur ? e.terrain_sculpt : -1;
+  // Bu darbenin islemi yinele kuyrugunu zaten silecek: onceden sil ki oradaki yuvalar OLU sayilsin (yeniden kullanim).
+  if (st.hist.redo_count()) { st.hist.drop_oldest(); st.groups.drop_oldest_op(); }
+  int32_t yeni = sculpt_new_version(st.sculpt, st.sculpt_arena, st.scene, st.hist, src, width, height);
+  uint32_t kirpilan = 0;
+  while (yeni < 0 && st.hist.drop_oldest()) {
+    st.groups.drop_oldest_op();
+    kirpilan++;
+    yeni = sculpt_new_version(st.sculpt, st.sculpt_arena, st.scene, st.hist, src, width, height);
   }
-  const uint32_t total = width * height;
-  float *d = st.sculpt_arena.alloc_array<float>(total);
-  if (!d) {
+  if (kirpilan) {
+    st.sculpt_hist_dropped += kirpilan;
+    console_log(ConsoleLevel::Uyari, kConsoleTagEditor,
+                "arazi: yontma belle\xC4\x9Fi dolu \xE2\x80\x94 en eski %u geri al ad\xC4\xB1m\xC4\xB1 silindi (kaydet + yeniden a\xC3\xA7 belle\xC4\x9Fi bo\xC5\x9F" "alt\xC4\xB1r)",
+                kirpilan);
+  }
+  if (yeni < 0) {
     set_status(st, "arazi: yontma belle\xC4\x9Fi dolu \xE2\x80\x94 sahneyi kaydedip yeniden a\xC3\xA7\xC4\xB1n");
     return nullptr;
   }
-  if (cur) std::memcpy(d, cur->deltas, total * sizeof(float)); // paylasilan yontmanin kopyasi
-  else std::memset(d, 0, total * sizeof(float));
-  const uint32_t yeni = st.sculpt_pool_n;
   SceneEntity after = e;
-  after.terrain_sculpt = (int32_t)yeni;
-  // commit'ten ONCE yuvayi kur: commit basarisizsa yuva bos kalir (havuz sayaci geri alinir).
-  st.sculpt_pool[yeni] = TerrainSculptLayer{d, width, height, 0};
-  st.sculpt_pool_n++;
-  if (!commit(st, (int)ent_idx, after)) {
-    st.sculpt_pool_n--;
-    st.sculpt_pool[yeni] = TerrainSculptLayer{};
-    return nullptr;
-  }
-  return d;
+  after.terrain_sculpt = yeni;
+  // Basarisiz commit'te yuva hicbir yerde anilmaz: OLU sayilir, bir sonraki surum onu yeniden kullanir.
+  if (!commit(st, (int)ent_idx, after)) return nullptr;
+  st.sculpt_stroke_ent = stroke ? (int32_t)ent_idx : -1;
+  st.sculpt_stroke_slot = stroke ? yeni : -1;
+  return st.sculpt.layers[yeni].deltas;
 }
 
 static float sample_terrain_height_with_sculpt(const EditorState &st, uint32_t ent_idx, float lx, float lz) {
@@ -1724,6 +1721,49 @@ static float sample_terrain_height_with_sculpt(const EditorState &st, uint32_t e
   return h0 * (1.0f - tz) + h1 * tz;
 }
 
+// Yerel uzayda isin x arazi yuzeyi (yontma dahil). Isin XZ kutusuna kirpilir, yarim hucre adimla (en cok 1024) yurunur;
+// yukaridan asagi ilk gecis 10 adim ikiye bolunur. Kamera araziyi DISARIDAN gorurken de dogru (eski hata: isabet kamera).
+static bool terrain_ray_hit(const EditorState &st, uint32_t ent, Vec3 ro, Vec3 rd, float sx, float sz, float cell, Vec3 *out) {
+  float tmin = 0.0f, tmax = 1.0e5f;
+  const float o[2] = {ro.x, ro.z}, d[2] = {rd.x, rd.z}, size[2] = {sx, sz};
+  for (int k = 0; k < 2; k++) {
+    if (std::fabs(d[k]) < 1e-8f) {
+      if (o[k] < 0.0f || o[k] > size[k]) return false;
+      continue;
+    }
+    float t1 = (0.0f - o[k]) / d[k], t2 = (size[k] - o[k]) / d[k];
+    if (t1 > t2) std::swap(t1, t2);
+    tmin = std::max(tmin, t1);
+    tmax = std::min(tmax, t2);
+  }
+  if (!(tmin < tmax)) return false;
+  const float adim_hedef = (cell > 0.001f ? cell : 1.0f) * 0.5f;
+  const uint32_t n = (uint32_t)std::min(1024.0f, std::max(8.0f, std::ceil((tmax - tmin) / adim_hedef)));
+  const float adim = (tmax - tmin) / (float)n;
+  auto fark = [&](float t) {
+    const Vec3 p = ro + rd * t;
+    return p.y - sample_terrain_height_with_sculpt(st, ent, p.x, p.z);
+  };
+  float t_onceki = tmin, f_onceki = fark(tmin);
+  for (uint32_t i = 1; i <= n; i++) {
+    const float t = tmin + adim * (float)i;
+    const float f = fark(t);
+    if (f_onceki > 0.0f && f <= 0.0f) {
+      float lo = t_onceki, hi = t;
+      for (int b = 0; b < 10; b++) {
+        const float m = 0.5f * (lo + hi);
+        if (fark(m) > 0.0f) lo = m; else hi = m;
+      }
+      *out = ro + rd * hi;
+      out->y = sample_terrain_height_with_sculpt(st, ent, out->x, out->z);
+      return true;
+    }
+    t_onceki = t;
+    f_onceki = f;
+  }
+  return false;
+}
+
 static void apply_terrain_brush(EditorState &st, uint32_t ent_idx, float center_lx, float center_lz, float dt, bool invert = false) {
   if (ent_idx >= st.scene.entity_count) return;
   const SceneEntity &e = st.scene.entities[ent_idx];
@@ -1731,7 +1771,7 @@ static void apply_terrain_brush(EditorState &st, uint32_t ent_idx, float center_
   const uint32_t w = (uint32_t)e.terrain_width;
   const uint32_t h = (uint32_t)e.terrain_height;
   if (w < 2 || h < 2) return;
-  float *deltas = get_or_create_terrain_deltas(st, ent_idx, w, h);
+  float *deltas = get_or_create_terrain_deltas(st, ent_idx, w, h, true);
   if (!deltas) return;
 
   const float cell = e.terrain_cell > 0.001f ? e.terrain_cell : 1.0f;
@@ -1839,7 +1879,7 @@ static void stamp_raise_mountain(EditorState &st, uint32_t ent_idx) {
   const SceneEntity &e = st.scene.entities[ent_idx];
   const uint32_t w = (uint32_t)e.terrain_width, h = (uint32_t)e.terrain_height;
   const float cell = e.terrain_cell > 0.001f ? e.terrain_cell : 1.0f;
-  float *deltas = get_or_create_terrain_deltas(st, ent_idx, w, h);
+  float *deltas = get_or_create_terrain_deltas(st, ent_idx, w, h, false);
   if (!deltas) return;
   const float cx = (float)w * cell * 0.5f, cz = (float)h * cell * 0.5f;
   const float rad = (float)std::min(w, h) * cell * 0.42f;
@@ -1865,7 +1905,7 @@ static void stamp_carve_crater(EditorState &st, uint32_t ent_idx) {
   const SceneEntity &e = st.scene.entities[ent_idx];
   const uint32_t w = (uint32_t)e.terrain_width, h = (uint32_t)e.terrain_height;
   const float cell = e.terrain_cell > 0.001f ? e.terrain_cell : 1.0f;
-  float *deltas = get_or_create_terrain_deltas(st, ent_idx, w, h);
+  float *deltas = get_or_create_terrain_deltas(st, ent_idx, w, h, false);
   if (!deltas) return;
   const float cx = (float)w * cell * 0.5f, cz = (float)h * cell * 0.5f;
   const float rad = (float)std::min(w, h) * cell * 0.38f;
@@ -1897,7 +1937,7 @@ static void stamp_flatten_plateau(EditorState &st, uint32_t ent_idx) {
   const SceneEntity &e = st.scene.entities[ent_idx];
   const uint32_t w = (uint32_t)e.terrain_width, h = (uint32_t)e.terrain_height;
   const float cell = e.terrain_cell > 0.001f ? e.terrain_cell : 1.0f;
-  float *deltas = get_or_create_terrain_deltas(st, ent_idx, w, h);
+  float *deltas = get_or_create_terrain_deltas(st, ent_idx, w, h, false);
   if (!deltas) return;
   const float cx = (float)w * cell * 0.5f, cz = (float)h * cell * 0.5f;
   const float rad = (float)std::min(w, h) * cell * 0.35f;
@@ -1931,7 +1971,7 @@ static void stamp_smooth_erosion(EditorState &st, uint32_t ent_idx) {
   if (ent_idx >= st.scene.entity_count) return;
   const SceneEntity &e = st.scene.entities[ent_idx];
   const uint32_t w = (uint32_t)e.terrain_width, h = (uint32_t)e.terrain_height;
-  float *deltas = get_or_create_terrain_deltas(st, ent_idx, w, h);
+  float *deltas = get_or_create_terrain_deltas(st, ent_idx, w, h, false);
   if (!deltas) return;
   const size_t mark = st.proc_arena.mark();
   float *temp = st.proc_arena.alloc_array<float>(w * h);
@@ -1960,7 +2000,7 @@ static void stamp_add_rock_noise(EditorState &st, uint32_t ent_idx) {
   if (ent_idx >= st.scene.entity_count) return;
   const SceneEntity &e = st.scene.entities[ent_idx];
   const uint32_t w = (uint32_t)e.terrain_width, h = (uint32_t)e.terrain_height;
-  float *deltas = get_or_create_terrain_deltas(st, ent_idx, w, h);
+  float *deltas = get_or_create_terrain_deltas(st, ent_idx, w, h, false);
   if (!deltas) return;
   for (uint32_t z = 0; z < h; z++) {
     for (uint32_t x = 0; x < w; x++) {
@@ -1979,7 +2019,7 @@ static void stamp_terrace_steps(EditorState &st, uint32_t ent_idx) {
   const SceneEntity &e = st.scene.entities[ent_idx];
   const uint32_t w = (uint32_t)e.terrain_width, h = (uint32_t)e.terrain_height;
   const float cell = e.terrain_cell > 0.001f ? e.terrain_cell : 1.0f;
-  float *deltas = get_or_create_terrain_deltas(st, ent_idx, w, h);
+  float *deltas = get_or_create_terrain_deltas(st, ent_idx, w, h, false);
   if (!deltas) return;
   const float step = st.terrain_brush.terrace_step > 0.1f ? st.terrain_brush.terrace_step : 2.5f;
   content::HeightmapConfig cfg;
@@ -2004,10 +2044,11 @@ static void stamp_terrace_steps(EditorState &st, uint32_t ent_idx) {
 
 static void stamp_reset_sculpt(EditorState &st, uint32_t ent_idx) {
   if (ent_idx >= st.scene.entity_count || !sculpt_of(st, ent_idx)) return; // yontma yok: sifirlanacak bir sey yok
-  const SceneEntity &e = st.scene.entities[ent_idx];
-  float *d = get_or_create_terrain_deltas(st, ent_idx, (uint32_t)e.terrain_width, (uint32_t)e.terrain_height); // paylasiliyorsa ayirir
-  if (!d) return;
-  std::memset(d, 0, (size_t)e.terrain_width * (size_t)e.terrain_height * sizeof(float));
+  // E12: sifirlama = yuvayi birakmak (tek geri alinabilir islem, bellek istemez). Eski yuva gecmiste durur.
+  SceneEntity after = st.scene.entities[ent_idx];
+  after.terrain_sculpt = -1;
+  st.sculpt_stroke_ent = st.sculpt_stroke_slot = -1;
+  if (!commit(st, (int)ent_idx, after)) return;
   sculpt_touched(st, ent_idx);
   st.terrain_hash[ent_idx] = 0;
   st.dirty = true;
@@ -5629,6 +5670,8 @@ int editor_run(const EditorOptions &opts, const EditorHost *host) {
       else gio.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     }
     ui.begin_frame(in, (float)fw, (float)fh, dt);
+    // E12: sol tus birakilinca firca darbesi biter; bir sonraki basis yeni surum (yeni geri al adimi) acar.
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) st.sculpt_stroke_ent = st.sculpt_stroke_slot = -1;
     // --- ISLETIM SISTEMINDEN BIRAKILAN DOSYALAR (surukle-birak; GLFW drop / suruculu `birak`) -------------------------------
     // .glb/.gltf: sahne klasorune kopyalanir (bagimliliklariyla) ve sahneye eklenir; .tpr: assets/betikler/'e kopyalanir ve Kod'da acilir.
     // Baska turler soylenerek atlanir (sessiz degil). Acilis ekrani acikken yok sayilir (hedef proje yok).
@@ -6169,39 +6212,11 @@ int editor_run(const EditorOptions &opts, const EditorHost *host) {
               bool hit = false;
               Vec3 hit_loc{0, 0, 0};
 
-              if (std::fabs(rd_loc.y) > 1e-5f) {
-                float t0 = 0.0f, t1 = 300.0f;
-                float step_sz = (t1 - t0) / 24.0f;
-                float prev_diff = 0.0f;
-                Vec3 prev_p = ro_loc;
-                for (int s = 0; s <= 24; s++) {
-                  float t = t0 + (float)s * step_sz;
-                  Vec3 p = ro_loc + rd_loc * t;
-                  if (p.x >= 0.0f && p.x <= tw_world && p.z >= 0.0f && p.z <= th_world) {
-                    float surf_h = sample_terrain_height_with_sculpt(st, (uint32_t)t_prim, p.x, p.z);
-                    float diff = p.y - surf_h;
-                    if (s > 0 && ((diff <= 0.0f && prev_diff >= 0.0f) || (diff >= 0.0f && prev_diff <= 0.0f))) {
-                      float frac = std::fabs(prev_diff) / (std::fabs(prev_diff) + std::fabs(diff) + 1e-6f);
-                      hit_loc = prev_p + (p - prev_p) * frac;
-                      hit = true;
-                      break;
-                    }
-                    prev_diff = diff;
-                    prev_p = p;
-                  }
-                }
-                if (!hit && rd_loc.y < -0.001f) {
-                  float tp = (te.terrain_amp * 0.3f - ro_loc.y) / rd_loc.y;
-                  if (tp > 0.0f) {
-                    Vec3 p = ro_loc + rd_loc * tp;
-                    if (p.x >= 0.0f && p.x <= tw_world && p.z >= 0.0f && p.z <= th_world) {
-                      hit_loc = p;
-                      hit_loc.y = sample_terrain_height_with_sculpt(st, (uint32_t)t_prim, p.x, p.z);
-                      hit = true;
-                    }
-                  }
-                }
-              }
+              // E12 yolunda bulundu (2026-12-04): eski yurume prev_diff = 0 ile basliyordu. Kamera arazinin XZ
+              // disindayken sinir icindeki ilk ornek "isaret degisti" sayiliyor, isabet KAMERANIN KONUMU oluyordu:
+              // kucuk arazide firca hic yontmuyordu. 12,5 m'lik adim 16 m'lik araziyi de atlayabiliyordu. Simdi isin
+              // arazinin XZ kutusuna kirpilir, yarim hucre adimla yurunur, yukaridan asagi gecis ikiye bolunerek incelir.
+              hit = terrain_ray_hit(st, (uint32_t)t_prim, ro_loc, rd_loc, tw_world, th_world, te.terrain_cell, &hit_loc);
 
               if (hit) {
                 st.terrain_brush.hit_valid = true;

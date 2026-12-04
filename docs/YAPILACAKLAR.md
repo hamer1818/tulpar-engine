@@ -234,10 +234,23 @@
   *Kaynak:* EDITOR-DURUM §4 Faz E, §9 · Copilot P2 · **İHTİYAÇ**
 - [ ] **E11** macOS `.app` paketi.
   *Kaynak:* EDITOR-UYGULAMA-PLANI · **İHTİYAÇ**
-- [ ] **E12** Arazi fırçası geri alınamıyor: fırça darbeleri ve damgalar geçmişe girmiyor (yalnız ilk darbenin
+- [x] **E12** Arazi fırçası geri alınamıyor: fırça darbeleri ve damgalar geçmişe girmiyor (yalnız ilk darbenin
   açtığı yontma yuvası geri alınır). Darbe başına fark kaydı (önce/sonra bölge) gerekiyor. Ayrıca bir oturumda
   64 yontma yuvası / 16 MB sınırı var (dolunca durum satırı söylüyor; kaydet + yeniden aç boşaltır).
-  *Kaynak:* H3 (2026-12-04) · **SIRADA**
+  *Kaynak:* H3 (2026-12-04) · **bitti** (commit: toplu commit'te)
+  **Bitti (2026-12-04, Tuzaklar 8fg):** her fırça darbesi (fare basılı kaldığı sürece) ve her damga yontmanın yeni bir
+  **sürümünü** açar (`app/editor_sculpt.hpp`: kaynağın kopyası, varlığa geçmiş üzerinden bağlanır). Ctrl+Z bir darbeyi /
+  damgayı geri alır, yinele ve kaydet mevcut geçmişle çalışır; "Değişiklikleri Sıfırla" yuvayı bırakır (bellek istemez,
+  geri alınır). Bellek: sahnede ve geçmişte anılmayan ölü sürümün tamponu yeniden kullanılır; yine yer yoksa en eski
+  geri al adımları kırpılır ve konsola **uyarı** düşer (`SceneHistory::drop_oldest`). Havuz 64 → 256 yuva
+  (`kSceneMaxTerrainSculpts`). Yolda bulunan, önceden var olan hata: fırçanın ışın yürüyüşü kamera arazinin dışındayken
+  isabeti **kameranın konumuna** koyuyordu. Küçük arazide fırça hiç yontmuyordu; düzeltildi: ışın kutuya kırpılır, yarım
+  hücre adım + ikiye bölme. Kapılar: `editor_sculpt_versions_undo_and_reuse` (eski yuvalar değişmez, ölü yuva yeniden
+  kullanılır, yer yokken −1 ve kırpma yer açar; "yerinde yaz" mutasyonu 13, geçmişi saymayan canlılık 5 kontrol
+  KIRMIZI), `editor_history_drop_oldest_keeps_order`, `tools/arayuz_kapi.sh` "arazi geri al": Tepe + Krater + 2 darbe +
+  sıfırla, 4 Ctrl+Z → `.yontma` yalnız-Tepe dosyasıyla **bayt-eşit**. Kontroller: tepe + 1 darbe farklı (fırça
+  yontuyor); 3 Ctrl+Z farklı (kapı ölçüyor). 8x8 sürüm arenada 288 B (kanarya açık, ölçüldü). Hesap: 64x64 arazide sürüm
+  ~16 KB, 256 yuva 4 MB; 256x256'da 256 KB, 16 MB arena 64 sürümde dolar, sonra ölü yuva / kırpma devreye girer.
 - [x] **E13** Arazi / voksel / su / modelsiz çokgen editörde varlığın rengi ve PBR değerleriyle (`e.tint`, metaliklik,
   pürüzlülük) çiziliyor, oyunda ise tür başına sabit malzemeyle (arazi gri 0,7 + metal 0,1 / pürüz 0,9;
   `content/scene_runtime.cpp` `terrain_mat_`): bu bileşenlerde malzeme kartı oyunda etkisiz (H4 dokuları araziye

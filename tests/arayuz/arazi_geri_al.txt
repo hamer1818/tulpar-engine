@@ -1,0 +1,26 @@
+# E12 (tools/arayuz_kapi.sh): tepe + krater damgasi, iki firca darbesi, sifirla; sonra BES Ctrl+Z (sifirla, iki
+# darbe, krater) — kalan yalniz tepe. Kabuk denetler: kaydedilen .yontma, arazi_yontma.txt'nin (yalniz tepe)
+# dosyasiyla BAYT-ESIT. Eskiden darbeler ve damgalar yuvayi yerinde degistiriyordu: gecmise yalniz ilk damga
+# giriyordu, Ctrl+Z hepsini birden siliyordu ya da hic geri almiyordu.
+tikla "zemin" pencere=Sahne
+kaydir 1400 600 -10
+kaydir 1400 600 -10
+bekle 3
+tikla "Tepe Kabart"
+tikla "Krater Kaz"
+tikla "Fırçayı Etkinleştir"
+bekle 2
+surukle 800 450 80 0
+bekle 2
+surukle 760 420 0 60
+bekle 2
+tikla "Değişiklikleri Sıfırla"
+bekle 2
+tus Ctrl+Z
+tus Ctrl+Z
+tus Ctrl+Z
+tus Ctrl+Z
+bekle 2
+tus Ctrl+S
+dogrula_metin "kaydedildi: a.sahne"
+cik

@@ -3,7 +3,7 @@
 
 Bu sayfa motorun **bütün özelliklerinin** aranabilir haritasıdır: bir şey nerede, hangi köprü fonksiyonu, hangi editör komutu, hangi test, hangi belge. Kaynaktan üretilir (eskirse `tools/ozellik_haritasi.py --denetle` kırmızı döner). Hızlı arama: `python3 tools/ozellik_haritasi.py --ara <kelime>` ya da bu dosyada grep.
 
-**Sayılar:** köprü 466 fonksiyon · 952 `ENGINE_TEST` · ~32 editör komutu.
+**Sayılar:** köprü 466 fonksiyon · 954 `ENGINE_TEST` · ~32 editör komutu.
 
 ## 0. Zihin haritası (üst düzey)
 
@@ -283,7 +283,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `sim/timers.hpp` — Zamanlayici: "N tick sonra su islevi cagir" (tek atislik
 - `sim/voxel_smoke.hpp` — CS2 Tarzi Duyarli Voksel Dumani (Responsive Eulerian-Lagrangian Voxel Smoke).
 
-### content — L6 (78 dosya, 19936 satır)
+### content — L6 (78 dosya, 19947 satır)
 
 - `content/clod_format.cpp` — 
 - `content/clod_format.hpp` — .clod dosya formati: CEVRIMDISI firinlanmis surekli LOD verisi.
@@ -364,7 +364,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `content/wind.cpp` — 
 - `content/wind.hpp` — Prosedurel ruzgar alani (500 madde listesi #472 "Wind
 
-### app — L6 (79 dosya, 40097 satır)
+### app — L6 (81 dosya, 40226 satır)
 
 - `app/android_main.cpp` — Android NativeActivity host (native_app_glue). Iki kip, sistem
 - `app/baslatici_win.cpp` — Windows baslaticisi "Tulpar Editor.exe" (docs/EDITOR-UYGULAMA-PLANI.md U7b).
@@ -423,6 +423,8 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `app/editor_props.cpp` — 
 - `app/editor_props.hpp` — editor_props: nesne OZELLIKLERI denetcisi (E5).
 - `app/editor_rewind.hpp` — editorde oynatmayi GERI SARMA (DURUM §6.1 madde 2, 2026-11-04).
+- `app/editor_sculpt.cpp` — 
+- `app/editor_sculpt.hpp` — Arazi yontmasinin SURUM havuzu (E12, 2026-12-04). Eskiden firca darbeleri ve damgalar varligin yontma yuvasini
 - `app/editor_surucu.cpp` — Arayuz surucusu (editor_surucu.hpp, docs/ARAYUZ-SURUCUSU.md).
 - `app/editor_surucu.hpp` — Arayuz surucusu (tam otomasyon arayuz testi): penceresiz editoru bir betikle ya da
 - `app/editor_tercih.cpp` — Tercihler penceresi (editor_tercih.hpp).
@@ -460,7 +462,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `bridge/tulpar_kopru.cpp` — TulparLang yerel eklenti yapistiricisi (bkz. tulpar_kopru.h).
 - `bridge/tulpar_kopru.h` — TulparLang yerel eklenti yapistiricisi (K303, 2026-10-02).
 
-### tools — L7 (75 dosya, 17989 satır)
+### tools — L7 (75 dosya, 18001 satır)
 
 - `tools/android_adb_hazir.sh` — Tulpar Engine — adb cihazi HAZIR mi? (tools/android_*.sh kaynak olarak okur: `. android_adb_hazir.sh`)
 - `tools/android_google.py` — Tulpar Engine — Android yerli "Google ile giris" paketi (KOPRU §16) + motorun Java bilesenleri.
@@ -1140,6 +1142,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `app/editor_onizleme.cpp` — 
 - `app/editor_overlay.cpp` — 
 - `app/editor_props.cpp` — 
+- `app/editor_sculpt.cpp` — 
 - `app/editor_surucu.cpp` — Arayuz surucusu (editor_surucu.hpp, docs/ARAYUZ-SURUCUSU.md).
 - `app/editor_tercih.cpp` — Tercihler penceresi (editor_tercih.hpp).
 - `app/editor_tur.cpp` — Ilk acilis turu (editor_tur.hpp).
@@ -1152,11 +1155,11 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 
 ## 4. Testler ve kapılar
 
-`./yapi/engine_tests [alt dize]` — adın ALT DİZE eşleşmesi. Toplam **952** `ENGINE_TEST` (koşan sayı için özet satırı: `M atlandi`'yı oku). Yeni test dosyası `CMakeLists.txt` `ENGINE_TEST_SOURCES`'a ELLE eklenir.
+`./yapi/engine_tests [alt dize]` — adın ALT DİZE eşleşmesi. Toplam **954** `ENGINE_TEST` (koşan sayı için özet satırı: `M atlandi`'yı oku). Yeni test dosyası `CMakeLists.txt` `ENGINE_TEST_SOURCES`'a ELLE eklenir.
 
 ### Ad önekine göre (öne göre süz: `engine_tests <önek>`)
 
-- `editor` — 143
+- `editor` — 145
 - `bridge` — 75
 - `scene` — 61
 - `renderer` — 42
@@ -1334,6 +1337,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `tests/test_editor_onizleme.cpp` — 4 test
 - `tests/test_editor_overlay.cpp` — 12 test
 - `tests/test_editor_props.cpp` — 12 test
+- `tests/test_editor_sculpt.cpp` — 2 test
 - `tests/test_editor_surucu.cpp` — 3 test
 - `tests/test_editor_textures.cpp` — 2 test
 - `tests/test_editor_update.cpp` — 9 test
@@ -1701,6 +1705,7 @@ Kaynak yorumları buraya "Tuzaklar 8l" diye atıf yapar. Bir şey kırıldığı
 - **8fd** — Dünya ayarları kapının dışındaydı — sis editörde "vardı", oyunda hiç yoktu
 - **8fe** — Malzeme kartı arazide "çalışıyordu" — oyun tür başına sabit malzeme çiziyordu, renk dosyaya bile yazılmıyordu
 - **8ff** — Muafiyet bayatladı, kapı susmaya devam etti
+- **8fg** — Geçmişe giren yuva yerinde değişiyordu — ve fırça kamerayı yontuyordu
 
 ## 8. Ortam değişkenleri (`TULPAR_*`)
 

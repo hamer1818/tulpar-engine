@@ -191,6 +191,8 @@ public:
   uint32_t undo_size();
   uint32_t redo_size();
   void clear() { count_ = cursor_ = 0; }
+  // SceneHistory::drop_oldest ile ayni adim: yinele kuyrugu varsa onu, yoksa en eski grubun bir islemini dusurur.
+  void drop_oldest_op();
   uint32_t depth() const { return cursor_; }
   // Salt okunur (gecmis paneli): undo_size()/redo_size() imleci OYNATIR, bunlar oynatmaz.
   uint32_t count() const { return count_; }

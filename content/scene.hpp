@@ -624,6 +624,9 @@ public:
   uint32_t count() const { return count_; }                                  // gunlukteki toplam islem (uygulanan + yinelenebilir)
   const SceneOp *op(uint32_t i) const { return i < count_ ? &ops_[i] : nullptr; } // salt okunur: gecmis paneli
   void clear() { count_ = cursor_ = 0; }
+  // Bellek baskisinda gunlugu kisaltir (E12, editor yontma surumleri): once yinele kuyrugu (bir sonraki islem onu zaten
+  // siler), o yoksa EN ESKI uygulanmis islem. Donus: bir sey dusuruldu mu. Kalan islemler ayni sirada, geri al yine dogru.
+  bool drop_oldest();
 
 private:
   bool push(const SceneOp &op);

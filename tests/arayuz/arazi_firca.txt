@@ -1,0 +1,15 @@
+# E12 KONTROL: tepe + TEK firca darbesi, Ctrl+S. Kaydedilen .yontma yalniz-tepe dosyasindan FARKLI olmali: firca
+# gercekten yontuyor (yoksa arazi_geri_al.txt'nin bayt esitligi hicbir sey olcmezdi). Ayni darbe E12 oncesi hic
+# yontmuyordu: isin yurumesi kamera arazinin disindayken isabeti KAMERANIN KONUMUNA koyuyordu.
+tikla "zemin" pencere=Sahne
+kaydir 1400 600 -10
+kaydir 1400 600 -10
+bekle 3
+tikla "Tepe Kabart"
+tikla "Fırçayı Etkinleştir"
+bekle 2
+surukle 800 450 80 0
+bekle 2
+tus Ctrl+S
+dogrula_metin "kaydedildi: a.sahne"
+cik

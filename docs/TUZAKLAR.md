@@ -3074,3 +3074,20 @@ kontrol: gerçek depoda `audio_pitch` muafiyeti geri konunca kapı KIRMIZI (çı
 **Kural:** bir muafiyet tablosu, muaf tutulan şey düzelince de kırmızı vermeli. Yoksa gerekçe yalana döner ve bir
 sonraki gerileme o muafiyetin arkasına saklanır.
 
+### 8fg. Geçmişe giren yuva yerinde değişiyordu — ve fırça kamerayı yontuyordu
+**Belirti (2026-12-04, YAPILACAKLAR E12):** arazi fırçası ve damgalar geri alınamıyordu. Ctrl+Z ya hiçbir şey
+yapmıyordu ya da ilk damgadan bu yana yapılan her şeyi birden siliyordu.
+**Kök sebep:** (1) geçmiş varlığın yontma yuvasının **indeksini** saklıyordu, yuvanın içeriğini değil. İlk darbe yeni
+yuva açıp geçmişe yazıyordu, sonraki darbeler ve damgalar aynı yuvayı yerinde değiştiriyordu: geçmişteki kayıt
+"önce/sonra" yerine aynı belleği gösteriyordu. (2) Ayrı ve daha eski bir hata: fırçanın ışın yürüyüşü `prev_diff = 0` ile
+başlıyordu. Kamera arazinin XZ dışındayken sınır içindeki ilk örnek "işaret değişti" sayılıyor, isabet ışının başlangıcı,
+yani **kameranın konumu** oluyordu. 16 m'lik arazide fırça hiç yontmuyordu. 12,5 m'lik sabit adım küçük araziyi
+tamamen atlayabiliyordu.
+**Düzeltme:** sürümler (`app/editor_sculpt.hpp`): her darbe / damga kaynağın kopyası olan yeni yuva açar; bir yuva
+açıldığı darbe bitince bir daha değişmez. Ölü yuva (sahne ve geçmiş dışında) yeniden kullanılır. Yer kalmazsa
+geçmişin en eskisi kırpılır ve konsola uyarı düşer. Işın arazinin XZ kutusuna kırpılır, yarım hücre adımla yürünür,
+ikiye bölünerek incelir. Pozitif kontroller: "yerinde yaz" mutasyonu 13 kontrol KIRMIZI; arayüz kapısında bir Ctrl+Z
+eksik → dosya farklı.
+**Kural:** geri al kaydı bir **tanıtıcı** (indeks, işaretçi) saklıyorsa, tanıttığı şey değişmez olmalı. Değişebiliyorsa
+kayıt bir şey saklamıyordur. Ve bir ışın yürüyüşünün "önceki" değeri ancak gerçek bir önceki örnekten gelebilir.
+

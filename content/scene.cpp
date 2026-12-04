@@ -1718,6 +1718,14 @@ bool SceneHistory::push(const SceneOp &op) {
   cursor_ = count_;
   return true;
 }
+bool SceneHistory::drop_oldest() {
+  if (count_ > cursor_) { count_ = cursor_; return true; }
+  if (cursor_ == 0) return false;
+  for (uint32_t i = 1; i < count_; i++) ops_[i - 1] = ops_[i];
+  count_--;
+  cursor_--;
+  return true;
+}
 bool SceneHistory::set_entity(SceneDesc &d, uint32_t i, const SceneEntity &after) {
   if (i >= d.entity_count || scene_entity_equal(d.entities[i], after)) return false;
   SceneOp op{};
