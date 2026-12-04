@@ -3,7 +3,7 @@
 
 Bu sayfa motorun **bütün özelliklerinin** aranabilir haritasıdır: bir şey nerede, hangi köprü fonksiyonu, hangi editör komutu, hangi test, hangi belge. Kaynaktan üretilir (eskirse `tools/ozellik_haritasi.py --denetle` kırmızı döner). Hızlı arama: `python3 tools/ozellik_haritasi.py --ara <kelime>` ya da bu dosyada grep.
 
-**Sayılar:** köprü 465 fonksiyon · 950 `ENGINE_TEST` · ~32 editör komutu.
+**Sayılar:** köprü 466 fonksiyon · 952 `ENGINE_TEST` · ~32 editör komutu.
 
 ## 0. Zihin haritası (üst düzey)
 
@@ -49,7 +49,7 @@ mindmap
       prefab
     Köprü L6
       TulparLang C ABI
-      465 fonksiyon
+      466 fonksiyon
       Android / masaüstü host
     Editör
       panel + gizmo
@@ -210,7 +210,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `renderer/vt_cache.hpp` — SANAL DOKU (VT) SAYFA ONBELLEGI (Faz 6 "Acik: virtual texture", ilk dilim: 2026-11-23).
 - `renderer/wboit_pass.hpp` — WBOIT (Weighted Blended Order-Independent Transparency) & Hareket Vektorleri.
 
-### audio — L3 (12 dosya, 2211 satır)
+### audio — L3 (12 dosya, 2253 satır)
 
 - `audio/clip.cpp` — 
 - `audio/clip.hpp` — klip yukleme: WAV/FLAC/MP3 (miniaudio decoder) -> PCM float Arena'da,
@@ -283,7 +283,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `sim/timers.hpp` — Zamanlayici: "N tick sonra su islevi cagir" (tek atislik
 - `sim/voxel_smoke.hpp` — CS2 Tarzi Duyarli Voksel Dumani (Responsive Eulerian-Lagrangian Voxel Smoke).
 
-### content — L6 (78 dosya, 19923 satır)
+### content — L6 (78 dosya, 19936 satır)
 
 - `content/clod_format.cpp` — 
 - `content/clod_format.hpp` — .clod dosya formati: CEVRIMDISI firinlanmis surekli LOD verisi.
@@ -446,7 +446,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `app/virtual_stick.cpp` — 
 - `app/virtual_stick.hpp` — sanal joystick: ekranin sol yarisi hareket cubugu (dokunulan
 
-### bridge — L6 (11 dosya, 11222 satır)
+### bridge — L6 (11 dosya, 11252 satır)
 
 - `bridge/android_host.cpp` — Android NativeActivity host: Tulpar oyununun (libtulpargame.so)
 - `bridge/android_lifecycle.hpp` — Android yasam dongusu: native_app_glue komutlarinin adlari.
@@ -460,7 +460,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `bridge/tulpar_kopru.cpp` — TulparLang yerel eklenti yapistiricisi (bkz. tulpar_kopru.h).
 - `bridge/tulpar_kopru.h` — TulparLang yerel eklenti yapistiricisi (K303, 2026-10-02).
 
-### tools — L7 (75 dosya, 17984 satır)
+### tools — L7 (75 dosya, 17989 satır)
 
 - `tools/android_adb_hazir.sh` — Tulpar Engine — adb cihazi HAZIR mi? (tools/android_*.sh kaynak olarak okur: `. android_adb_hazir.sh`)
 - `tools/android_google.py` — Tulpar Engine — Android yerli "Google ile giris" paketi (KOPRU §16) + motorun Java bilesenleri.
@@ -540,7 +540,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 
 ## 2. Köprü API (TulparLang ↔ motor)
 
-Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x` önüne `t` konmuş hali, Tulpar yüzü Türkçe `motor_ac`... + İngilizce ikiz). Tek kaynak: `tools/gen_engine_bindings.py` `SPEC`. Toplam **457** fonksiyon. Sözleşme: `docs/KOPRU.md`.
+Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x` önüne `t` konmuş hali, Tulpar yüzü Türkçe `motor_ac`... + İngilizce ikiz). Tek kaynak: `tools/gen_engine_bindings.py` `SPEC`. Toplam **458** fonksiyon. Sözleşme: `docs/KOPRU.md`.
 
 ### yasam dongusu (37)
 
@@ -834,7 +834,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `eng_text_table_load()` → bool — Eklenen metinlerin gliflerinden SHAPING'LI fontu kurar (OpenType bitisik bicimler, sagdan…
 - `eng_text_shaped_stat(which:int)` → int — Shaping sayaci: 0 shaping'le cizilen metin, 1 tablo yuklu iken eski fonta dusen metin, 2…
 
-### ses (15)
+### ses (16)
 
 - `eng_audio_open(rate:int, channels:int)` → bool — Ses cihazini acar (0,0 = varsayilan 48 kHz stereo). Acilamazsa false: oyun sessiz devam e…
 - `eng_audio_close()` → void — Ses cihazini kapatir (calan sesler durur).
@@ -851,6 +851,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `eng_music_slot_load(slot:int, path:str)` → int — Muzik YUVASINA (varsayilan 0..1; ses acilirken 2 x 64 s sabit tampon, sayi/sure eng_music…
 - `eng_music_slot_clip(slot:int)` → int — Muzik yuvasinin SABIT klip tutamaci (eng_audio_play / eng_audio_gain ile kullanilir); yuv…
 - `eng_audio_gain(voice:int, gain:num)` → void — Calan TEK sesin seviyesi (0..4, ana seviyeyle carpilir); karistirici blok boyunca rampala…
+- `eng_audio_pitch(voice:int, pitch:num)` → void — Calan TEK sesin perdesi (calma hizi orani): 2 bir oktav ince ve iki kat kisa, 0.5 kalin v…
 
 ### 3B ses (2026-11-04): karistiricinin uzamsal yolu koprude. D… (9)
 
@@ -1151,7 +1152,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 
 ## 4. Testler ve kapılar
 
-`./yapi/engine_tests [alt dize]` — adın ALT DİZE eşleşmesi. Toplam **950** `ENGINE_TEST` (koşan sayı için özet satırı: `M atlandi`'yı oku). Yeni test dosyası `CMakeLists.txt` `ENGINE_TEST_SOURCES`'a ELLE eklenir.
+`./yapi/engine_tests [alt dize]` — adın ALT DİZE eşleşmesi. Toplam **952** `ENGINE_TEST` (koşan sayı için özet satırı: `M atlandi`'yı oku). Yeni test dosyası `CMakeLists.txt` `ENGINE_TEST_SOURCES`'a ELLE eklenir.
 
 ### Ad önekine göre (öne göre süz: `engine_tests <önek>`)
 
@@ -1161,8 +1162,8 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `renderer` — 42
 - `content` — 31
 - `updater` — 20
+- `audio` — 19
 - `render` — 18
-- `audio` — 17
 - `cluster` — 16
 - `physics` — 16
 - `math` — 14
@@ -1292,7 +1293,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `tests/test_animation.cpp` — 6 test
 - `tests/test_animator.cpp` — 8 test
 - `tests/test_anticheat.cpp` — 4 test
-- `tests/test_audio.cpp` — 16 test
+- `tests/test_audio.cpp` — 18 test
 - `tests/test_behavior_tree.cpp` — 7 test
 - `tests/test_boids.cpp` — 1 test
 - `tests/test_bridge.cpp` — 54 test
@@ -1699,6 +1700,7 @@ Kaynak yorumları buraya "Tuzaklar 8l" diye atıf yapar. Bir şey kırıldığı
 - **8fc** — Kapı birleşmemiş bir daldan derlenmiş ikiliyle "iyileşme" ölçtü — boşluk kapandı sanıldı
 - **8fd** — Dünya ayarları kapının dışındaydı — sis editörde "vardı", oyunda hiç yoktu
 - **8fe** — Malzeme kartı arazide "çalışıyordu" — oyun tür başına sabit malzeme çiziyordu, renk dosyaya bile yazılmıyordu
+- **8ff** — Muafiyet bayatladı, kapı susmaya devam etti
 
 ## 8. Ortam değişkenleri (`TULPAR_*`)
 

@@ -1169,6 +1169,10 @@ bool scene_parse(const char *text, size_t len, SceneDesc *out, SceneError *err) 
       } else if (tok_is(t[0], "ses")) {
         if (n < 4 || (seen_comp & kSceneAudio)) return p.fail("ses \"klip\" ses_duzeyi perde [dongu|tek] [uzamsal|2b] (bir kez)");
         if (!p.str(t[1], cur.audio_clip, sizeof cur.audio_clip) || !p.num(t[2], &cur.audio_volume) || !p.num(t[3], &cur.audio_pitch)) return false;
+        // Perde S1'den beri oyunda calar: aralik disi deger burada satir numarasiyla durur (derlenmis blob'da
+        // scene_blob_open reddederdi — oyun sahneyi hic yukleyemezdi).
+        if (!(cur.audio_pitch >= kSceneAudioPitchMin) || !(cur.audio_pitch <= kSceneAudioPitchMax))
+          return p.fail("ses perdesi 0.1..4 olmali");
         if (n >= 5) cur.audio_loop = tok_is(t[4], "dongu");
         if (n >= 6) cur.audio_spatial = tok_is(t[5], "uzamsal");
         seen_comp |= kSceneAudio;

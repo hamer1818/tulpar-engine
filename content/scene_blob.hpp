@@ -78,8 +78,8 @@ constexpr uint32_t kSceneBlobMagic = 0x4E485354u;   // "TSHN" (LE)
 // korunuyor: tablolar OKUYANLARIYLA ayni degisiklikte geldi — kopru sahne yuklenince ilk kamerayi
 // uygular (eng_scene_camera_use ile degisir), dongulu sesleri baslatir (eng_scene_sound_play tek
 // seferlikleri calar). Basligin SONUNA dort u32 (16 hizali); tablolar plan_of'ta EN SONDA, yani
-// kamerasiz/sessiz sahnenin bolum ofsetleri v9'dakiyle ayni. audio_pitch TASINMIYOR: mikserde perde
-// yok (tools/scene_check.py BLOB_MUAF, gerekceli).
+// kamerasiz/sessiz sahnenin bolum ofsetleri v9'dakiyle ayni. audio_pitch v19'a kadar TASINMIYORDU (mikserde
+// perde yoktu; v19'da reserved0 -> pitch).
 // v11 (A1b, 2026-11-13): SceneBlobAnim'e `mode` (calma kipi: ileri-geri / dongu / tek). 16 -> 20 bayt kayit; eski v10 blob'lar
 // REDDEDILIR (surum kapisi) — .sahneb turetilmistir, engine_sahnec / editor Derle yeniden uretir.
 // v12 (P2, 2026-11-14): cokgen tablosu (SceneBlobPoly: nokta sayisi, yukseklik, 32 nokta). Baslik SONUNA 4 u32 (16 B: hiza korunur);
@@ -99,7 +99,9 @@ constexpr uint32_t kSceneBlobMagic = 0x4E485354u;   // "TSHN" (LE)
 // Okuyani ayni degisiklikte: SceneBlobView::world + SceneRuntime::apply_world -> Renderer::set_fog. Eski v16 REDDEDILIR.
 // v18 (E13, 2026-12-04): YUZEY malzemesi tablosu (SceneBlobSurface; baslik SONUNA 4 u32). Okuyani ayni degisiklikte:
 // SceneRuntime arazi/voksel/su/modelsiz cokgeni varligin kendi rengi + PBR'iyle cizer. Eski v17 REDDEDILIR.
-constexpr uint32_t kSceneBlobVersion = 18;
+// v19 (S1, 2026-12-04): SceneBlobAudio::reserved0 -> pitch (calma hizi orani, Mixer::kPitchMin..kPitchMax). Kayit boyu ayni;
+// eski blob'larda alan 0'di ve 0 gecersiz perde oldugu icin surum artti (v18 REDDEDILIR, engine_sahnec yeniden uretir).
+constexpr uint32_t kSceneBlobVersion = 19;
 constexpr uint32_t kSceneBlobEndian = 0x01020304u;
 constexpr uint32_t kSceneBlobAlign = 16;
 constexpr uint32_t kGiBlobMaxProbes = 32768; // GI sonda tablosu ust siniri (dosya formati)
@@ -203,7 +205,8 @@ struct SceneBlobAudio {
   uint32_t clip, clip_len;   // metin ofseti + uzunluk (NUL haric)
   uint32_t flags;            // kSceneBlobAudio*
   float volume;
-  uint32_t reserved0, reserved1, reserved2; // 0
+  float pitch;                          // v19: calma hizi orani 0,1..4 (kSceneAudioPitchMin/Max)
+  uint32_t reserved1, reserved2;        // 0
 }; // 32 bayt
 // GI sondasi: 6 yonlu ambient cube + dogrudan gunes gorunurlugu.
 // Yuz sirasi +X,-X,+Y,-Y,+Z,-Z; deger E(n)/pi, DOGRUSAL RGB (gi.hpp sozlesmesi).

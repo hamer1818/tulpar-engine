@@ -6,7 +6,7 @@
 // tipli bir isaretci olarak atar: bildirim ile C kaydiginda motor DERLENMEZ.
 // eng_init'in Tulpar sembolu yapistiricidir (teng_tulpar_init, ayni imza);
 // kilit alttaki teng_init'i baglar, yapistirici kendi basliginda kilitli.
-#define TENG_ABI_COUNT 465
+#define TENG_ABI_COUNT 466
 TENG_ABI(int, eng_init, teng_init, (const char *, int, int))
 TENG_ABI(int, eng_running, teng_running, (void))
 TENG_ABI(void, eng_close, teng_close, (void))
@@ -289,6 +289,7 @@ TENG_ABI(int, eng_music_slots, teng_music_slots, (int, int))
 TENG_ABI(int, eng_music_slot_load, teng_music_slot_load, (int, const char *))
 TENG_ABI(int, eng_music_slot_clip, teng_music_slot_clip, (int))
 TENG_ABI(void, eng_audio_gain, teng_audio_gain, (int, double))
+TENG_ABI(void, eng_audio_pitch, teng_audio_pitch, (int, double))
 TENG_ABI(int, eng_audio_play_3d, teng_audio_play_3d, (int, double, double, double, double, int))
 TENG_ABI(void, eng_audio_position, teng_audio_position, (int, double, double, double))
 TENG_ABI(void, eng_audio_listener, teng_audio_listener, (double, double, double, double, double, double))

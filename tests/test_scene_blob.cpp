@@ -995,7 +995,7 @@ ENGINE_TEST(scene_blob_rejects_older_version) {
   if (!bad) return;
   std::memcpy(bad, good, n);
   auto *h = reinterpret_cast<SceneBlobHeader *>(bad);
-  CHECK(h->version == kSceneBlobVersion && kSceneBlobVersion == 18);
+  CHECK(h->version == kSceneBlobVersion && kSceneBlobVersion == 19);
   // Her ESKI surum ayni anlamli hatayla reddedilmeli: 1 (Faz 6 oncesi),
   // 2 (yerlesik kume + navmesh, kume DAG YOK), 3 (GI sonda bolumu YOK),
   // 4 (SceneBlobDraw 24 bayt: ilkel + malzeme alanlari YOK), 5 (v6 bilesen
@@ -2295,6 +2295,7 @@ ENGINE_TEST(scene_blob_v10_camera_and_audio) {
   a.components = kSceneAudio;
   std::snprintf(a.audio_clip, sizeof a.audio_clip, "sesler/selale_dongu.wav");
   a.audio_volume = 0.4f; a.audio_loop = true; a.audio_spatial = true;
+  a.audio_pitch = 1.5f; // v19 (S1): perde blob'a girer
   CHECK(d.insert_entity(1, a));
   SceneEntity b2{};
   std::snprintf(b2.name, sizeof b2.name, "zil");
@@ -2317,6 +2318,7 @@ ENGINE_TEST(scene_blob_v10_camera_and_audio) {
   CHECK(v.audios[0].entity == 1 && std::strcmp(v.audio_clip(0), "sesler/selale_dongu.wav") == 0 && v.audios[0].volume == 0.4f &&
         v.audios[0].flags == (kSceneBlobAudioLoop | kSceneBlobAudioSpatial));
   CHECK(v.audios[1].entity == 2 && std::strcmp(v.audio_clip(1), "zil.wav") == 0 && v.audios[1].flags == 0u);
+  CHECK(v.audios[0].pitch == 1.5f && v.audios[1].pitch == 1.0f); // v19 perde (varsayilan 1)
   // Komsu metinler saglam (klip intern'i muhasebeye girmeseydi ad/klip kayardi).
   CHECK(std::strcmp(v.entity_name(1), "selale_sesi_uzun_adli") == 0 && std::strcmp(v.entity_name(3), "bos") == 0);
   // Bozuk kayitlar: her biri ayri kopyada, ozet yeniden hesaplanir (ozet kapisi degil ALAN kapisi olculsun).
@@ -2333,6 +2335,9 @@ ENGINE_TEST(scene_blob_v10_camera_and_audio) {
     if (tur == 2) cam[0].zfar = cam[0].znear;
     if (tur == 3) aud[0].reserved1 = 1;
     if (tur == 4) aud[0].clip = h->string_size;
+    if (tur == 5) aud[0].pitch = std::nanf("");
+    if (tur == 6) aud[0].pitch = 0.0f; // v18'in ayrilmis alani: sifir perde gecersiz
+    if (tur == 7) aud[0].pitch = 5.0f;
     const size_t from = offsetof(SceneBlobHeader, header_size);
     const uint64_t hv = scene_blob_fnv1a(bad + from, n - from);
     h->hash_lo = (uint32_t)(hv & 0xFFFFFFFFu);
@@ -2343,5 +2348,29 @@ ENGINE_TEST(scene_blob_v10_camera_and_audio) {
     std::printf("    [bilgi] bozuk v10 kaydi %d: %s\n", tur, acildi ? "ACILDI (HATA)" : be.msg);
     return !acildi;
   };
-  for (int t = 0; t < 5; t++) CHECK(boz(t));
+  for (int t = 0; t < 8; t++) CHECK(boz(t));
+  // KONTROL: sinirdaki perdeler (0,1 ve 4) acilir — red araligi olcuyor, her degeri degil.
+  for (float p : {kSceneAudioPitchMin, kSceneAudioPitchMax}) {
+    std::memcpy(bad, buf, n);
+    auto *h = reinterpret_cast<SceneBlobHeader *>(bad);
+    reinterpret_cast<SceneBlobAudio *>(bad + h->audio_offset)[0].pitch = p;
+    const size_t from = offsetof(SceneBlobHeader, header_size);
+    const uint64_t hv = scene_blob_fnv1a(bad + from, n - from);
+    h->hash_lo = (uint32_t)(hv & 0xFFFFFFFFu);
+    h->hash_hi = (uint32_t)(hv >> 32);
+    SceneBlobView bv;
+    SceneError be{};
+    CHECK(scene_blob_open(bad, n, &bv, &be));
+  }
+  // .sahne: perde kaydet-ac'ta korunur, aralik disi satir numarasiyla reddedilir.
+  static char metin[1 << 14];
+  static SceneDesc geri;
+  const size_t mn = scene_write(d, metin, sizeof metin);
+  CHECK(mn > 0 && scene_parse(metin, mn, &geri, &err) && geri.entities[1].audio_pitch == 1.5f);
+  static const char kYuksek[] = "tulpar-sahne 1\nnesne \"s\"\n  ses \"a.wav\" 1 5 tek 2b\nson\n";
+  CHECK(!scene_parse(kYuksek, sizeof kYuksek - 1, &geri, &err) && std::strstr(err.msg, "perde"));
+  static const char kSifir[] = "tulpar-sahne 1\nnesne \"s\"\n  ses \"a.wav\" 1 0 tek 2b\nson\n";
+  CHECK(!scene_parse(kSifir, sizeof kSifir - 1, &geri, &err) && std::strstr(err.msg, "perde"));
+  static const char kSinir[] = "tulpar-sahne 1\nnesne \"s\"\n  ses \"a.wav\" 1 0.1 tek 2b\nson\n";
+  CHECK(scene_parse(kSinir, sizeof kSinir - 1, &geri, &err) && geri.entities[0].audio_pitch == kSceneAudioPitchMin); // kontrol
 }

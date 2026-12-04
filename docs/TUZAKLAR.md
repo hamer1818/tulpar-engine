@@ -3061,3 +3061,16 @@ kuralı (`doku_uygulanir`) runtime'la aynı. Pozitif kontroller: sabit malzeme +
 KIRMIZI (iki arazi de 168,168); yazıcıdan `renk` satırı kalkınca 3 kontrol KIRMIZI.
 **Kural:** editör bir alanı düzenletiyorsa üç yolu da ayrı ölç: metne yazılıyor mu (kaydet-aç), blob'a giriyor mu,
 oyun onu çiziyor mu. Biri eksikse kart bir yalandır (8fd'nin kardeşi: orada dünya alanları, burada varlık alanları).
+
+### 8ff. Muafiyet bayatladı, kapı susmaya devam etti
+**Belirti (2026-12-04, YAPILACAKLAR S1):** `audio_pitch` blob'a girdi ama `tools/scene_check.py` `BLOB_MUAF`'taki
+"mikserde perde yok" muafiyeti durmaya devam etti. Kapı yeşildi. Muafiyetin gerekçesi artık yanlıştı ve hiçbir şey
+bunu söylemiyordu.
+**Kök sebep:** varlık kapısı (`blob_carry_text`) blob'a giren alanı muafiyete bakmadan geçiyordu. Bayat muafiyet ancak
+alan bir gün yine düşerse fark edilirdi, o zaman da kapıyı susturmuş olurdu. Dünya kapısında (8fd) bu kural vardı,
+varlık kapısında yoktu.
+**Düzeltme:** taşınan alan `BLOB_MUAF`'ta kalırsa KIRMIZI ("bayat: muafiyeti sil"). Öz sınamaya vaka eklendi. Pozitif
+kontrol: gerçek depoda `audio_pitch` muafiyeti geri konunca kapı KIRMIZI (çıkış 1).
+**Kural:** bir muafiyet tablosu, muaf tutulan şey düzelince de kırmızı vermeli. Yoksa gerekçe yalana döner ve bir
+sonraki gerileme o muafiyetin arkasına saklanır.
+

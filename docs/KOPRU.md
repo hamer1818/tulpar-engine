@@ -1027,7 +1027,7 @@ bölüm yorumlarına göre):
 | kalıcı kayıt | 10 | dosya bağla, yol, sayı/metin yaz-oku, var mı, diske yaz, temizle, sayı |
 | sahne sıcak yeniden yükleme | 6 | izlemeyi aç, yenilendi mi (bir kez), yenileme sayısı, yol, dosya kopyala, dosya değişim zamanı |
 | arayüz resmi | 5 | `eng_image_load` (PNG/JPG → **sRGB** doku, mip yok, sabit 32 yuva, aynı yol aynı tutamaç, tavan dolunca -1 + sayaç), `eng_image` / `eng_image_uv` (HUD sırasında; renk tint çarpanı, atlas hücresi uv ile; opak resim + alfa 255 harmanlamasız yoldan), `eng_image_w/h` — HudCmd tür 2, renderer değişmedi (M1, 2026-10-09; `bridge_ui_image_draws_srgb_png_like_rect`: resim ile aynı renkli dikdörtgen piksel piksel aynı ton) |
-| ses | 13 | cihaz aç/kapat/durum/arka uç, klip yükle (WAV/FLAC/MP3; mono kaynak **mono** saklanır — 2026-10-09, M2: SFX arena payı yarıya iner, `bridge_mono_wav_stays_mono_clip_same_peak`), sentetik ton, çal, bip, durdur, hepsini durdur, ana seviye, **tek sesin seviyesi** (`eng_audio_gain` / `ses_kazanc`, rampalı; M3), çalan ses, tepe genlik — klip tavanı 128 (M3, 2026-10-09; `bridge_clip_pool_128_and_voice_gain_halves_peak`) |
+| ses | 14 | cihaz aç/kapat/durum/arka uç, klip yükle (WAV/FLAC/MP3; mono kaynak **mono** saklanır — 2026-10-09, M2: SFX arena payı yarıya iner, `bridge_mono_wav_stays_mono_clip_same_peak`), sentetik ton, çal, bip, durdur, hepsini durdur, ana seviye, **tek sesin seviyesi** (`eng_audio_gain` / `ses_kazanc`, rampalı; M3), **tek sesin perdesi** (`eng_audio_pitch` / `ses_perde`, S1; §28), çalan ses, tepe genlik — klip tavanı 128 (M3, 2026-10-09; `bridge_clip_pool_128_and_voice_gain_halves_peak`) |
 | sorgular: ışın + yakınlık | 13 | `eng_raycast` (+ nokta / normal / çarpılan köprü varlığı / çarpılan sahne varlığı), **küre örtüşmesi** (yakından uzağa sıralı), en yakın |
 | navmesh (blob'daki bake) | 13 | bake var mı, poligon sayısı, yol iste, yol kısmi mi, yol noktaları, **en yakın nokta** (mesh dışındaki konumu yapıştır), **doğru görüş** (`raycast` + çarpma parametresi) |
 | çarpışma olayları | 13 | sayı, düşen, iki taraf (köprü id + sahne dizini), temas noktası, normal, şiddet — kuyruk |
@@ -2000,3 +2000,28 @@ Yükseklik sisi taban 0'da uzak fark 84; taban −50'de (y=0'da yoğunluk a·e^�
 çağrısı kaldırılınca 4 kontrol KIRMIZI. `bridge_scene_fog_reaches_game`: arka plan boş (56,79,96) → sisli
 (124,203,244) → boşaltınca yine (56,79,96); `apply_world`'den `set_fog` kaldırılınca KIRMIZI. Mali-G72'de maliyeti
 **ölçülmedi** (parça başına yaklaşık 20 ALU işlemi, dal kare başına tekdüze).
+
+## 28. Ses perdesi — `eng_audio_pitch` (S1, 2026-12-04)
+
+| Tulpar | EN | C | ne yapar |
+|---|---|---|---|
+| `ses_perde(id, perde)` | `voice_pitch(id, pitch)` | `teng_audio_pitch` | çalan TEK sesin çalma hızı oranı |
+
+- Perde 2 bir oktav ince ve iki kat kısa, 0,5 bir oktav kalın ve iki kat uzun. Sınır 0,1..4: dışı kenetlenir ve HATA
+  loglanır, NaN / ≤ 0 1 olur. Blok sınırında geçer (rampa yok). Bitmiş sesin id'si karıştırıcıda yok sayılır.
+- Sahnedeki ses bileşeninin perdesi (editör "Perde (hız)", `.sahne` `ses` satırının üçüncü sayısı) blob v19 ile oyuna
+  gelir. `eng_scene_load` / `eng_scene_sound_play` sesi o perdede başlatır (perde komutu çal komutundan hemen sonra
+  kuyruğa girer, ilk blok zaten o perdededir).
+- Ara değer doğrusal: ucuz, SFX için yeterli. Yüksek perdede örnek atlandığı için aliasing olur; müziği perdeyle
+  hızlandırmayın.
+- Perde 1'de çıkış eskisiyle bit-tam aynı (`audio_pitch_one_is_bit_identical`): perde kullanmayan oyunun sesi değişmez.
+- TEST kancası (SPEC'te yok): `teng_debug_audio_pitch(id)`, köprünün o sese son gönderdiği perde (ölü id 0).
+
+Örnek (motor sesi gaza göre):
+
+```tulpar
+let motor = cal(motor_klibi, 0.6, true);
+// her kare:
+ses_perde(motor, 0.8 + gaz * 0.9);
+```
+

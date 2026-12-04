@@ -1152,7 +1152,7 @@
 {"Kapsül çarpışan: yarıçap + gövde yüksekliği. Eğim sınırı, üzerinde yürünebilen en dik yüzeyin açısıdır.", "Capsule collider: radius + body height. The slope limit is the angle of the steepest surface that can be walked on."},
 {"Motor Arena:", "Engine Arena:"},
 {"Neon", "Neon"},
-{"Perde (oyunda henüz yok)", "Curtain (not in game yet)"},
+{"Perde (hız)", "Pitch (speed)"},
 {"Oyunda henüz çalışmaz: bu bileşen sahneye kaydedilir ama oyunda henüz bir etkisi yok.", "Not in the game yet: this component is saved with the scene but has no effect in the game yet."},
 {"Oyunda henüz çalışmaz (yalnız editörde)", "Not in the game yet (editor only)"},
 {"Son İşaretlenen Yüksekliği Hedef Al", "Target Last Marked Height"},

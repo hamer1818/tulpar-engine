@@ -5514,6 +5514,7 @@ ENGINE_TEST(bridge_scene_camera_and_audio_components) {
   CHECK(sd.insert_entity(2, a));
   std::snprintf(a.name, sizeof a.name, "zil");
   a.audio_loop = false; a.audio_spatial = false;
+  a.audio_pitch = 1.5f; // S1: perde blob'dan karistiriciya (selale 1: komut gonderilmez)
   CHECK(sd.insert_entity(3, a));
   content::SceneError se{};
   CHECK(content::scene_blob_save(sarena, sd, sblob, &se));
@@ -5543,6 +5544,20 @@ ENGINE_TEST(bridge_scene_camera_and_audio_components) {
   CHECK(teng_scene_camera_use(teng_scene_find("selale")) == 0); // KONTROL: kamera bileseni yok
   const int e1 = teng_error_count();
   const int ses = teng_scene_sound_play(teng_scene_find("zil"));
+  // S1: sahnedeki perde koprunun karistiriciya gonderdigi perde (KONTROL: perdesi 1 olan bir ses 1 doner, olu id 0).
+  const double zil_perde = teng_debug_audio_pitch(ses);
+  const int ton = teng_audio_beep(440.0, 0.3, 0.1);
+  const double ton_perde = teng_debug_audio_pitch(ton);
+  const int ep0 = teng_error_count();
+  teng_audio_pitch(ton, 9.0); // kenetlenir: 4, HATA
+  const double kenet = teng_debug_audio_pitch(ton);
+  teng_audio_pitch(ton, 0.5);
+  const double yarim = teng_debug_audio_pitch(ton);
+  const int ep1 = teng_error_count();
+  std::printf("    [bilgi] perde: zil %.2f, ton %.2f -> 9 istendi %.2f -> %.2f; hata %d -> %d\n", zil_perde, ton_perde, kenet, yarim, ep0, ep1);
+  CHECK(zil_perde == 1.5 && ton_perde == 1.0 && kenet == 4.0 && yarim == 0.5 && ep1 == ep0 + 1);
+  CHECK(teng_debug_audio_pitch(0) == 0.0 && teng_debug_audio_pitch(ses + 256) == 0.0);
+  teng_audio_stop(ton);
   platform::thread_sleep_us(120000);
   const int calan_iki = teng_audio_playing();
   teng_scene_unload();

@@ -177,6 +177,10 @@ struct SceneProp {
 };
 static_assert(sizeof(SceneProp) == 40, "SceneProp 40 bayt: ad 24 + tur 4 + deger 12");
 
+// Ses perdesi (calma hizi orani) siniri: editor 0,1..3 sunar, ayristirici ve blob bu araligin disini REDDEDER (S1).
+// audio::Mixer::kPitchMin/Max ile ayni (kopruda static_assert).
+constexpr float kSceneAudioPitchMin = 0.1f, kSceneAudioPitchMax = 4.0f;
+
 struct SceneEntity {
   char name[kSceneNameLen];
   Vec3 pos{0, 0, 0}, rot_deg{0, 0, 0}, scale{1, 1, 1}; // YEREL (ebeveyne gore)
@@ -241,7 +245,7 @@ struct SceneEntity {
   float cam_near = 0.1f, cam_far = 200.0f;
   // ses
   char audio_clip[kSceneNameLen] = {0};
-  float audio_volume = 1.0f, audio_pitch = 1.0f;
+  float audio_volume = 1.0f, audio_pitch = 1.0f; // perde kSceneAudioPitchMin..Max (ayristirici ve blob denetler)
   bool audio_loop = false, audio_spatial = true;
   // betik
   char script_file[kSceneScriptLen] = {0};

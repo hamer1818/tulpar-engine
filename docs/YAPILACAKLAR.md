@@ -140,9 +140,19 @@
 
 ## S — Ses
 
-- [ ] **S1** Perde (pitch) yok: mikser kaynak hızında çalıyor (`audio/mixer.hpp:108` "pitch 1"); editörde
+- [x] **S1** Perde (pitch) yok: mikser kaynak hızında çalıyor (`audio/mixer.hpp:108` "pitch 1"); editörde
   "oyunda henüz yok" etiketiyle duruyor, blob alanı muaf.
-  *Kaynak:* scene_check `BLOB_MUAF` · İnceleme · **SIRADA**
+  *Kaynak:* scene_check `BLOB_MUAF` · İnceleme · **bitti** (commit: toplu commit'te)
+  **Bitti (2026-12-04, KOPRU §28, Tuzaklar 8ff):** karıştırıcıda ses başına perde: konum 32.32 sabit noktada, komşu iki
+  kare arasında doğrusal ara değer. Perde 1'de kesir hiç oluşmaz, çıkış eskisiyle **bit-tam aynı**. Sınır 0,1..4
+  (dışı kenetlenir, NaN / ≤ 0 → 1 ve sayılır). Blob v19 (`SceneBlobAudio::pitch`, eski ayrılmış alan). `.sahne`
+  ayrıştırıcısı aralık dışını satır numarasıyla reddeder. Köprü sahne sesini o perdede başlatır. Betik:
+  `eng_audio_pitch` / `ses_perde` / `voice_pitch`. Editör etiketi "Perde (hız)"; İngilizce çeviri "Curtain" (tiyatro
+  perdesi) diyordu, "Pitch" oldu. `scene_check`: `BLOB_MUAF`'ta kalan ama blob'a giren alan artık KIRMIZI (bayat
+  muafiyet; dünya kapısında vardı, varlık kapısında yoktu). Kapılar: `audio_pitch_one_is_bit_identical`,
+  `audio_pitch_changes_rate_and_interpolates` (rampa klibinde hata 6e-8; ara değer ya da adım bozulunca 3 / 8 kontrol
+  KIRMIZI), `scene_blob_v10_camera_and_audio` (NaN / 0 / 5 red, 0,1 ve 4 açılır), `bridge_scene_camera_and_audio_components`
+  (sahne perdesi gönderilmezse KIRMIZI). Ara değerin cihazdaki maliyeti **ölçülmedi** (ses-kare başına 2 okuma + 1 çarpma).
 - [ ] **S2** Müzik akışı (stream) ve OGG/Vorbis yok; klipler belleğe tam açılıyor (`audio/mixer.hpp:8` "Akış
   sonraki dilim"). APK boyutu ve bellek için.
   *Kaynak:* İnceleme · **SIRADA**

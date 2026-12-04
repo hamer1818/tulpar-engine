@@ -533,6 +533,8 @@ long long teng_debug_sys_arena_used(void);
 // TEST: renderer'in o anki sis durumu (G5). what 0: model (0 kapali, 1 dogrusal, 2 ustel, 3 ustel kare, 4 yukseklik),
 // 1: yogunluk, 2..4: renk r/g/b. Kopru kurulu degilse -1. SPEC'te yok.
 double teng_debug_fog(int what);
+// Test kancasi (SPEC'te degil): sesin kopruye son istenen perdesi (S1); olu / bilinmeyen id 0.
+double teng_debug_audio_pitch(int voice);
 int teng_touch_count(void);
 int teng_touch_id(int i); // i. basili parmagin KIMLIGI (dizin kayar, kimlik kalir; M6); yoksa -1
 // TEST: dokunus enjekte eder (penceresiz kapilar; SPEC'te yok). down 0 = parmak kalkar.
@@ -715,6 +717,7 @@ void teng_audio_stop(int voice);
 void teng_audio_stop_all(void);
 void teng_audio_master(double gain); // ana ses seviyesi 0..1 (calan sesler de guncellenir)
 void teng_audio_gain(int voice, double gain); // calan TEK sesin seviyesi 0..4 (rampali; ana seviyeyle carpilir)
+void teng_audio_pitch(int voice, double pitch); // calan TEK sesin perdesi (calma hizi orani) 0,1..4; disi kenetlenir (S1)
 int teng_audio_play_3d(int clip, double x, double y, double z, double gain, int loop); // dunya konumunda (ses id'si; 0 hata)
 void teng_audio_position(int voice, double x, double y, double z); // 3B sesi tasi
 void teng_audio_listener(double x, double y, double z, double fx, double fy, double fz); // elle dinleyici (bakis 0: kamerayi izle)

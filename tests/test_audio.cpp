@@ -898,3 +898,134 @@ ENGINE_TEST(audio_hrtf_moving_source_crossfades_without_clicks) {
   std::printf("    [bilgi] bedel: 8 HRTF sesi x %u kare: %.2f ms -> %.1f ns / ses-kare (%.2f%% tek cekirdek, gercek zamana gore)\n",
               (48000 / kHB) * kHB, ns / 1e6, ns / (8.0 * (48000 / kHB) * kHB), ns / 1e9 * 100.0);
 }
+
+// --- Perde (S1, 2026-12-04) -----------------------------------------------------------------------
+// Rampa klibi x[i] = i / N: dogrusal ara deger rampada TAM dogrudur, yani perde p'de f. karenin beklenen degeri p*f/N.
+// Perde 1 yolu eskisiyle bit-ayni olmali (kesir hic olusmaz, ornek dogrudan okunur).
+namespace perde {
+constexpr uint32_t kN = 4800;
+alignas(16) static float g_rampa[kN];
+alignas(16) static float g_stereo[kN * 2];
+audio::Clip rampa() {
+  for (uint32_t i = 0; i < kN; i++) g_rampa[i] = (float)i / (float)kN;
+  audio::Clip c;
+  c.samples = g_rampa; c.frames = kN; c.channels = 1; c.rate = 48000;
+  return c;
+}
+audio::Clip stereo() {
+  for (uint32_t i = 0; i < kN; i++) { g_stereo[2 * i] = std::sin(0.013f * (float)i) * 0.7f; g_stereo[2 * i + 1] = std::cos(0.029f * (float)i) * 0.3f; }
+  audio::Clip c;
+  c.samples = g_stereo; c.frames = kN; c.channels = 2; c.rate = 48000;
+  return c;
+}
+} // namespace perde
+
+ENGINE_TEST(audio_pitch_one_is_bit_identical) {
+  const audio::Clip r = perde::rampa(), s = perde::stereo();
+  static float out[perde::kN * 2];
+  audio::Mixer mx;
+  mx.init(48000, 2);
+  // Varsayilan, acik 1.0 ve set_pitch(1): uc yol da ornegi DOGRUDAN verir (kazanc 1: carpma bit korur).
+  for (int yol = 0; yol < 3; yol++) {
+    const audio::VoiceHandle v = yol == 1 ? mx.play(&r, 1.0f, false, 1.0f) : mx.play(&r, 1.0f, false);
+    if (yol == 2) mx.set_pitch(v, 1.0f);
+    mx.render(out, perde::kN);
+    bool ayni = true;
+    for (uint32_t f = 0; f < perde::kN; f++) ayni = ayni && !std::memcmp(&out[2 * f], &perde::g_rampa[f], 4) && !std::memcmp(&out[2 * f + 1], &perde::g_rampa[f], 4);
+    CHECK(ayni);
+  }
+  mx.play(&s, 1.0f, false);
+  mx.render(out, perde::kN);
+  bool st = true;
+  for (uint32_t i = 0; i < perde::kN * 2; i++) st = st && !std::memcmp(&out[i], &perde::g_stereo[i], 4);
+  CHECK(st);
+  CHECK(mx.stats().pitch_rejected == 0);
+}
+
+ENGINE_TEST(audio_pitch_changes_rate_and_interpolates) {
+  const audio::Clip r = perde::rampa();
+  static float out[perde::kN * 4 * 2];
+  constexpr uint32_t N = perde::kN;
+  // (1) Perde 0,5: iki kat uzun, deger f/(2N) — ara deger kesirli karelerde olculur.
+  {
+    audio::Mixer mx;
+    mx.init(48000, 2);
+    mx.play(&r, 1.0f, false, 0.5f);
+    mx.render(out, 2 * N - 2);
+    float hata = 0;
+    for (uint32_t f = 0; f < 2 * N - 2; f++) hata = std::max(hata, std::fabs(out[2 * f] - 0.5f * (float)f / (float)N));
+    const uint32_t aktif_once = mx.stats().voices_active;
+    mx.render(out, 4);
+    std::printf("    [bilgi] perde 0.5: en buyuk rampa hatasi %.2e, %u kare sonra aktif %u -> %u\n", (double)hata, 2 * N - 2, aktif_once,
+                mx.stats().voices_active);
+    CHECK(hata < 2e-6f && aktif_once == 1 && mx.stats().voices_active == 0);
+    // KONTROL: tek kesirli kare (f = 1) ara degeri 0.5/N; ara deger olmasaydi 0 olurdu.
+    mx.play(&r, 1.0f, false, 0.5f);
+    mx.render(out, 2);
+    CHECK(std::fabs(out[2] - 0.5f / (float)N) < 1e-9f && out[2] > 0.0f);
+  }
+  // (2) Perde 2 ve 1,5: sure N/p (yukari yuvarlanir), deger p*f/N.
+  for (float p : {2.0f, 1.5f}) {
+    audio::Mixer mx;
+    mx.init(48000, 2);
+    mx.play(&r, 1.0f, false, p);
+    const uint32_t sure = (uint32_t)std::ceil((double)N / (double)p);
+    mx.render(out, sure - 1);
+    float hata = 0;
+    for (uint32_t f = 0; f < sure - 1; f++) hata = std::max(hata, std::fabs(out[2 * f] - p * (float)f / (float)N));
+    const uint32_t aktif = mx.stats().voices_active;
+    mx.render(out, 2);
+    CHECK(hata < 2e-6f && aktif == 1 && mx.stats().voices_active == 0);
+  }
+  // (3) Calarken degisim: 1000 kare perde 1, sonra 2 -> sonraki iki ornek 1000/N, 1002/N.
+  {
+    audio::Mixer mx;
+    mx.init(48000, 2);
+    const audio::VoiceHandle v = mx.play(&r, 1.0f, false);
+    mx.render(out, 1000);
+    mx.set_pitch(v, 2.0f);
+    mx.render(out, 2);
+    CHECK(out[0] == 1000.0f / (float)N && out[2] == 1002.0f / (float)N);
+  }
+  // (4) Dongu perde 3 (tam sayi: kesir yok): her kare x[(3f) mod N] — sonu asan konum dogru sarar.
+  {
+    audio::Mixer mx;
+    mx.init(48000, 2);
+    mx.play(&r, 1.0f, true, 3.0f);
+    mx.render(out, 4 * N);
+    bool sarar = true;
+    for (uint32_t f = 0; f < 4 * N; f++) sarar = sarar && out[2 * f] == perde::g_rampa[(3u * f) % N];
+    CHECK(sarar && mx.stats().voices_active == 1);
+  }
+  // (5) Kenetleme ve red: 100 -> 4 (N/4 karede biter); NaN ve -1 -> 1 ve sayilir.
+  {
+    audio::Mixer mx;
+    mx.init(48000, 2);
+    mx.play(&r, 1.0f, false, 100.0f);
+    mx.render(out, N / 4 - 1);
+    const uint32_t a = mx.stats().voices_active;
+    mx.render(out, 2);
+    CHECK(a == 1 && mx.stats().voices_active == 0);
+    CHECK(audio::Mixer::clamp_pitch(std::nanf("")) == 1.0f && audio::Mixer::clamp_pitch(0.01f) == audio::Mixer::kPitchMin);
+    mx.play(&r, 1.0f, false, std::nanf(""));
+    const audio::VoiceHandle v = mx.play(&r, 1.0f, false);
+    mx.set_pitch(v, -1.0f);
+    CHECK(mx.stats().pitch_rejected == 2);
+    mx.render(out, N - 1);
+    CHECK(mx.stats().voices_active == 2); // ikisi de perde 1: N karede biter, N-1'de canli
+  }
+  // (6) 3B ses de perdeyi izler (uzamsal dongu ayni ilerlemeyi kullanir).
+  {
+    audio::Mixer mx;
+    mx.init(48000, 2);
+    audio::Listener l;
+    mx.set_listener(l);
+    audio::SpatialParams sp;
+    sp.pos = Vec3{0, 0, -1};
+    mx.play_3d(&r, sp, 1.0f, false, 2.0f);
+    mx.render(out, N / 2 - 1);
+    const uint32_t a = mx.stats().voices_active;
+    mx.render(out, 2);
+    CHECK(a == 1 && mx.stats().voices_active == 0);
+  }
+}

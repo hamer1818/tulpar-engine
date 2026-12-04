@@ -479,10 +479,8 @@ BLOB_MUAF = {
     "light_width": "runtime alan isigi cizmiyor (nokta isigi)",
     "light_spot_inner": "runtime spot konisi cizmiyor (nokta isigi)",
     "light_spot_outer": "runtime spot konisi cizmiyor (nokta isigi)",
-    # Ses (v10, U9): mikser kliplari kaynak hizinda calar (audio/mixer.hpp: konum tamsayi kare,
-    # "pitch 1"); perde/hiz degisimi yok. Okuyan (mikserde ornekleme hizi orani) gelince
-    # SceneBlobAudio'nun reserved0'ina girer. Kapinin ilk kosusu bunu yakaladi (2026-11-06).
-    "audio_pitch": "mikserde perde (calma hizi) yok — ses 1.0 perdede calar",
+    # (audio_pitch 2026-11-06'dan S1'e kadar buradaydi: mikserde perde yoktu. S1 / blob v19'da
+    # SceneBlobAudio::pitch'e girdi ve kopru sahne sesini o perdede baslatir.)
 }
 
 
@@ -501,6 +499,10 @@ def blob_carry_text(scene_src, blob_src, muaf):
             continue  # tablosu yok: kayip butun, kismi degil (v7 kurali)
         for f in fs:
             if f in carried:
+                # S1 (2026-12-04): muafiyet bayatlayinca sessiz kaliyordu (audio_pitch blob'a girdi, muafiyet
+                # durdu). Dunya kapisindaki kuralin aynisi: tasinan alan muafta kalamaz.
+                if f in muaf:
+                    out.append("BLOB_MUAF['%s'] bayat: alan artik blob'a giriyor -> muafiyeti sil" % f)
                 continue
             if f in muaf:
                 used.append(f)
@@ -728,6 +730,8 @@ def oz_sinama():
          "particle_color"),
         ("gerekceli muafiyet -> YESIL, 1 muaf sayilir", "pa.rate = e.particle_rate;", {"particle_color": "okuyan yok"}, 0, 1,
          None),
+        ("bayat muafiyet (alan artik giriyor) -> KIRMIZI (S1, audio_pitch)",
+         "pa.rate = e.particle_rate; put3(pa.c, e.particle_color);", {"particle_color": "okuyan yok"}, 1, 0, "bayat"),
     ]
     for name, blob, muaf, want_n, want_used, want_sub in bc_cases:
         probs, used = blob_carry_text(w8, blob, muaf)

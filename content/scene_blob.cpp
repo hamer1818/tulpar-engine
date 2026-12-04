@@ -488,6 +488,7 @@ size_t scene_blob_compile_ex(const SceneDesc &d, const SceneBlobExtras *x, void 
       au.clip = intern(e.audio_clip);
       au.flags = (e.audio_loop ? kSceneBlobAudioLoop : 0u) | (e.audio_spatial ? kSceneBlobAudioSpatial : 0u);
       au.volume = e.audio_volume;
+      au.pitch = e.audio_pitch;
       audios[naud++] = au;
     }
     ents[i] = be;
@@ -675,7 +676,8 @@ bool scene_blob_open(const void *data, size_t size, SceneBlobView *out, SceneErr
     if (a.entity >= h->entity_count) return E.fail("ses kaydi tanimsiz varliga bakiyor");
     if (a.clip >= h->string_size || a.clip + a.clip_len >= h->string_size) return E.fail("ses klibi yolu metin disi");
     if (a.flags & ~kSceneBlobAudioKnownFlags) return E.fail("ses kaydinda bilinmeyen bayrak");
-    if (a.reserved0 || a.reserved1 || a.reserved2) return E.fail("ses kaydinin ayrilmis alani sifir degil");
+    if (a.reserved1 || a.reserved2) return E.fail("ses kaydinin ayrilmis alani sifir degil");
+    if (!(a.pitch >= kSceneAudioPitchMin) || !(a.pitch <= kSceneAudioPitchMax)) return E.fail("ses perdesi 0,1..4 disinda ya da sonlu degil");
     if (!(a.volume >= 0.0f) || !(a.volume < 1.0e6f)) return E.fail("ses duzeyi negatif ya da sonlu degil");
   }
   // Kume DAG: her dilim tablolarin icinde mi, dugum araliklari dilimin icinde mi,

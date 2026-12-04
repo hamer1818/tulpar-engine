@@ -687,7 +687,7 @@ struct Bridge {
     char path[128] = {0};
   };
   MusicSlot music[kMusicSlotsMax];
-  struct VoiceSlot { uint32_t id = 0; float gain = 1.0f; int clip = -1; }; // clip: muzik yuvasi yazilmadan once calanlari bulmak icin (M3b)
+  struct VoiceSlot { uint32_t id = 0; float gain = 1.0f; int clip = -1; float pitch = 1.0f; }; // pitch: son istenen perde (S1; teng_debug_audio_pitch) // clip: muzik yuvasi yazilmadan once calanlari bulmak icin (M3b)
   VoiceSlot voices[kMaxVoices];
   // varliklar
   Ent ents[kMaxEntities];
@@ -3418,11 +3418,17 @@ int scene_sound_start(Bridge &b, uint32_t k) {
   const int clip = scene_clip_of(b, k);
   if (clip < 0) return 0;
   const int loop = (a.flags & content::kSceneBlobAudioLoop) ? 1 : 0;
+  int id = 0;
   if (a.flags & content::kSceneBlobAudioSpatial) {
     const Mat4 m = b.srt.entity_matrix(a.entity, &b.phys);
-    return teng_audio_play_3d(clip, m.m[3][0], m.m[3][1], m.m[3][2], a.volume, loop);
+    id = teng_audio_play_3d(clip, m.m[3][0], m.m[3][1], m.m[3][2], a.volume, loop);
+  } else {
+    id = teng_audio_play(clip, a.volume, loop);
   }
-  return teng_audio_play(clip, a.volume, loop);
+  // S1: sahnedeki perde. Komut cal komutundan HEMEN sonra kuyruga girer, yani ilk render blogu zaten bu perdede
+  // calar (karistirici komutlari sirayla, blok basinda tuketir). Perde 1'de komut gonderilmez.
+  if (id > 0 && a.pitch != 1.0f) teng_audio_pitch(id, a.pitch);
+  return id;
 }
 } // namespace
 
@@ -6597,6 +6603,27 @@ void teng_audio_gain(int voice, double gain) {
   b.mixer.set_gain(audio::VoiceHandle{(uint32_t)voice}, (float)gain * b.audio_master);
 }
 int teng_audio_playing(void) { return g && g->audio_ok ? (int)g->mixer.stats().voices_active : 0; }
+// Calan TEK sesin perdesi (S1): calma hizi orani, 2 = bir oktav ince ve iki kat kisa. Motor sesi gaza gore incelir,
+// ayni carpma sesi her seferinde biraz farkli perdede calinir. 0,1..4 disi kenetlenir ve HATA loglanir.
+static_assert(content::kSceneAudioPitchMin == audio::Mixer::kPitchMin && content::kSceneAudioPitchMax == audio::Mixer::kPitchMax,
+              "sahne ve karistirici perde siniri ayni olmali");
+void teng_audio_pitch(int voice, double pitch) {
+  CALLF("teng_audio_pitch", "#%d %.3f", voice, pitch);
+  if (!audio_live("teng_audio_pitch")) return;
+  if (voice <= 0) { BERR("teng_audio_pitch: gecersiz ses id %d", voice); return; }
+  if (!(pitch > 0.0)) { BERR("teng_audio_pitch: perde pozitif olmali (%.3f), 1 yapildi", pitch); pitch = 1.0; }
+  const float p = audio::Mixer::clamp_pitch((float)pitch);
+  if ((double)p != (double)(float)pitch) BERR("teng_audio_pitch: perde %.3f 0.1..4 disinda, %.2f yapildi", pitch, (double)p);
+  Bridge &b = *g;
+  const uint32_t slot = (uint32_t)voice & 0xFFu;
+  if (slot < kMaxVoices && b.voices[slot].id == (uint32_t)voice) b.voices[slot].pitch = p;
+  b.mixer.set_pitch(audio::VoiceHandle{(uint32_t)voice}, p);
+}
+double teng_debug_audio_pitch(int voice) {
+  if (!g || voice <= 0) return 0.0;
+  const uint32_t slot = (uint32_t)voice & 0xFFu;
+  return slot < kMaxVoices && g->voices[slot].id == (uint32_t)voice ? (double)g->voices[slot].pitch : 0.0;
+}
 
 // --- Muzik yuvalari (M3b) -----------------------------------------------------
 int teng_music_slots(int count, int seconds) {
