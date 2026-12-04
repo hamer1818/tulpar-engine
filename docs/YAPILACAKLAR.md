@@ -120,6 +120,9 @@
   ikiden fazla gömme düzeyi.
   *Kaynak:* DURUM §6 Faz 4 "Açık" · **İHTİYAÇ**
 - [ ] **G14** Faz 8 kalanı: Tulpar derleyicisinin kendi tip sistemi (`uint` vb.), 8.5 reflection, yeni varyantlar.
+  İlk adım hazır bekliyor: TulparLang K047 (u8..u64/f32 + `1u`/`2f` sonekleri) yerel `dil/sabit-genislik-tipler`
+  dalında 3 commit, main'in 16 commit gerisinde, push/PR yok. Birleşince `tpr_shader.py known_gaps()`'teki T3
+  silinir (kapı IYILESME der, Tuzaklar 8fc).
   *Kaynak:* DURUM §6 Faz 8 · FAZ8 · FABRIKA (ERTELE) · **İHTİYAÇ**
 
 ## S — Ses
@@ -274,12 +277,16 @@ temsil etmiyor.
   çalışma ağacı 458). **Kapandı 2026-12-04**: harita sonraki commit'lerle girdi, HEAD ile çalışma ağacı aynı
   (yerel CI "Özellik haritası taze" kapısı da ölçüyor).
   *Kaynak:* İnceleme · **ŞİMDİ** (tek commit)
-- [ ] **K2** Yerel CI "Faz 8 shader + yerleşim" KIRMIZI (2026-12-04): kurulu TulparLang v3.48.1'in lexer'ı sayı
+- [x] **K2** Yerel CI "Faz 8 shader + yerleşim" KIRMIZI (2026-12-04): kurulu TulparLang v3.48.1'in lexer'ı sayı
   soneklerini (`1u`, `2f`) reddediyor; `tests/assets/shader/cull.comp.tprs` (56) ve `mesh.frag.tprs` (156) bunları
   kullanıyor, `tools/tpr_shader.py` gramer kapısı "bilinen boşluk YOK — GERİLEME" diyor. Karar: ya TulparLang
   soneki kabul eder (shader dili için gerekli: `uint` sabitleri) ya `.tprs` kaynakları soneksiz yazılır + `known_gaps()`.
   Kapı gevşetilmez. (Aynı turda `tools/clang_syntax_check.sh`'ye eksik `third_party/ufbx` ve `third_party/kb`
-  include yolları eklendi — fbx.cpp / text_shape.cpp "başlık yok" diye kırmızıydı.)
+  include yolları eklendi — fbx.cpp / text_shape.cpp "başlık yok" diye kırmızıydı.) **Kapandı 2026-12-04**
+  (Tuzaklar 8fc): gerileme değildi. K047 (sonekler + u8..u64) yalnız TulparLang'in yerel `dil/sabit-genislik-tipler`
+  dalında, hiç birleşmemiş. 2026-11-23'teki "kapandı" ölçümü o daldan derlenmiş kardeş ikiliyle yapılmıştı. T3
+  `known_gaps()`'e geri döndü, sıkı şartla: soneksiz kopya sıfır hata ayrışmalı. Pozitif kontroller: bozuk satır →
+  KIRMIZI, K047 taklidi → 4 IYILESME. Faz 8 adımı kurulu v3.48.1 ile yeşil. K047'nin birleşmesi G14'te.
   *Kaynak:* yerel CI · **SIRADA**
 
 ---

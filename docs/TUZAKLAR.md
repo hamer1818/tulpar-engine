@@ -3008,3 +3008,21 @@ dokusuz kareyle bit-tam aynı; RTX 5080 — runtime'daki bağlama satırı kald�
 `tools/arayuz_kapi.sh` "malzeme dokusu" (deneme dokusu seç → Ctrl+S → sahnec gömer → aç+kaydet bayt-eşit; kontrol:
 PNG silinince sahnec durur ve editör "Doku yüklenemedi" der). **Kural:** editörde kaydedilmeyen bir seçim
 **seçici olarak durmaz** — ya sahneye girer ya kaldırılır; "yalnız önizleme" uyarısı bir düzeltme değil, bir borç kaydıdır.
+
+### 8fc. Kapı birleşmemiş bir daldan derlenmiş ikiliyle "iyileşme" ölçtü — boşluk kapandı sanıldı
+**Belirti (2026-12-04, yerel CI):** "Faz 8 shader + yerleşim" KIRMIZI: `tpr_shader.py --tulpar-parse` dört `.tprs`'te
+(`cull.comp`, `mesh.frag`, `vsm_mark.comp`, `vsm_request.comp`) "bilinen boşluk YOK — GERİLEME" dedi. TulparLang'in
+sözcükleyicisi sayı soneklerini (`1u`, `2f`) açık hatayla reddediyor.
+**Kök sebep:** 2026-11-23'te T3 (sayı sonekleri) `known_gaps()`'ten "TulparLang v3.47.0'da kapandı" diye çıkarılmıştı.
+O ölçüm, kapının ilk aradığı kardeş depodaki (`../Tulpar/tulpar`) ikiliyle yapıldı. O ikili, K047'nin (u8..u64 +
+sonekler) **yalnız yerel** `dil/sabit-genislik-tipler` dalından derlenmişti. K047 ne main'de ne bir sürümde: push yok, PR
+yok. Kardeş depo başka dala geçip yeniden derlenince "gerileme" göründü. Gerçekte dil hiç değişmemişti; yanlış olan
+motorun kaydıydı. Kapı ikilinin sürümünü basıyordu (`v3.47.0`), ama sürüm etiketi dalı söylemiyor.
+**Düzeltme:** T3 `known_gaps()`'e geri döndü, ama **kör beklenti olarak değil**. Sonekli dosya için kapı sonekleri
+silinmiş kopyayı da ayrıştırır ve sıfır hata ister. Sonek dışında herhangi bir bozulma yine GERİLEME'dir (pozitif kontrol:
+`cull.comp`'a bozuk satır → KIRMIZI). Sonek deseni onaltılıda yalnız `u`yu kabul eder: `0xFF`in son `F`'si onaltılı
+rakamdır, sonek sanılırsa kopya bozulur. İlk gevşek desen bunu yaptı ve `vsm_request`'te 26 yerine 25 sonek ölçüldü.
+K047 birleşince dört dosya IYILESME çıkar. Bu yol, sonekleri silip asıl ikiliye veren bir sarmalayıcıyla ölçüldü:
+4 iyileşme + "known_gaps() bayat" UYARISI.
+**Kural:** bir boşluğu "kapandı" diye kaydetmeden önce ölçümün **yayınlanmış** bir sürümle (PATH'teki `tulpar` ya da
+etiket) yapıldığını doğrula. Kardeş depodaki ikili bir geliştirme dalı olabilir.
