@@ -23,4 +23,22 @@ struct WindField {
 // (gurultudan bagimsiz, testlerde dogrudan kanitlanir).
 Vec2 sample_wind(const WindField &wind, float world_x, float world_z, float t);
 
+// --- Sahnenin ruzgari (H5, 2026-12-04) ---------------------------------------
+// Sahnedeki ruzgar bilesenlerinin TOPLAMI. Ruzgar bileseni KONUMSUZDUR (alan butun sahneyi kaplar); birden cok ruzgar
+// vektorel toplanir. Editor onizlemesi ve SceneRuntime AYNI kumeyi (scene_blob.hpp scene_wind_set) ve ayni ornekleyiciyi
+// kullanir: editorde gorulen surukleme oyunda da olur.
+constexpr uint32_t kWindSetMax = 8;
+struct WindSet {
+  WindField f[kWindSetMax];
+  uint32_t n = 0;
+  uint32_t dropped = 0; // kKWindSetMax'i asan ruzgar bileseni (SESSIZ degil: cagiran soyler)
+  // Yon normalize edilir; sifir yon ya da siddet <= 0 / sonlu olmayan deger ruzgar degildir (false, sayilmaz).
+  bool add(Vec2 direction, float strength, float gustiness, float gust_frequency, uint32_t seed);
+};
+// Toplam ruzgar vektoru (bos kume: 0).
+Vec2 sample_wind_set(const WindSet &w, float world_x, float world_z, float t);
+// Parcacigin yatay hizi ruzgar hizina bu oranla (1/s) yaklasir: v_xz += (ruzgar - v_xz) * min(1, k*dt). Sinirli (hiz
+// ruzgari asmaz), dt'ye kararli; 1.5/s = ~0.7 s'de farkin %63'u kapanir (duman/yaprak icin gozle secildi, 2026-12-04).
+constexpr float kParticleWindCoupling = 1.5f;
+
 } // namespace tulpar::engine::content

@@ -34,6 +34,7 @@
 #include <Jolt/Physics/Collision/CollideShape.h>
 #include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
 #include <Jolt/Physics/Collision/RayCast.h>
+#include <Jolt/Physics/Collision/ShapeCast.h>
 #include <Jolt/RegisterTypes.h>
 
 #if defined(_WIN32)
@@ -43,6 +44,7 @@
 #endif
 
 #include <atomic>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -814,6 +816,57 @@ bool Physics::raycast(Vec3 origin, Vec3 dir, float max_distance, RayHit *hit, Bo
     if (lock.Succeeded()) hit->normal = from_jph(lock.GetBody().GetWorldSpaceSurfaceNormal(res.mSubShapeID2, p));
   }
   return true;
+}
+
+namespace {
+// Supurmenin ortak govdesi: sekil cagiranin yigininda (embedded), ilk dokunus ClosestHit ile.
+bool shape_sweep(const JPH::PhysicsSystem &sys, const JPH::Shape &shape, Vec3 origin, Quat rot, Vec3 dir, float max_distance, RayHit *hit,
+                 BodyId ignore) {
+  if (hit) *hit = RayHit{};
+  if (!(max_distance > 0.0f) || !std::isfinite(max_distance)) return false;
+  const float len = length(dir);
+  if (!(len > 1e-8f) || !std::isfinite(len) || !std::isfinite(origin.x) || !std::isfinite(origin.y) || !std::isfinite(origin.z)) return false;
+  const JPH::Vec3 d = to_jph(dir * (1.0f / len)) * max_distance;
+  const JPH::RShapeCast cast = JPH::RShapeCast::sFromWorldTransform(&shape, JPH::Vec3::sReplicate(1.0f),
+                                                                     JPH::RMat44::sRotationTranslation(to_jph(rot), to_jph(origin)), d);
+  JPH::ShapeCastSettings ayar;
+  ayar.mReturnDeepestPoint = true; // baslangicta degiyorsa en derin nokta + gercek normal (yoksa eksen keyfi)
+  JPH::ClosestHitCollisionCollector<JPH::CastShapeCollector> toplayici;
+  const NotSensorLayer gorunur;
+  const JPH::IgnoreSingleBodyFilter haric(ignore.valid() ? JPH::BodyID(ignore.v) : JPH::BodyID());
+  sys.GetNarrowPhaseQuery().CastShape(cast, ayar, JPH::RVec3::sZero(), toplayici, {}, gorunur, haric);
+  if (!toplayici.HadHit()) return false;
+  if (hit) {
+    const JPH::ShapeCastResult &r = toplayici.mHit;
+    hit->body = BodyId{r.mBodyID2.GetIndexAndSequenceNumber()};
+    hit->distance = r.mFraction * max_distance;
+    hit->point = from_jph(JPH::Vec3(r.mContactPointOn2));
+    // mPenetrationAxis: 2. sekli (carpilan) ayirmak icin itme yonu = bizden ona; yuzey normali bize bakar -> ters.
+    const JPH::Vec3 ax = r.mPenetrationAxis;
+    hit->normal = ax.LengthSq() > 1e-12f ? from_jph(-ax.Normalized()) : Vec3{0, 0, 0};
+  }
+  return true;
+}
+} // namespace
+
+bool Physics::sphere_cast(Vec3 origin, Vec3 dir, float radius, float max_distance, RayHit *hit, BodyId ignore) const {
+  if (hit) *hit = RayHit{};
+  if (!impl_ || !(radius > 0.0f) || !std::isfinite(radius)) return false;
+  JPH::SphereShape kure(radius);
+  kure.SetEmbedded(); // yiginda: ref sayimi silmeye kalkmasin
+  return shape_sweep(impl_->system, kure, origin, Quat::identity(), dir, max_distance, hit, ignore);
+}
+bool Physics::box_cast(Vec3 origin, Vec3 dir, Vec3 half_extent, Quat rot, float max_distance, RayHit *hit, BodyId ignore) const {
+  if (hit) *hit = RayHit{};
+  if (!impl_ || !(half_extent.x > 0.0f) || !(half_extent.y > 0.0f) || !(half_extent.z > 0.0f) || !std::isfinite(half_extent.x) ||
+      !std::isfinite(half_extent.y) || !std::isfinite(half_extent.z))
+    return false;
+  const float ql = std::sqrt(rot.x * rot.x + rot.y * rot.y + rot.z * rot.z + rot.w * rot.w);
+  if (!(ql > 0.5f) || !std::isfinite(ql)) return false;
+  const Quat q{rot.x / ql, rot.y / ql, rot.z / ql, rot.w / ql};
+  JPH::BoxShape kutu(to_jph(half_extent)); // kose yaricapi kucuk kutuda yari kenara kirpilir (Jolt)
+  kutu.SetEmbedded();
+  return shape_sweep(impl_->system, kutu, origin, q, dir, max_distance, hit, ignore);
 }
 
 Vec3 Physics::position(BodyId id) const { return from_jph(impl_->system.GetBodyInterface().GetPosition(JPH::BodyID(id.v))); }

@@ -311,6 +311,14 @@ void prop_end() {
 }
 
 void prop_help(const char *text) { g_help = text; }
+void component_warning(const char *text) {
+  if (!text) return;
+  ImGui::PushTextWrapPos(0.0f); // dar Ozellikler panelinde (1280x720) kesilmesin, sarilsin
+  ImGui::PushStyleColor(ImGuiCol_Text, tone(Tone::Warn));
+  ImGui::TextWrapped(ICON_MD_WARNING "  %s", text);
+  ImGui::PopStyleColor();
+  ImGui::PopTextWrapPos();
+}
 void prop_label_tone(Tone t) { g_label_tone = t; }
 void prop_reserve_trailing(float w) { g_trailing_w = w > 0.0f ? w : 0.0f; }
 bool prop_row_drawn() { return g_row_drawn; }
@@ -917,7 +925,17 @@ bool draw_component_tree(const CreateMenuItem *items, uint32_t count, uint32_t e
     if (existing & (uint32_t)it.code) continue;
     if (filtering && !hierarchy_filter_match(it.label, filter)) continue;
     menu_label(it, buf, (uint32_t)sizeof buf);
-    if (ImGui::Selectable(buf)) {
+    // Oyunda etkisi olmayan bilesen soluk + ipucu (content::kSceneNotInGameMask,
+    // Tuzaklar 8ez): eklemeden ONCE bilinsin. Secilebilir kalir -- editorde duzenleme
+    // ve kayit calisiyor, yalniz oyuna gitmiyor.
+    const bool oyunda_yok = ((uint32_t)it.code & content::kSceneNotInGameMask) != 0;
+    if (oyunda_yok) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    const bool secildi = ImGui::Selectable(buf);
+    if (oyunda_yok) {
+      ImGui::PopStyleColor();
+      ImGui::SetItemTooltip("Oyunda henüz çalışmaz (yalnız editörde)");
+    }
+    if (secildi) {
       *chosen = (uint32_t)it.code;
       ret = true;
     }

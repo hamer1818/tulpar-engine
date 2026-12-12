@@ -62,7 +62,7 @@ yapi/tulpar-ext/                    (CMake hedefi engine_tulpar_ext, her derleme
 
 Dağıtım paketi (`tools/package.sh`) aynı dizini `<paket>/tulpar-ext/` olarak taşır — editör F5'te
 onu `<editör dizini>/tulpar-ext`'te arar. Ne konacağı bildirimden türetilir (`modules` +
-`link.<platform>.libs`; `android/` masaüstü paketine girmez). Paket kapısı, `tulpar` bulunduğunda,
+`link.<platform>.libs`; `android/` masaüstü paketine girmez — aşağıdaki **Android kiti**). Paket kapısı, `tulpar` bulunduğunda,
 paketlenmiş eklentiyle `engine_ilk_oyun`'u depo dışındaki geçici bir dizinde penceresiz 60 kare
 koşturur ve HUD fontunun **paketten** yüklendiğini ölçer (Tuzaklar 8cp); bir arşivi silinmiş
 kopyayla aynı oyunun link hatasında arşivi adıyla düşmesi pozitif kontroldür. CI'da **ve sürümde**
@@ -192,6 +192,33 @@ makinede `TULPAR_ENGINE_NO_VULKAN=1` ile koşar ve kurulum başarılı olursa k�
 kontrol: o değişken olmadan yerelde RTX 5080'de `Fail: 1`). ICD'siz makineler için `--gpusuz-izinli`
 bayrağı ve paket kapısının `gpusuz` kipi duruyor; CI'da ikisi de artık kullanılmıyor (`release.yml`'in
 Windows işi 2026-10-05'ten, #86, beri `ci.yml` ile aynı `tools/windows_kapilar.sh` betiğiyle tam kipte).
+
+
+### Android kiti: kurulu motorla APK (A7, 2026-12-12)
+
+`link.android` arşivleri (`android/<abi>/libtulpar_engine_android.a` + 12 `libengine_*.a`, ~100 MB/ABI) masaüstü
+paketine girmiyor; 2026-12-12'ye kadar yalnız kaynak ağacında `tools/build_bridge_android.sh` üretiyordu ve **kurulu
+editör APK üretemiyordu** (Windows PC, editör v0.36.34 + TulparLang v3.48.11: Warlords of Era emülatör APK'sı
+derlenemedi). TulparLang'in `tulpar-android-kit.tar.gz` + `tulpar update --android` (#495) düzeninin motor ikizi:
+
+| adım | nerede | ne |
+|---|---|---|
+| derle | `release.yml` `android_kit` işi | iki ABI, **sabit NDK 27.0.12077973** (`sdkmanager`, `source.properties` beyanı doğrulanır), `TULPAR_SURUM` arşive gömülür |
+| paketle | `tools/android_kiti_paketle.sh` | `tulpar-engine-android-kit.tar.gz` = `android/SURUM` (`Tulpar Engine <etiket>`) + `android/<abi>/lib<ad>.a`; arşiv listesi `tulpar-ext.json` `link.android.libs`'ten; eksik/boş/ar olmayan arşiv = hata (pozitif kontrol: tek arşivi eksik girdi kit **üretmez**) |
+| ölç | `tools/android_kiti_link_kapisi.sh` | **yayınlanacak kit baytları** kurulu bir `tulpar-ext` gibi açılır, yayınlanmış `tulpar` + TulparLang kitiyle `engine_ilk_oyun` iki ABI'de linklenir (`libtulpargame.so`); pozitif kontrol: kit çıkarılınca aynı derleme `-ltulpar_engine_android` aranarak **düşer** |
+| yayınla | `toplama` → `yayin` | kit SHA256SUMS'a girer; `toplama` `needs: [linux, macos, windows, android_kit]` — masaüstü testleri kırmızıysa kit de yayınlanmaz |
+| kur | `engine_editor --guncelleme android` | çalışan sürümün kiti `<kurulum>/tulpar-ext/android/`'a; özet doğrulanır, açılır, `SURUM` = çalışan sürüm ve 26 arşivin tamamı (ar başlığıyla) denetlenir — **eksik dosya ya da başka sürüm = ret, eski kit yerinde** |
+| yenile | editör içi güncelleme (`--guncelleme kur` + pencere) | kit kuruluysa yeni sürümün kiti de iner ve doğrulanır; **kit inmeden hiçbir dosya değişmez**, kit taşıması `DOSYALAR.txt`'den önce, düşerse paket de geri alınır (motor yeni, kit eski kalmaz) |
+
+NDK iki tane, bilerek: kit **eski** sabit NDK'yla derlenir (eski NDK'nın arşivi yeni NDK'nın libc++'ıyla linklenir:
+27.0 kit + NDK 30 link ölçüldü), link kapısı TulparLang runtime'ının derlendiği koşucu NDK'sıyla koşar. TulparLang
+v3.48 runtime'ı NDK 30'un libc++'ını istiyor (`std::__ndk1::__hash_memory`): NDK 27 / 28 ile link **düşer**
+(2026-12-12, yerel, TulparLang v3.48.1) — kullanıcının NDK'sı en az TulparLang'inki kadar yeni olmalı, motor kiti
+bir alt sınır getirmez. Ölçüldü (2026-12-12, Ryzen 9800X3D yerel): iki ABI derlemesi 79 s (16 çekirdek, soğuk),
+kit 46 016 913 B (26 arşiv), kurulum (`--guncelleme android`, file://) 2,6 s, link kapısı 4,9 s. Kapılar
+`engine_tests updater_android_kit_*` (docs/GUNCELLEME.md "Android kiti"). AppImage kipinde kit kurulmaz (paket
+salt okunur; Linux'ta kaynaktan `tools/build_bridge_android.sh`). Windows'ta paketleme yolu (`package_apk.sh`:
+bash + NDK) ayrı bir iş (YAPILACAKLAR A8).
 
 ## 3. Sözleşme
 
@@ -1026,9 +1053,9 @@ bölüm yorumlarına göre):
 | anlık-kip arayüz | 14 | `ui_begin`/`ui_end`, tema, etkin/pasif, panel, etiket, **düğme**, **onay kutusu**, **kaydırıcı**, basılı mı, tıklama sayacı, pencersiz doğrulama için **enjekte tıklama**, **yazı sığdırma sayaçları** (küçültülen / kırpılan) |
 | kalıcı kayıt | 10 | dosya bağla, yol, sayı/metin yaz-oku, var mı, diske yaz, temizle, sayı |
 | sahne sıcak yeniden yükleme | 6 | izlemeyi aç, yenilendi mi (bir kez), yenileme sayısı, yol, dosya kopyala, dosya değişim zamanı |
-| arayüz resmi | 5 | `eng_image_load` (PNG/JPG → **sRGB** doku, mip yok, sabit 32 yuva, aynı yol aynı tutamaç, tavan dolunca -1 + sayaç), `eng_image` / `eng_image_uv` (HUD sırasında; renk tint çarpanı, atlas hücresi uv ile; opak resim + alfa 255 harmanlamasız yoldan), `eng_image_w/h` — HudCmd tür 2, renderer değişmedi (M1, 2026-10-09; `bridge_ui_image_draws_srgb_png_like_rect`: resim ile aynı renkli dikdörtgen piksel piksel aynı ton) |
-| ses | 13 | cihaz aç/kapat/durum/arka uç, klip yükle (WAV/FLAC/MP3; mono kaynak **mono** saklanır — 2026-10-09, M2: SFX arena payı yarıya iner, `bridge_mono_wav_stays_mono_clip_same_peak`), sentetik ton, çal, bip, durdur, hepsini durdur, ana seviye, **tek sesin seviyesi** (`eng_audio_gain` / `ses_kazanc`, rampalı; M3), çalan ses, tepe genlik — klip tavanı 128 (M3, 2026-10-09; `bridge_clip_pool_128_and_voice_gain_halves_peak`) |
-| sorgular: ışın + yakınlık | 13 | `eng_raycast` (+ nokta / normal / çarpılan köprü varlığı / çarpılan sahne varlığı), **küre örtüşmesi** (yakından uzağa sıralı), en yakın |
+| arayüz resmi | 11 | **döndürme / pivot / ayna** `eng_image_rot`, `eng_image_cell_rot` (F3, §12.1); 9 dilim, ızgara + hücre, titretme; `eng_image_load` (PNG/JPG → **sRGB** doku, mip yok, sabit 32 yuva, aynı yol aynı tutamaç, tavan dolunca -1 + sayaç), `eng_image` / `eng_image_uv` (HUD sırasında; renk tint çarpanı, atlas hücresi uv ile; opak resim + alfa 255 harmanlamasız yoldan), `eng_image_w/h` — HudCmd tür 2, renderer değişmedi (M1, 2026-10-09; `bridge_ui_image_draws_srgb_png_like_rect`: resim ile aynı renkli dikdörtgen piksel piksel aynı ton) |
+| ses | 14 | cihaz aç/kapat/durum/arka uç, klip yükle (WAV/FLAC/MP3; mono kaynak **mono** saklanır — 2026-10-09, M2: SFX arena payı yarıya iner, `bridge_mono_wav_stays_mono_clip_same_peak`), sentetik ton, çal, bip, durdur, hepsini durdur, ana seviye, **tek sesin seviyesi** (`eng_audio_gain` / `ses_kazanc`, rampalı; M3), **tek sesin perdesi** (`eng_audio_pitch` / `ses_perde`, S1; §28), çalan ses, tepe genlik — klip tavanı 128 (M3, 2026-10-09; `bridge_clip_pool_128_and_voice_gain_halves_peak`) |
+| sorgular: ışın + yakınlık + süpürme | 15 | **küre / kutu süpürme** `eng_sphere_cast`, `eng_box_cast` (F2, §29); `eng_raycast` (+ nokta / normal / çarpılan köprü varlığı / çarpılan sahne varlığı), **küre örtüşmesi** (yakından uzağa sıralı), en yakın |
 | navmesh (blob'daki bake) | 13 | bake var mı, poligon sayısı, yol iste, yol kısmi mi, yol noktaları, **en yakın nokta** (mesh dışındaki konumu yapıştır), **doğru görüş** (`raycast` + çarpma parametresi) |
 | çarpışma olayları | 13 | sayı, düşen, iki taraf (köprü id + sahne dizini), temas noktası, normal, şiddet — kuyruk |
 | tetik olayları | 7 | sayı, düşen, bölge ve giren/çıkan (köprü id + sahne dizini), girdi mi — kuyruk, **belirlenimli sıra** |
@@ -1492,6 +1519,30 @@ kıpırdamaz. Düşük alfalı geniş yumuşak geçişlerde (ışıltı, gölge)
   37 → 13 px. Ortalama ton değişmiyor (46.284 → 46.298). Varsayılan bayt bayt aynı, resmin dışı aynı.
   Kontrol: titretmesiz koşu ≥ 12 px.
 
+### 12.1 Resim döndürme / pivot / ayna (2026-12-04, F3)
+
+| Tulpar (TR / EN) | köprü | ne yapar |
+|---|---|---|
+| `resim_dondur(r, x, y, w, h, aci, renk)` / `image_rotate_e` | `eng_image_rot` | merkez etrafında döndürür (derece, ekranda **saat yönü**) |
+| `resim_ayna(r, x, y, w, h, ayna, renk)` / `image_flip_e` | `eng_image_rot` | ayna: 1 yatay (sola bakan karakter), 2 dikey, 3 ikisi |
+| `resim_ciz_don(r, x, y, w, h, aci, pivot_u, pivot_v, ayna, renk)` / `image_draw_rot_e` | `eng_image_rot` | pivot kutuya göreli: 0.5,0.5 merkez, 0,0 sol üst köşe; 0..1 dışı da olur (yörünge) |
+| `resim_hucre_don(r, i, x, y, w, h, aci, pivot_u, pivot_v, ayna, renk)` / `image_cell_rot_e` | `eng_image_cell_rot` | atlas hücresi (`resim_izgara`) aynı kurallarla |
+
+- Ayna dönmeden **önce**, resmin kendi eksenlerinde uygulanır (UV takası).
+- Açı 0 + ayna 0, `resim_ciz` / `resim_hucre` ile **bayt bayt aynı** yoldan çizilir.
+- Renderer dörtgeni pivot etrafında döndürür (`Renderer::ui_quad_rot`). Opak öne alma, atlas gruplama ve tam ekran
+  denetimi döndürülmüş şeklin **sınır kutusunu** kullanır (TUZAKLAR 8fh).
+- **Kırpma** (`kirp_ac`): döndürülmüş dörtgen eksen hizalı kutuyla kesilemez, çünkü kesit çokgen olur. Tamamen dışarıda
+  kalan çizilmez. Kutuyu **kısmen** aşan kesilmeden çizilir, `kirpma_sayaci(2)` sayar ve oturumda bir kez log düşer.
+- Sonlu olmayan açı / pivot ya da 0..3 dışı ayna HATA verir, çizim olmaz.
+- Kapı `bridge_ui_image_rotate_pivot_flip` (piksel, penceresiz) şunları ölçer:
+  - 0/360 derece bayt bayt aynı; 90 derece saat yönü (ters yön kontrol).
+  - Ayna 1/2/3; pivot (0,0); 45 derecede köşe boş, baklava ucu dolu.
+  - Harmanlı dikdörtgenin önünde opak döndürülmüş resim üstte; atlas gruplamada sıra korunur.
+  - Kırpma sayaçları; üç hata yolu.
+  - Bozmalar: döndürülmemiş kutu (öne alma 1, gruplama 1 kontrol) ve ters dönüş yönü (3 kontrol) kırmızı.
+- Tulpar tarafı: `engine_bridge.test.tpr` "resim dondur" (TR + EN sarmalayıcılar; geçersiz ayna ve ızgarasız hücre HATA).
+
 
 ## 13. 3B ses ve HRTF (2026-11-04)
 
@@ -1904,3 +1955,155 @@ yazi("سلام عليكم", 40, 30, 2.0, BEYAZ);
 Sınırlar: "…" ile kısaltma (sığmayan widget etiketi) kod noktası sınırında keser ve eski fontu kullanır — RTL metinde
 yanlış uçtan keser; satır kırma yok; editör (ImGui) bağlı değil. Kapı `bridge_text_table_shapes_arabic` (sayaçlar +
 eski fontun '?' sayacına shaping'li çizimin bir şey eklemediği + piksel genişliği), `shaping_rtl_paragraph_word_order`.
+
+## 24. Rüzgâr — `eng_wind` (H5, 2026-12-04)
+
+Sahnedeki rüzgâr bileşenleri (konumsuz, bütün sahneyi kaplar; birden çoğu vektörel toplanır, en fazla 8) iki yerde
+tüketilir: `SceneRuntime` parçacıkların yatay hızını rüzgâr hızına yaklaştırır (`kParticleWindCoupling` 1,5/s; hız
+rüzgârı aşmaz) ve betik aynı alanı aynı anda okur:
+
+```tulpar
+if (ruzgar(x, z)) {          // eng_wind: false = sahnede rüzgâr yok (vektör 0)
+    let vx = ruzgar_x();     // m/s, yatay (eng_wind_x / eng_wind_z)
+    let vz = ruzgar_z();
+}
+```
+
+Sıfır yönlü ya da şiddeti 0 olan rüzgâr etkisizdir; sahne yüklenirken köprü bunu HATA olarak basar (editör kartı da
+söyler). Editör önizlemesi aynı kümeyi (`scene_wind_set_of(SceneDesc)`) kullanır, oyunun kümesiyle bit-tam aynı alan
+(`scene_wind_editor_and_game_see_the_same_field`). Yok: bitki/yaprak vertex animasyonu (rüzgârın görsel tüketicisi
+yalnız parçacıklar). Kapılar: `tests/test_wind.cpp`, `bridge_runs_a_scripted_game_headless` (`teng_wind`),
+`tools/arayuz_kapi.sh` "rüzgar" (önizlemede parçacık ağırlık merkezi rüzgâr yönüne kayar; bağlantı kaldırılınca iki ekran
+aynı → KIRMIZI ölçüldü).
+
+## 25. Betikten parçacık — `eng_particle_*` (G3, 2026-12-04)
+
+Parçacığın **görünüşü editörde** tasarlanır (varlığa Parçacık bileşeni: renk, ömür, hız, alt yayıcı); betik yalnız
+**ne zaman, nerede, ne kadar** der. Ayrı bir "betik yayıcısı" yok: görünüşü betikte sayılarla kurmak "belge okumadan,
+fareyle" ilkesini bozardı. Yoğunluğu 0 kaydedilen yayıcı kendiliğinden hiç yaymaz, yalnız patlatılır.
+
+```tulpar
+let k = sahne_bul("kivilcim");
+parcacik_patlat(k, 30);                    // varlığın şu anki yerinde, bir anda (eng_particle_burst)
+parcacik_patlat_konum(k, 30, x, y, z);     // verilen dünya noktasında (çarpma noktası) (eng_particle_burst_at)
+parcacik_yogunluk(k, 0.0);                 // sürekli yaymayı sustur; eksi değer sahnedekine döndürür (eng_particle_rate)
+let n = parcacik_sayisi();                 // canlı parçacık (sahne + betik, tek havuz) (eng_particle_alive)
+```
+
+- Patlatma gerçekten doğanların sayısını döndürür: havuz (4096) dolunca az doğar, sahne başına bir kez **UYARI** basılır
+  ve `SceneRuntimeStats::particles_burst_dropped` sayar.
+- Parçacık bileşeni olmayan varlık, 1..havuz dışı sayı, NaN hız: **HATA** + 0.
+- Patlatma sahnenin kalıcı üretecini kullanır: aynı betik + aynı adımlar = bit-tam aynı parçacıklar
+  (`scene_particles_burst_is_deterministic`).
+- Hız ezmesi ve sayaçlar sahne yeniden yüklenince kalkar.
+- Editör: "Davranış ekle" → **Çarpınca parçacık patlat** hazırı (`BetikSablon::Patlat`). Nesnede Parçacık kartı yoksa
+  editör kıvılcım görünüşüyle, yoğunluk 0 ekler (`betik_sablon_varlik_hazirla`). Hazır `hiz < EN_AZ` temasları eler:
+  üstünde duran gövde her kare ~0 hızla temas üretir (motor tekilleştirmez, §7.9).
+
+Kapılar: `tests/test_particle_script.cpp` (renk/konum sahneden, yoğunluk 0 → hiç doğmaz, hız ezmesi, havuz dolu; ezme
+satırı kaldırılınca KIRMIZI ölçüldü), `bridge_runs_a_scripted_game_headless` (`teng_particle_*`, hatalı çağrı başına bir
+HATA), `tools/arayuz_kapi.sh` "hazirlar" (editörde hazır seçilir → kart eklenir → oyunda 25 parçacık; kontrol: eşik 100
+→ 0). Yok: derlenmiş oyunda parçacıklar hâlâ küp çiziliyor (G2).
+
+## 26. Büyük HUD metni SDF'le — kendiliğinden (G8, 2026-12-04)
+
+Betik için yeni çağrı yok: `eng_text(s, x, y, olcek, renk)` **ölçek ≥ 1,5** iken metni aynı yazı tipinin SDF atlasıyla
+çizer (başlık, skor, geri sayım). Altında bitmap atlas kalır: 1x'te SDF'in kazancı yok. HUD fontu ekran
+yüksekliğinden ölçeklenir (1080p'de 28 px, 200 px headless'te 12 px), bu yüzden büyük başlık bitmap büyütmesiyle
+bulanıklaşıyordu. Ölçüldü (RTX 5080, 2026-12-04, `bridge_large_text_draws_sharp_with_sdf`): "BOS" ölçek 6'da
+kenar/dolu piksel oranı SDF 0,535, bitmap 10,0. `eng_text_width` aynı kuralla ölçer: iki yolda genişlik aynı
+(130,4 px), ortalanan başlık kaymaz.
+
+- Atlas init'te kurulur (kare içinde arenadan ayırmak yasak): 32 px, 8 px pay, 1024². Kurulum stb'nin glif başına
+  SDF hesabı yüzünden ~55 ms (236 glif, masaüstü CPU). Bu yüzden **disk önbelleği** var:
+  `<PSO önbellek dizini>/sdf_<anahtar>.bin` (anahtar: TTF içeriği + ayarlar). Sonraki açılış diskten 1,4–2,5 ms.
+  Bozuk ya da kısa dosya reddedilir ve yeniden yazılır. PSO önbelleği kapalıysa (`TULPAR_ENGINE_PSO_CACHE=0`) atlas
+  her açılışta kurulur. Telefonda ilk açılış süresi ÖLÇÜLMEDİ.
+- `TULPAR_ENGINE_SDF_TEXT=0` kapatır (pozitif kontrolün yolu). `eng_text_shaped_stat(3)`: SDF'le çizilen büyük metin
+  sayısı.
+- Shaping'li çeviri metni (§23) SDF'e girmez (kendi atlası). Eksik glif uyarısı iki atlası tek sayaçla sayar.
+- SDF boru hattı kurulamazsa bir kez UYARI basılır (`UiStats::sdf_reason`).
+
+Kapılar: `bridge_large_text_draws_sharp_with_sdf`: ölçek 1 SDF'e girmez, kapalıyken sayaç 0. Mutasyon: `ui_set_sdf`
+çağrısı kaldırılınca kapı KIRMIZI (dolu 0 / ara 10 135). Ayrıca `content_sdf_atlas_is_sharper_when_magnified` ve
+`renderer_ui_sdf_sampling_keeps_edge_sharp`.
+
+## 27. Sahne sisi oyunda — kendiliğinden (G5, 2026-12-04)
+
+Betik için yeni çağrı yok: editörün Dünya sekmesindeki sis (`.sahne` `sis` satırı) blob'a (v17) girer ve
+`eng_scene_load` onu açar. Eskiden sis yalnız editördeydi: blob'a girmiyordu ve editör onu ortam ışığını karıştırarak
+taklit ediyordu. Oyunda sis hiç yoktu (Tuzaklar 8fd).
+
+- Çizim `mesh.frag` / `mesh_vtfb.frag` `apply_fog`: ışımadan sonra, sRGB'den önce, doğrusal renkte. Editörün 16 türü
+  dört modelle çizilir: 0 doğrusal (başlangıç–bitiş), 1 üstel, 2 üstel kare, 3–15 yükseklik sisi (Inigo Quilez'in
+  analitik integrali; taban kotu + düşüş katsayısı). Güneşe bakan ışınlar sıcak renge kayar (saçılım çarpanı). Eşleme
+  tek fonksiyonda (`content::scene_world_fog`): editör önizlemesi ve oyun aynı.
+- Sis açıkken arka plan sis rengidir (sonsuz uzaklık tam sislidir): pencerede swapchain temizliği, penceresizde
+  offscreen temizliği, parlama açıkken HDR hedefi.
+- `eng_scene_unload` sisi kapatır: boş ekran ve sonraki bölüm sisi devralmaz. Sissiz sahne yüklemek de kapatır.
+- Kapalıyken shader rengi değiştirmez: sissiz sahnenin karesi bit-tam eskisidir (ölçüldü: kapalı sis + uçuk
+  parametreler 0 piksel fark).
+- TEST kancası (SPEC'te yok): `teng_debug_fog(what)`: 0 model, 1 yoğunluk, 2..4 renk.
+
+Ölçüldü (RTX 5080, 2026-12-04, `renderer_fog_fades_far_keeps_near`): doğrusal 10..40'ta yakın küre bit-tam aynı, uzak
+küre sis rengine %67 yaklaşır (beklenen %52–72, kürenin uzaklığından). Üstel 0,03'te uzak değişim yakınınkinin 4,9 katı.
+Yükseklik sisi taban 0'da uzak fark 84; taban −50'de (y=0'da yoğunluk a·e^−25) 0 piksel fark. Mutasyon: `apply_fog`
+çağrısı kaldırılınca 4 kontrol KIRMIZI. `bridge_scene_fog_reaches_game`: arka plan boş (56,79,96) → sisli
+(124,203,244) → boşaltınca yine (56,79,96); `apply_world`'den `set_fog` kaldırılınca KIRMIZI. Mali-G72'de maliyeti
+**ölçülmedi** (parça başına yaklaşık 20 ALU işlemi, dal kare başına tekdüze).
+
+## 28. Ses perdesi — `eng_audio_pitch` (S1, 2026-12-04)
+
+| Tulpar | EN | C | ne yapar |
+|---|---|---|---|
+| `ses_perde(id, perde)` | `voice_pitch(id, pitch)` | `teng_audio_pitch` | çalan TEK sesin çalma hızı oranı |
+
+- Perde 2 bir oktav ince ve iki kat kısa, 0,5 bir oktav kalın ve iki kat uzun. Sınır 0,1..4: dışı kenetlenir ve HATA
+  loglanır, NaN / ≤ 0 1 olur. Blok sınırında geçer (rampa yok). Bitmiş sesin id'si karıştırıcıda yok sayılır.
+- Sahnedeki ses bileşeninin perdesi (editör "Perde (hız)", `.sahne` `ses` satırının üçüncü sayısı) blob v19 ile oyuna
+  gelir. `eng_scene_load` / `eng_scene_sound_play` sesi o perdede başlatır (perde komutu çal komutundan hemen sonra
+  kuyruğa girer, ilk blok zaten o perdededir).
+- Ara değer doğrusal: ucuz, SFX için yeterli. Yüksek perdede örnek atlandığı için aliasing olur; müziği perdeyle
+  hızlandırmayın.
+- Perde 1'de çıkış eskisiyle bit-tam aynı (`audio_pitch_one_is_bit_identical`): perde kullanmayan oyunun sesi değişmez.
+- TEST kancası (SPEC'te yok): `teng_debug_audio_pitch(id)`, köprünün o sese son gönderdiği perde (ölü id 0).
+
+Örnek (motor sesi gaza göre):
+
+```tulpar
+let motor = cal(motor_klibi, 0.6, true);
+// her kare:
+ses_perde(motor, 0.8 + gaz * 0.9);
+```
+
+## 29. Süpürme — `eng_sphere_cast` / `eng_box_cast` (F2, 2026-12-04)
+
+| Tulpar | EN | C | ne yapar |
+|---|---|---|---|
+| `kure_supur(ox, oy, oz, dx, dy, dz, yaricap, uzaklik, atla)` | `sphere_cast` | `teng_sphere_cast` | küre süpürür |
+| `kutu_supur(ox, oy, oz, dx, dy, dz, yx, yy, yz, yaw, uzaklik, atla)` | `box_cast` | `teng_box_cast` | Y'de `yaw` derece dönük kutu süpürür |
+
+Işın "bir nokta geçer mi" sorusunu cevaplar, süpürme "bu kalınlıkta bir şey geçer mi" sorusunu: 1 m'lik aralıktan ışın
+geçer, 0,7 m yarıçaplı küre köşeye takılır. Kullanım: kılıç savurma (kutu), kalın mermi, kameranın duvara girmemesi (küre).
+
+- Dönüş, merkezin ilk dokunuşa kadar aldığı yoldur; -1 ıska, başlangıçta zaten değiyorsa 0.
+- Ayrıntı ışınla **aynı** okuyuculardan gelir (`isin_x/y/z`, `isin_nx/ny/nz`, `isin_id`, `isin_sahne`). "Son sorgu"
+  ışın da olabilir, süpürme de.
+  - Nokta dokunulan yüzeydedir, normal o yüzeyin bize bakan normalidir.
+- Tetik (sensör) gövdeleri ve `atla` gövdesi yok sayılır. Geçersiz yarıçap / yarı kenar / yön / mesafe / sonlu
+  olmayan açı HATA verir, -1 döner ve sonuç alanlarını sıfırlar (önceki isabet okunmaz).
+- Şekil yığında kurulur, Jolt'a ayırma yoktur (`physics_sphere_and_box_cast_sweep_known_geometry`: 200 süpürmede 0).
+  Kapanış satırı: `kapanis (sorgu): N supurme (kure/kutu), M isabet`.
+- Kapılar (RTX 5080 + lavapipe CI):
+  - `physics_sphere_and_box_cast_sweep_known_geometry` (sim) ve `bridge_sphere_box_cast_sweep` (köprü). Ölçülenler:
+    küre zemine 4,5 (ışın 5,0); kalın küre köşeye 4,0101 (hesap); kutu düz geçer, 45° takılır; `atla`; tetik; gömülü
+    başlangıç 0 ve normal yukarı.
+  - Bozmalar kırmızı: ters normal, yok sayılan kutu dönüşü, unutulan `atla` filtresi.
+  - Tulpar `engine_bridge.test.tpr` "supurme".
+- Bugün yalnız küre ve kutu var. Kapsül, üçgen mesh ve heightfield çarpıştırıcı YAPILACAKLAR F2'de açık.
+
+```tulpar
+// kilic: oyuncunun onunden 1.2 m, 0.6 x 0.4 x 0.1 kutu, bakis yonunde
+float d = kutu_supur(x, y + 1.0, z, ileri_x, 0, ileri_z, 0.6, 0.4, 0.1, aci, 1.2, oyuncu);
+if (d >= 0.0 && isin_id() != 0) { hasar_ver(isin_id()); }
+```

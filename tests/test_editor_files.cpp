@@ -668,3 +668,59 @@ ENGINE_TEST(editor_kaynak_eklenemedi_nedenini_soyler) {
   app::editor_add_asset_neden(d, "x.gltf", neden, sizeof neden);
   CHECK(std::strstr(neden, "256") != nullptr);
 }
+
+// E6: isletim sisteminden birakilan goruntu / ses projeye KOPYALANIR (kaynak yerinde kalir). Ayni icerik yeniden kullanilir,
+// ayni adli FARKLI dosya ezilmez ("_2"), uzun ad tavana (ses klibi 32) UTF-8 harf sinirinda kisaltilir, uzanti korunur;
+// bosluk '_' olur. Tur sinifi buyuk/kucuk harf duyarsiz. KONTROL: farkli icerik gercekten farkli dosyaya gider (ilk dosya ayni kalir).
+ENGINE_TEST(editor_dosya_ice_aktar_with_control) {
+  using app::BirakTuru;
+  CHECK(app::editor_birak_turu("/a/b/Zemin.PNG") == BirakTuru::Goruntu && app::editor_birak_turu("x.jpeg") == BirakTuru::Goruntu);
+  CHECK(app::editor_birak_turu("C:\\s\\Ruzgar.WAV") == BirakTuru::Ses && app::editor_birak_turu("m.mp3") == BirakTuru::Ses &&
+        app::editor_birak_turu("m.flac") == BirakTuru::Ses);
+  CHECK(app::editor_birak_turu("ev.GLTF") == BirakTuru::Model && app::editor_birak_turu("a.tpr") == BirakTuru::Betik);
+  CHECK(app::editor_birak_turu("not.txt") == BirakTuru::Yok && app::editor_birak_turu("ogg.ogg") == BirakTuru::Yok &&
+        app::editor_birak_turu("png") == BirakTuru::Yok && app::editor_birak_turu("") == BirakTuru::Yok);
+  char kok[512], kay[700], proje[700], y[900], rel[128], err[400];
+  CHECK(test::tmp_mkdir(kok, sizeof kok, "dosya_aktar"));
+  std::snprintf(kay, sizeof kay, "%s/kaynak", kok);
+  std::snprintf(proje, sizeof proje, "%s/proje", kok);
+  CHECK(platform::fs_mkdir_p(kay) && platform::fs_mkdir_p(proje));
+  auto yaz = [](const char *p, const char *m) { if (std::FILE *f = std::fopen(p, "wb")) { std::fputs(m, f); std::fclose(f); } };
+  auto oku = [](const char *p, char *o, size_t n) { o[0] = 0; if (std::FILE *f = std::fopen(p, "rb")) { o[std::fread(o, 1, n - 1, f)] = 0; std::fclose(f); } };
+  char p[1100], ic[64];
+  // Ilk kopya: bosluk '_' olur, dokular/ yaratilir, kaynak yerinde.
+  std::snprintf(y, sizeof y, "%s/Tas Zemin.png", kay); yaz(y, "BIR");
+  bool ayni = true;
+  CHECK(app::editor_dosya_ice_aktar(y, proje, "dokular", rel, sizeof rel, &ayni, err, sizeof err) && !ayni && !std::strcmp(rel, "dokular/Tas_Zemin.png"));
+  std::snprintf(p, sizeof p, "%s/%s", proje, rel); oku(p, ic, sizeof ic); CHECK(!std::strcmp(ic, "BIR"));
+  oku(y, ic, sizeof ic); CHECK(!std::strcmp(ic, "BIR"));
+  // Ayni icerik tekrar: yeniden kullanilir, yeni dosya yok.
+  CHECK(app::editor_dosya_ice_aktar(y, proje, "dokular", rel, sizeof rel, &ayni, err, sizeof err) && ayni && !std::strcmp(rel, "dokular/Tas_Zemin.png"));
+  std::snprintf(p, sizeof p, "%s/dokular/Tas_Zemin_2.png", proje); CHECK(::access(p, F_OK) != 0);
+  // KONTROL: ayni ad, FARKLI icerik -> "_2"; ilk dosya ezilmez.
+  yaz(y, "IKI");
+  CHECK(app::editor_dosya_ice_aktar(y, proje, "dokular", rel, sizeof rel, &ayni, err, sizeof err) && !ayni && !std::strcmp(rel, "dokular/Tas_Zemin_2.png"));
+  std::snprintf(p, sizeof p, "%s/dokular/Tas_Zemin.png", proje); oku(p, ic, sizeof ic); CHECK(!std::strcmp(ic, "BIR"));
+  std::snprintf(p, sizeof p, "%s/dokular/Tas_Zemin_2.png", proje); oku(p, ic, sizeof ic); CHECK(!std::strcmp(ic, "IKI"));
+  // Ses klibi tavani 32: "sesler/" + uzun Turkce ad kisaltilir, uzanti kalir, UTF-8 harfi bolunmez. Ad, kok tavaninin (20 bayt)
+  // 'c'nin (2 bayt) ORTASINA dusecegi sekilde secildi: geri adim olmasa yarim harf kalirdi.
+  std::snprintf(y, sizeof y, "%s/R\xC3\xBCzgar\xC4\xB1n u\xC4\x9Fultus\xC3\xA7u gece.wav", kay); yaz(y, "RIFF");
+  char srel[32];
+  CHECK(app::editor_dosya_ice_aktar(y, proje, "sesler", srel, sizeof srel, &ayni, err, sizeof err));
+  const size_t sl = std::strlen(srel);
+  CHECK(sl <= 31 && sl > 12 && !std::strncmp(srel, "sesler/R", 8) && !std::strcmp(srel + sl - 4, ".wav"));
+  CHECK(!std::strcmp(srel, "sesler/R\xC3\xBCzgar\xC4\xB1n_u\xC4\x9Fultus.wav"));
+  bool utf8_tam = true; // kesilen yerden once tamamlanmamis cok baytli harf yok
+  for (size_t i = 0; i + 4 < sl; i++) {
+    const unsigned char c = (unsigned char)srel[i];
+    const int uz = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1;
+    for (int k = 1; k < uz; k++) utf8_tam = utf8_tam && i + (size_t)k < sl - 4 && (((unsigned char)srel[i + k]) & 0xC0) == 0x80;
+  }
+  CHECK(utf8_tam);
+  std::snprintf(p, sizeof p, "%s/%s", proje, srel); oku(p, ic, sizeof ic); CHECK(!std::strcmp(ic, "RIFF"));
+  // Yok olan kaynak / bos alt dizin reddedilir.
+  std::snprintf(y, sizeof y, "%s/yok.png", kay);
+  CHECK(!app::editor_dosya_ice_aktar(y, proje, "dokular", rel, sizeof rel, &ayni, err, sizeof err) && std::strstr(err, "bulunamad"));
+  CHECK(!app::editor_dosya_ice_aktar(y, proje, "", rel, sizeof rel, &ayni, err, sizeof err));
+  std::printf("    [bilgi] dosya ice aktar: bosluk->_, ayni icerik yeniden, farkli icerik _2, uzun ses adi -> %s\n", srel);
+}

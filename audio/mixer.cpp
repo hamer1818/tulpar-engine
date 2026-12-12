@@ -14,22 +14,24 @@ bool Mixer::push(const Command &c) {
   return true;
 }
 
-VoiceHandle Mixer::play(const Clip *clip, float gain, bool loop) {
+VoiceHandle Mixer::play(const Clip *clip, float gain, bool loop, float pitch) {
   if (!clip || !clip->has_data()) return VoiceHandle{};
   // Yuva secimi uretici tarafinda (yuva "gen" ile dogrulanir; tuketici eski
   // nesil komutu yok sayar). Dolu havuzda en eski yuva geri kazanilir.
   const uint32_t slot = alloc_cursor_++ % kVoices;
   const uint32_t gen = ++next_gen_[slot];
-  Command c{Cmd::Play, (uint8_t)slot, (uint8_t)(loop ? 1 : 0), 0, gen, gain, clip, SpatialParams{}};
+  if (!(pitch > 0.0f)) pitch_rejected_.fetch_add(1, std::memory_order_relaxed);
+  Command c{Cmd::Play, (uint8_t)slot, (uint8_t)(loop ? 1 : 0), 0, gen, gain, clip, SpatialParams{}, clamp_pitch(pitch)};
   if (!push(c)) return VoiceHandle{};
   return VoiceHandle{(gen << 8) | slot};
 }
 
-VoiceHandle Mixer::play_3d(const Clip *clip, const SpatialParams &sp, float gain, bool loop) {
+VoiceHandle Mixer::play_3d(const Clip *clip, const SpatialParams &sp, float gain, bool loop, float pitch) {
   if (!clip || !clip->has_data()) return VoiceHandle{};
   const uint32_t slot = alloc_cursor_++ % kVoices;
   const uint32_t gen = ++next_gen_[slot];
-  Command c{Cmd::Play3D, (uint8_t)slot, (uint8_t)(loop ? 1 : 0), 0, gen, gain, clip, sp};
+  if (!(pitch > 0.0f)) pitch_rejected_.fetch_add(1, std::memory_order_relaxed);
+  Command c{Cmd::Play3D, (uint8_t)slot, (uint8_t)(loop ? 1 : 0), 0, gen, gain, clip, sp, clamp_pitch(pitch)};
   if (!push(c)) return VoiceHandle{};
   return VoiceHandle{(gen << 8) | slot};
 }
@@ -43,6 +45,13 @@ void Mixer::stop(VoiceHandle v) {
 void Mixer::set_gain(VoiceHandle v, float gain) {
   if (!v.valid()) return;
   Command c{Cmd::Gain, (uint8_t)(v.id & 0xFF), 0, 0, v.id >> 8, gain, nullptr, SpatialParams{}};
+  push(c);
+}
+
+void Mixer::set_pitch(VoiceHandle v, float pitch) {
+  if (!v.valid()) return;
+  if (!(pitch > 0.0f)) pitch_rejected_.fetch_add(1, std::memory_order_relaxed);
+  Command c{Cmd::Pitch, (uint8_t)(v.id & 0xFF), 0, 0, v.id >> 8, 0, nullptr, SpatialParams{}, clamp_pitch(pitch)};
   push(c);
 }
 
@@ -105,7 +114,7 @@ void Mixer::render(float *out, uint32_t frames) {
     case Cmd::Play:
     case Cmd::Play3D: {
       Voice &v = voices_[c.slot];
-      v.clip = c.clip; v.pos = 0; v.gain = c.gain; v.loop = c.loop != 0; v.active = true; v.gen = c.gen;
+      v.clip = c.clip; v.pos = 0; v.frac = 0; v.step = pitch_step(c.pitch); v.gain = c.gain; v.loop = c.loop != 0; v.active = true; v.gen = c.gen;
       v.spatial = (c.cmd == Cmd::Play3D);
       v.sp = c.sp;
       v.lp_l = 0; v.lp_r = 0;
@@ -118,6 +127,9 @@ void Mixer::render(float *out, uint32_t frames) {
     case Cmd::Stop: if (voices_[c.slot].gen == c.gen) voices_[c.slot].active = false; break;
     case Cmd::Gain:
       if (voices_[c.slot].gen == c.gen) voices_[c.slot].gain = c.gain;
+      break;
+    case Cmd::Pitch:
+      if (voices_[c.slot].gen == c.gen) voices_[c.slot].step = pitch_step(c.pitch);
       break;
     case Cmd::Spatial:
       if (voices_[c.slot].gen == c.gen) { voices_[c.slot].sp = c.sp; voices_[c.slot].spatial = true; }
@@ -169,10 +181,9 @@ void Mixer::render(float *out, uint32_t frames) {
       for (uint32_t f = 0; f < frames; f++) {
         if (v.pos >= cl.frames) {
           if (!v.loop) { v.active = false; break; }
-          v.pos = 0;
+          v.pos %= cl.frames; // perde > 1 sonu asabilir; perde 1'de pos == frames -> 0 (eskisi gibi)
         }
-        const uint64_t si = v.pos * cl.channels;
-        float m = (cl.channels == 1 ? cl.at(si) : 0.5f * (cl.at(si) + cl.at(si + 1))) * gk;
+        float m = tap_mono(cl, v) * gk;
         if (oc < 1.0f) { v.lp_l += oc * (m - v.lp_l); m = v.lp_l; } else { v.lp_l = m; }
         v.h.hist[v.h.w & (hrtf::kHist - 1)] = m;
         v.h.w++;
@@ -189,7 +200,7 @@ void Mixer::render(float *out, uint32_t frames) {
         out[f * ch + 1] += R;
         for (uint32_t c = 2; c < ch; c++) out[f * ch + c] += 0.5f * (L + R);
         if (v.h.primed) gk += dg;
-        v.pos++;
+        advance(v);
       }
       v.h.cur = nc;
       v.h.primed = true;
@@ -210,10 +221,9 @@ void Mixer::render(float *out, uint32_t frames) {
       for (uint32_t f = 0; f < frames; f++) {
         if (v.pos >= cl.frames) {
           if (!v.loop) { v.active = false; break; }
-          v.pos = 0;
+          v.pos %= cl.frames; // perde > 1 sonu asabilir; perde 1'de pos == frames -> 0 (eskisi gibi)
         }
-        const uint64_t si = v.pos * cl.channels;
-        const float mono = cl.channels == 1 ? cl.at(si) : 0.5f * (cl.at(si) + cl.at(si + 1));
+        const float mono = tap_mono(cl, v);
         float L = mono * gl, R = mono * gr;
         if (cl_coef < 1.0f) { v.lp_l += cl_coef * (L - v.lp_l); L = v.lp_l; } else { v.lp_l = L; }
         if (cr_coef < 1.0f) { v.lp_r += cr_coef * (R - v.lp_r); R = v.lp_r; } else { v.lp_r = R; }
@@ -221,7 +231,7 @@ void Mixer::render(float *out, uint32_t frames) {
         out[f * ch + 1] += R;
         for (uint32_t c = 2; c < ch; c++) out[f * ch + c] += 0.5f * (L + R);
         gl += dl; gr += dr;
-        v.pos++;
+        advance(v);
       }
       v.cur_l = tl; v.cur_r = tr;
       continue;
@@ -236,14 +246,13 @@ void Mixer::render(float *out, uint32_t frames) {
       for (uint32_t f = 0; f < frames; f++) {
         if (v.pos >= cl.frames) {
           if (!v.loop) { v.active = false; break; }
-          v.pos = 0;
+          v.pos %= cl.frames; // perde > 1 sonu asabilir; perde 1'de pos == frames -> 0 (eskisi gibi)
         }
-        const uint64_t si = v.pos * cl.channels;
-        const float mono = cl.channels == 1 ? cl.at(si) : 0.5f * (cl.at(si) + cl.at(si + 1));
+        const float mono = tap_mono(cl, v);
         float m = mono * gm;
         if (coef < 1.0f) { v.lp_l += coef * (m - v.lp_l); m = v.lp_l; } else { v.lp_l = m; }
         for (uint32_t c = 0; c < ch; c++) out[f * ch + c] += m;
-        v.pos++;
+        advance(v);
       }
       v.cur_l = gm; v.cur_r = gm;
       continue;
@@ -257,17 +266,16 @@ void Mixer::render(float *out, uint32_t frames) {
     for (uint32_t f = 0; f < frames; f++) {
       if (v.pos >= cl.frames) {
         if (!v.loop) { v.active = false; break; }
-        v.pos = 0;
+        v.pos %= cl.frames;
       }
-      const uint64_t si = v.pos * cl.channels;
       if (cl.channels == 1) {
-        const float m = cl.at(si) * gk;
+        const float m = tap(cl, v, 0) * gk;
         for (uint32_t c = 0; c < ch; c++) out[f * ch + c] += m;
       } else {
-        for (uint32_t c = 0; c < ch; c++) out[f * ch + c] += cl.at(si + (c < cl.channels ? c : 0)) * gk;
+        for (uint32_t c = 0; c < ch; c++) out[f * ch + c] += tap(cl, v, c < cl.channels ? c : 0) * gk;
       }
       gk += g_adim;
-      v.pos++;
+      advance(v);
     }
     v.cur_l = g_hedef; v.cur_r = g_hedef;
   }
@@ -324,6 +332,7 @@ MixerStats Mixer::stats() const {
   s.peak_l = peak_l_.load(std::memory_order_relaxed);
   s.peak_r = peak_r_.load(std::memory_order_relaxed);
   s.hrtf_switches = hrtf_switches_.load(std::memory_order_relaxed);
+  s.pitch_rejected = pitch_rejected_.load(std::memory_order_relaxed);
   return s;
 }
 

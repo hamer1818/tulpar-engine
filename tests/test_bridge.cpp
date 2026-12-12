@@ -482,7 +482,17 @@ ENGINE_TEST(bridge_runs_a_scripted_game_headless) {
       desc.entities[i].components |= content::kSceneScript;
       std::snprintf(desc.entities[i].script_file, sizeof desc.entities[i].script_file, "tulpar/examples/engine_arena.tpr");
       desc.entities[i].script_enabled = false;
+      // H5: ayni varliga esintisiz bir ruzgar (konumsuz, butun sahne): teng_wind tam yon*siddet okumali.
+      desc.entities[i].components |= content::kSceneWind;
+      desc.entities[i].wind_direction = Vec2{0.0f, 2.0f}; // normalize edilir -> (0, 1)
+      desc.entities[i].wind_strength = 2.5f;
+      desc.entities[i].wind_gustiness = 0.0f;
+      // G3: ayni varliga KENDILIGINDEN YAYMAYAN parcacik (yogunluk 0): betik patlatir.
+      desc.entities[i].components |= content::kSceneParticle;
+      desc.entities[i].particle_spawn_rate = 0.0f;
+      desc.entities[i].particle_lifetime_min = desc.entities[i].particle_lifetime_max = 5.0f;
     }
+    if (authored) CHECK(teng_wind(1, 2) == 0 && teng_wind_x() == 0.0 && teng_wind_z() == 0.0); // KONTROL: sahne yok -> ruzgar yok
     if (authored && content::scene_blob_save(arena, desc, blob, &serr)) {
       sahne_kapisi = true;
       const int draws_before = teng_draw_count();
@@ -491,6 +501,7 @@ ENGINE_TEST(bridge_runs_a_scripted_game_headless) {
       CHECK(teng_scene_load(blob) == 1);
       CHECK(teng_error_count() == errs_scene); // KONTROL: basarili yukleme hata uretmez
       CHECK(teng_scene_count() == (int)desc.entity_count);
+      CHECK(teng_wind(-7, 3) == 1 && std::fabs(teng_wind_x()) < 1e-6 && std::fabs(teng_wind_z() - 2.5) < 1e-5); // H5
       const int kup = teng_scene_find("kup_dusen");
       const int duvar = teng_scene_find("duvar_sabit");
       CHECK(kup >= 0 && duvar >= 0);
@@ -518,6 +529,25 @@ ENGINE_TEST(bridge_runs_a_scripted_game_headless) {
       // Sinir disi sahne dizini de hata verir, 0 doner.
       CHECK(teng_scene_x(9999) == 0.0);
       CHECK(teng_error_count() == errs_dup + 3);
+      // G3: betikten parcacik. Yogunluk 0: kendiliginden hic dogmadi; patlatma tam sayiyi dogurur, _at verilen noktada.
+      {
+        const int kure = teng_scene_find("kure_1");
+        CHECK(kure >= 0 && teng_particle_alive() == 0);
+        const int errs_p = teng_error_count();
+        CHECK(teng_particle_burst(kure, 12) == 12 && teng_particle_alive() == 12);
+        CHECK(teng_particle_burst_at(kure, 8, 40.0, 3.0, -40.0) == 8 && teng_particle_alive() == 20);
+        CHECK(teng_particle_rate(kure, 120.0) == 1);
+        run_frames(30);
+        const int sonra = teng_particle_alive();
+        CHECK(sonra > 30); // ezme: yayici artik kendiliginden yayiyor
+        CHECK(teng_particle_rate(kure, -1.0) == 1);
+        CHECK(teng_error_count() == errs_p); // KONTROL: dogru cagrilar hata uretmez
+        // KONTROL: parcaciksiz varlik, sinir disi sayi, NaN hiz -> her biri bir hata, 0.
+        CHECK(teng_particle_burst(teng_scene_find("duvar_sabit"), 5) == 0 && teng_error_count() == errs_p + 1);
+        CHECK(teng_particle_burst(kure, 0) == 0 && teng_particle_burst(kure, 1 << 20) == 0 && teng_error_count() == errs_p + 3);
+        CHECK(teng_particle_rate(kure, std::nan("")) == 0 && teng_error_count() == errs_p + 4);
+        std::printf("    [bilgi] betikten parcacik: 20 patlatildi, hiz ezmesiyle 30 karede %d canli\n", sonra);
+      }
 
       // --- 4.5c) BETIK YASAM DONGUSU: motor betigi CAGIRIYOR mu? ---------
       // Sahte bir betik VM'i kuruluyor: Tulpar'a hic ihtiyac yok, olculen sey
@@ -2147,7 +2177,7 @@ ENGINE_TEST(bridge_runs_a_scripted_game_headless) {
   int beklenen = 2 /*olu id*/ + 1 /*kare disi HUD*/ + 1 /*gecersiz tus adi*/ + 1 /*model olmayan varlikta animasyon*/ + 1 /*sinir disi tetik olayi*/ + 1 /*karakterde hiz_ver*/;
   beklenen += kod_hata; // 10d: kodla betik baglamanin kasitli reddleri (orada tek tek sayildi)
   beklenen += hiz_hata; // 10c2: 9 parametreli kanca (2) + bozulan esleme girdisi (1)
-  if (sahne_kapisi) beklenen += 3 /*ikinci yukleme, olmayan dosya, sinir disi dizin*/ + 1 /*sabit govdeye durtu*/ + 1 /*bos sahnede bosaltma*/ + 1 /*sinir disi betik erisimi*/ + 1 /*sahne karakterine hiz_ver*/;
+  if (sahne_kapisi) beklenen += 3 /*ikinci yukleme, olmayan dosya, sinir disi dizin*/ + 1 /*sabit govdeye durtu*/ + 1 /*bos sahnede bosaltma*/ + 1 /*sinir disi betik erisimi*/ + 1 /*sahne karakterine hiz_ver*/ + 4 /*G3: parcaciksiz varlik, sayi 0, sayi fazla, NaN hiz*/;
   beklenen += mesh_hata; // 10a: kodla mesh'in kasitli reddleri (aralik disi indeks, gecersiz cokgen, kapali kurucu, tavan, bos mesh)
   beklenen += lod_hata; // A7: gecersiz LOD mesafesi (lod2 < lod1, NaN, olmayan model, negatif)
   beklenen += oz_hata; // 4.8: nesne ozelliklerinin kasitli hatalari (tur uyusmazligi, ad kurali, sinir disi)
@@ -4612,6 +4642,146 @@ ENGINE_TEST(bridge_font_draws_typographic_punctuation) {
   CHECK(sw > 5 && sh > sw);      // KONTROL: '?' uzun (olcu sekli ayirt ediyor)
 }
 
+// --- G8: buyuk HUD metni SDF'le (2026-12-04) --------------------------------------
+// Olcek >= 1,5 metin SDF atlasiyla cizilir. Olcu: "BOS" olcek 6'da (12 px font -> 72 px) sari; zemine gore ARA tonlu
+// (kenar) piksellerin dolu piksellere orani. SDF'te kenar ~1 px, bitmap buyutmesinde ~olcek kadar: oran belirgin
+// kucuk olmali. KONTROL: TULPAR_ENGINE_SDF_TEXT=0 ile ayni kare bitmap'ten (SDF sayaci 0, oran buyuk). Olcek 1 metin
+// SDF'e girmez; genislik iki yolda da yakin (ortalanan baslik kaymaz).
+namespace sdfkapi {
+struct Olcu { int dolu = 0, ara = 0; };
+Olcu olc(const char *ad) {
+  static uint8_t px[kW * kH * 3];
+  char shot[512];
+  tmp_template(shot, sizeof shot, ad);
+  const int fd = mkstemp(shot);
+  if (fd >= 0) close(fd);
+  uint32_t w = 0, h = 0;
+  Olcu o;
+  if (teng_screenshot(shot) == 1 && read_ppm(shot, px, kW * kH, &w, &h) == kW * kH) {
+    const int zemin = px[0]; // sol ust kose: metin yok
+    for (uint32_t i = 0; i < w * h; i++) {
+      const int r = px[i * 3], b = px[i * 3 + 2];
+      if (b > 90) continue; // sari ailesi (R=G, B~0) disi
+      if (r >= 235) o.dolu++;
+      else if (r > zemin + 25) o.ara++;
+    }
+  }
+  std::remove(shot);
+  return o;
+}
+void ciz(double olcek) {
+  teng_frame_begin();
+  teng_text("BOS", 20, 40, olcek, 0xffff00ff);
+  teng_frame_end();
+}
+} // namespace sdfkapi
+
+ENGINE_TEST(bridge_large_text_draws_sharp_with_sdf) {
+  rhi::VkApi api;
+  if (!rhi::vk_api_load(api)) { skip("Vulkan loader yok"); return; }
+  teng_log_level(1);
+  sdfkapi::Olcu o[2];
+  double gen[2] = {0, 0}, gen1[2] = {0, 0};
+  bool sdf_say[2] = {false, false};
+  for (int k = 0; k < 2; k++) {
+    if (k == 1) setenv("TULPAR_ENGINE_SDF_TEXT", "0", 1);
+    teng_set_headless(100000, nullptr);
+    if (!teng_init(k ? "sdf metin kontrol" : "sdf metin kapisi", kW, kH)) {
+      std::printf("    [bilgi] kurulum: %s\n", teng_last_error());
+      unsetenv("TULPAR_ENGINE_SDF_TEXT");
+      skip("Vulkan cihazi/kurulum yok");
+      return;
+    }
+    gen[k] = teng_text_width("BOS", 6.0);
+    gen1[k] = teng_text_width("BOS", 1.0);
+    sdfkapi::ciz(1.0); // olcek 1: SDF'e girmez (sayac 0 kalmali)
+    const int sdf1 = teng_text_shaped_stat(3);
+    sdfkapi::ciz(6.0);
+    o[k] = sdfkapi::olc(k ? "sdf_kapali" : "sdf_acik");
+    sdf_say[k] = sdf1 == 0 && teng_text_shaped_stat(3) == 1;
+    teng_shutdown();
+    if (k == 1) unsetenv("TULPAR_ENGINE_SDF_TEXT");
+  }
+  const double oran_sdf = o[0].dolu ? (double)o[0].ara / o[0].dolu : 99.0, oran_bmp = o[1].dolu ? (double)o[1].ara / o[1].dolu : 99.0;
+  std::printf("    [bilgi] olcek 6 \"BOS\": SDF dolu %d / ara %d (oran %.3f), bitmap dolu %d / ara %d (oran %.3f); genislik %.1f / %.1f px\n",
+              o[0].dolu, o[0].ara, oran_sdf, o[1].dolu, o[1].ara, oran_bmp, gen[0], gen[1]);
+  CHECK(sdf_say[0]);   // tam BIR buyuk metin SDF'le (olcek 1 cizimi sayilmadi)
+  CHECK(!sdf_say[1]);  // KONTROL: kapali -> SDF yok (sayac 0)
+  CHECK(gen1[0] == gen1[1]); // olcek 1: ayni (bitmap) yol
+  CHECK(gen[0] > 0 && std::fabs(gen[0] - gen[1]) < 0.05 * gen[1]); // ortalanan baslik kaymaz
+  if (test::gpu_is_virtual(teng_gpu_name())) { skip("sanal GPU (Apple Paravirtual, CI macOS): kenar PIKSELI gercek cihazda olculur"); return; }
+  CHECK(o[0].dolu > 500 && o[1].dolu > 300); // metin gercekten cizildi
+  CHECK(oran_sdf * 2.0 < oran_bmp);          // SDF kenari belirgin dar
+}
+
+// --- SIS oyunda (G5, Tuzaklar 8fd) ---------------------------------------------------------------------------
+// Sis eskiden yalniz editorde vardi: blob'a girmiyordu, oyun hic gormuyordu. Olcu kopru yolunun kendisi: sisli sahne
+// yuklenince (1) renderer'in sisi sahnedeki degerlerle acik, (2) arka plan (penceresiz: offscreen temizligi) sis rengi;
+// sahne bosaltilinca (3) sis KAPANIR ve arka plan bos kareninkine bit-tam doner. Nesne pikselleri (yakin degismez /
+// uzak sislenir) renderer_fog_fades_far_keeps_near'da. KONTROL: sissiz sahne yuklemek sisi acmaz (arka plan ayni).
+namespace siskopru {
+bool kose(const char *ad, uint8_t out[3]) {
+  static uint8_t px[kW * kH * 3];
+  char shot[512];
+  tmp_template(shot, sizeof shot, ad);
+  const int fd = mkstemp(shot);
+  if (fd >= 0) close(fd);
+  teng_frame_begin();
+  teng_frame_end();
+  uint32_t w = 0, h = 0;
+  const bool ok = teng_screenshot(shot) == 1 && read_ppm(shot, px, kW * kH, &w, &h) == kW * kH;
+  std::remove(shot);
+  if (ok) std::memcpy(out, px, 3); // sol ust kose: sahne bos, yalniz arka plan
+  return ok;
+}
+bool sahne(const char *ad, bool sis, char *yol, size_t cap) {
+  static SystemArena arena;
+  if (arena.capacity() == 0) arena.reserve(8u << 20, "kopru_sis");
+  static content::SceneDesc d;
+  content::scene_desc_reset(d);
+  d.fog_enabled = sis;
+  d.fog_type = 1; // ustel
+  d.fog_density = 0.04f;
+  d.fog_color = Vec3{0.2f, 0.6f, 0.9f};
+  std::snprintf(yol, cap, "%s/%s", assets_dir(), ad);
+  content::SceneError err{};
+  return content::scene_blob_save(arena, d, yol, &err);
+}
+} // namespace siskopru
+
+ENGINE_TEST(bridge_scene_fog_reaches_game) {
+  rhi::VkApi api;
+  if (!rhi::vk_api_load(api)) { skip("Vulkan loader yok"); return; }
+  teng_log_level(1);
+  teng_set_headless(100000, nullptr);
+  if (!teng_init("sis kapisi", kW, kH)) { std::printf("    [bilgi] kurulum: %s\n", teng_last_error()); skip("Vulkan cihazi/kurulum yok"); return; }
+  char sisli[800], sissiz[800];
+  CHECK(siskopru::sahne("_kopru_sisli.sahneb", true, sisli, sizeof sisli));
+  CHECK(siskopru::sahne("_kopru_sissiz.sahneb", false, sissiz, sizeof sissiz));
+  uint8_t bos[3] = {}, kontrol[3] = {}, sis[3] = {}, sonra[3] = {};
+  const bool k0 = siskopru::kose("sis_bos", bos);
+  CHECK(teng_scene_load(sissiz) == 1);
+  const bool k1 = siskopru::kose("sis_kontrol", kontrol);
+  CHECK(teng_debug_fog(0) == 0.0); // KONTROL: sissiz sahne sisi acmaz
+  CHECK(teng_scene_unload() == 1);
+  CHECK(teng_scene_load(sisli) == 1);
+  CHECK(teng_debug_fog(0) == 2.0 && teng_debug_fog(1) == (double)0.04f && teng_debug_fog(3) == (double)0.6f); // ustel, sahnedeki deger
+  const bool k2 = siskopru::kose("sis_acik", sis);
+  CHECK(teng_scene_unload() == 1);
+  CHECK(teng_debug_fog(0) == 0.0); // bosaltma sisi kapatir
+  const bool k3 = siskopru::kose("sis_sonra", sonra);
+  teng_shutdown();
+  std::remove(sisli);
+  std::remove(sissiz);
+  CHECK(k0 && k1 && k2 && k3);
+  std::printf("    [bilgi] arka plan: bos (%d,%d,%d), sissiz sahne (%d,%d,%d), sisli (%d,%d,%d), bosaltinca (%d,%d,%d)\n", bos[0], bos[1],
+              bos[2], kontrol[0], kontrol[1], kontrol[2], sis[0], sis[1], sis[2], sonra[0], sonra[1], sonra[2]);
+  if (test::gpu_is_virtual(teng_gpu_name())) { skip("sanal GPU (Apple Paravirtual, CI macOS): arka plan PIKSELI gercek cihazda olculur"); return; }
+  CHECK(!std::memcmp(bos, kontrol, 3) && !std::memcmp(bos, sonra, 3));
+  // Sis rengi (0.2, 0.6, 0.9) dogrusal; offscreen sRGB: ~(124, 203, 243). 8 bit temizlik yuvarlamasi icin +-3.
+  CHECK(std::abs(sis[0] - 124) <= 3 && std::abs(sis[1] - 203) <= 3 && std::abs(sis[2] - 243) <= 3);
+}
+
 // --- METIN SHAPING kopruye bagli (2026-11-25) ----------------------------------
 // Oyun ceviri metnini teng_text_table_add ile verir, teng_text_table_load shaping'li atlasi kurar; teng_text metnin
 // butun glifleri atlastaysa shaping'le cizer. Olcu: (1) "سلام" (4 kod noktasi) yuklemeden ONCE bir kez cizilir: eski
@@ -5344,6 +5514,7 @@ ENGINE_TEST(bridge_scene_camera_and_audio_components) {
   CHECK(sd.insert_entity(2, a));
   std::snprintf(a.name, sizeof a.name, "zil");
   a.audio_loop = false; a.audio_spatial = false;
+  a.audio_pitch = 1.5f; // S1: perde blob'dan karistiriciya (selale 1: komut gonderilmez)
   CHECK(sd.insert_entity(3, a));
   content::SceneError se{};
   CHECK(content::scene_blob_save(sarena, sd, sblob, &se));
@@ -5373,6 +5544,20 @@ ENGINE_TEST(bridge_scene_camera_and_audio_components) {
   CHECK(teng_scene_camera_use(teng_scene_find("selale")) == 0); // KONTROL: kamera bileseni yok
   const int e1 = teng_error_count();
   const int ses = teng_scene_sound_play(teng_scene_find("zil"));
+  // S1: sahnedeki perde koprunun karistiriciya gonderdigi perde (KONTROL: perdesi 1 olan bir ses 1 doner, olu id 0).
+  const double zil_perde = teng_debug_audio_pitch(ses);
+  const int ton = teng_audio_beep(440.0, 0.3, 0.1);
+  const double ton_perde = teng_debug_audio_pitch(ton);
+  const int ep0 = teng_error_count();
+  teng_audio_pitch(ton, 9.0); // kenetlenir: 4, HATA
+  const double kenet = teng_debug_audio_pitch(ton);
+  teng_audio_pitch(ton, 0.5);
+  const double yarim = teng_debug_audio_pitch(ton);
+  const int ep1 = teng_error_count();
+  std::printf("    [bilgi] perde: zil %.2f, ton %.2f -> 9 istendi %.2f -> %.2f; hata %d -> %d\n", zil_perde, ton_perde, kenet, yarim, ep0, ep1);
+  CHECK(zil_perde == 1.5 && ton_perde == 1.0 && kenet == 4.0 && yarim == 0.5 && ep1 == ep0 + 1);
+  CHECK(teng_debug_audio_pitch(0) == 0.0 && teng_debug_audio_pitch(ses + 256) == 0.0);
+  teng_audio_stop(ton);
   platform::thread_sleep_us(120000);
   const int calan_iki = teng_audio_playing();
   teng_scene_unload();
@@ -5433,4 +5618,210 @@ ENGINE_TEST(bridge_embed_dt_snap_makes_every_frame_one_physics_step_with_control
   // Band disi oldugu gibi gecer: gercek takilma yakalama icin, yavas kare 60 Hz sayilmaz, cok kisa kare de
   CHECK(embed_dt_snap(0.050f) == 0.050f && embed_dt_snap(0.025f) == 0.025f && embed_dt_snap(0.004f) == 0.004f);
   CHECK(embed_dt_snap(0.0161f) == kEmbedDt && embed_dt_snap(0.0176f) == kEmbedDt && embed_dt_snap(0.0200f) == kEmbedDt);
+}
+
+// --- F3 (2026-12-04): resim DONDURME / PIVOT / AYNA ---------------------------------------------------------------------
+// 32x32 PNG: R = x*8, G = y*8 -> ceyrek, pikselin (R>=128, G>=128) cifti ile taninir. Iddialar (piksel, penceresiz):
+//  1) aci 0 + ayna 0 (ve 360) = teng_image BAYT BAYT; ayna 1 = UV'si takasli teng_image_uv BAYT BAYT; hucre_rot 0 = hucre.
+//  2) 90 derece merkez etrafinda SAAT YONU: sol ust ceyrek sag uste gider; KONTROL -90 sol alta goturur.
+//  3) ayna 1 / 2 / 3: sol ustte sag ust / sol alt / sag alt ceyrek.
+//  4) pivot (0,0) + 90: resim kutunun SOLUNA doner (kutunun kendi yeri bos).
+//  5) 45: kutunun kosesi bos, kutunun disinda kalan baklava ucu dolu.
+//  6) SIRA: harmanli A dikdortgeninin dondurulmemis kutuya degmeyen ama DONMUS sekle degen yerinde opak donmus resim ustte
+//     (opak one alma donmus sinir kutusunu kullanmali; eski kutuyla resim one alinir, A ustune biner). Atlas gruplama ayni.
+//  7) Kirpma: kutuyu kismen asan donmus resim kesilmeden cizilir ve teng_ui_clip_stat(2) sayar; tamamen disarisi cizilmez.
+//  8) Hatalar: NaN aci, ayna 4, izgarasiz hucre_rot — HATA, cizim yok.
+ENGINE_TEST(bridge_ui_image_rotate_pivot_flip) {
+  rhi::VkApi api;
+  if (!rhi::vk_api_load(api)) { skip("Vulkan loader yok"); return; }
+  teng_log_level(1);
+  teng_set_headless(100000, nullptr);
+  if (!teng_init("resim dondur", kW, kH)) { skip("Vulkan cihazi/kurulum yok"); return; }
+  const int e0 = teng_error_count();
+  char dir[512], yol[600];
+  CHECK(tmp_mkdir(dir, sizeof dir, "resim_dondur"));
+  std::snprintf(yol, sizeof yol, "%s/ceyrek.png", dir);
+  static uint8_t rgba[32 * 32 * 4];
+  for (int y = 0; y < 32; y++)
+    for (int x = 0; x < 32; x++) {
+      uint8_t *p = rgba + (y * 32 + x) * 4;
+      p[0] = (uint8_t)(x * 8); p[1] = (uint8_t)(y * 8); p[2] = 40; p[3] = 255;
+    }
+  CHECK(png_yaz(yol, 32, 32, rgba));
+  const int r = teng_image_load(yol);
+  CHECK(r >= 0);
+  static uint8_t a[kW * kH * 3], bb[kW * kH * 3];
+  uint32_t w = 0, h = 0;
+  const int64_t kZemin = 0x000000FF, kBeyaz = 0xFFFFFFFF;
+  auto ayni = [&](const uint8_t *p, const uint8_t *q) { return std::memcmp(p, q, (size_t)kW * kH * 3) == 0; };
+  auto px = [&](const uint8_t *p, int x, int y) { return p + ((size_t)y * kW + (size_t)x) * 3; };
+  // Ceyrek: 0 sol ust, 1 sag ust, 2 sol alt, 3 sag alt; -1 zemin (siyah).
+  auto ceyrek = [&](const uint8_t *p, int x, int y) {
+    const uint8_t *c = px(p, x, y);
+    if (c[0] < 8 && c[1] < 8 && c[2] < 8) return -1;
+    return (c[0] >= 128 ? 1 : 0) + (c[1] >= 128 ? 2 : 0);
+  };
+  // Kutu (100,60) 64x64, merkez (132,92); ceyrek merkezleri.
+  auto dort = [&](const uint8_t *p, int *q) { q[0] = ceyrek(p, 116, 76); q[1] = ceyrek(p, 148, 76); q[2] = ceyrek(p, 116, 108); q[3] = ceyrek(p, 148, 108); };
+  auto kare = [&](const char *ad, uint8_t *out, auto &&ciz) {
+    teng_frame_begin();
+    teng_rect(0, 0, kW, kH, kZemin);
+    ciz();
+    teng_frame_end();
+    ekran_al(ad, out, &w, &h);
+  };
+  // 1) Aci 0 = eski yol.
+  kare("d_duz", a, [&] { teng_image(r, 100, 60, 64, 64, kBeyaz); });
+  CHECK(w == kW);
+  kare("d_sifir", bb, [&] { teng_image_rot(r, 100, 60, 64, 64, 0.0, 0.5, 0.5, 0, kBeyaz); });
+  const bool sifir_ayni = ayni(a, bb);
+  kare("d_360", bb, [&] { teng_image_rot(r, 100, 60, 64, 64, 360.0, 0.5, 0.5, 0, kBeyaz); });
+  const bool tam_tur_ayni = ayni(a, bb);
+  int q[4];
+  dort(a, q);
+  CHECK(q[0] == 0 && q[1] == 1 && q[2] == 2 && q[3] == 3); // olcum ceyrekleri gercekten ayiriyor
+  // 2) 90 / -90.
+  kare("d_90", bb, [&] { teng_image_rot(r, 100, 60, 64, 64, 90.0, 0.5, 0.5, 0, kBeyaz); });
+  int q90[4];
+  dort(bb, q90);
+  kare("d_m90", bb, [&] { teng_image_rot(r, 100, 60, 64, 64, -90.0, 0.5, 0.5, 0, kBeyaz); });
+  int qm90[4];
+  dort(bb, qm90);
+  // Saat yonu: sol ust(0) -> sag ust, sag ust(1) -> sag alt, sag alt(3) -> sol alt, sol alt(2) -> sol ust.
+  CHECK(q90[1] == 0 && q90[3] == 1 && q90[2] == 3 && q90[0] == 2);
+  CHECK(qm90[2] == 0 && qm90[0] == 1 && qm90[1] == 3 && qm90[3] == 2); // KONTROL: ters yon baska yere
+  // 3) Ayna.
+  int qa[3][4];
+  for (int f = 1; f <= 3; f++) {
+    kare("d_ayna", bb, [&] { teng_image_rot(r, 100, 60, 64, 64, 0.0, 0.5, 0.5, f, kBeyaz); });
+    dort(bb, qa[f - 1]);
+    if (f == 1) {
+      static uint8_t c[kW * kH * 3];
+      kare("d_ayna_uv", c, [&] { teng_image_uv(r, 100, 60, 64, 64, 1.0, 0.0, 0.0, 1.0, kBeyaz); });
+      CHECK(ayni(bb, c));
+    }
+  }
+  CHECK(qa[0][0] == 1 && qa[0][1] == 0 && qa[1][0] == 2 && qa[1][2] == 0 && qa[2][0] == 3 && qa[2][3] == 0);
+  // 4) Pivot sol ust kose + 90: kutu x 36..100'e doner; kutunun kendi merkezi zemin.
+  kare("d_pivot", bb, [&] { teng_image_rot(r, 100, 60, 64, 64, 90.0, 0.0, 0.0, 0, kBeyaz); });
+  const int pv_sol = ceyrek(bb, 84, 76), pv_kutu = ceyrek(bb, 132, 92), pv_sol_alt = ceyrek(bb, 52, 108);
+  CHECK(pv_sol == 0 && pv_kutu == -1 && pv_sol_alt == 3);
+  // 5) 45: kutu kosesi bos, kutu disindaki baklava ucu dolu, merkez dolu.
+  kare("d_45", bb, [&] { teng_image_rot(r, 100, 60, 64, 64, 45.0, 0.5, 0.5, 0, kBeyaz); });
+  const int k45_kose = ceyrek(bb, 102, 62), k45_uc = ceyrek(bb, 92, 92), k45_merkez = ceyrek(bb, 132, 92);
+  CHECK(k45_kose == -1 && k45_uc >= 0 && k45_merkez >= 0);
+  // 6) Sira. Ref: yalniz donmus resim; A (harmanli kirmizi, dondurulmemis kutunun SOLUNDA) once, resim sonra.
+  static uint8_t ref[kW * kH * 3], yalniz_a[kW * kH * 3];
+  kare("d_sira_ref", ref, [&] { teng_image_rot(r, 100, 60, 64, 64, 45.0, 0.5, 0.5, 0, kBeyaz); });
+  kare("d_sira", bb, [&] { teng_rect(80, 88, 20, 8, 0xFF000080); teng_image_rot(r, 100, 60, 64, 64, 45.0, 0.5, 0.5, 0, kBeyaz); });
+  kare("d_sira_a", yalniz_a, [&] { teng_rect(80, 88, 20, 8, 0xFF000080); });
+  const bool opak_ustte = !std::memcmp(px(bb, 95, 92), px(ref, 95, 92), 3);
+  const bool a_gorunur = std::memcmp(px(yalniz_a, 95, 92), px(ref, 95, 92), 3) != 0; // KONTROL: A orada bir sey ciziyor
+  // Atlas gruplama: hepsi harmanli (resim alfasi < 255); uzak bir font dortgeni (A) once, sonra resim, sonra C. Dogru sira: C resmin USTUNDE.
+  kare("d_grup_ref", ref, [&] { teng_image_rot(r, 100, 60, 64, 64, 45.0, 0.5, 0.5, 0, 0xFFFFFFF0); teng_rect(80, 88, 20, 8, 0xFF000080); });
+  kare("d_grup", bb, [&] {
+    teng_rect(5, 5, 10, 10, 0x00FF0080);
+    teng_image_rot(r, 100, 60, 64, 64, 45.0, 0.5, 0.5, 0, 0xFFFFFFF0);
+    teng_rect(80, 88, 20, 8, 0xFF000080);
+  });
+  const bool grup_sirasi = !std::memcmp(px(bb, 95, 92), px(ref, 95, 92), 3);
+  std::printf("    [bilgi] dondur: 0/360 ayni %d/%d, 90 %d%d%d%d, -90 %d%d%d%d, pivot %d/%d/%d, 45 kose %d uc %d | sira: opak ustte %d (A gorunur %d), grup %d\n",
+              sifir_ayni, tam_tur_ayni, q90[0], q90[1], q90[2], q90[3], qm90[0], qm90[1], qm90[2], qm90[3], pv_sol, pv_kutu, pv_sol_alt, k45_kose,
+              k45_uc, opak_ustte, a_gorunur, grup_sirasi);
+  CHECK(sifir_ayni && tam_tur_ayni);
+  CHECK(opak_ustte && a_gorunur && grup_sirasi);
+  // Hucre: aci 0 = teng_image_cell; ayna 1 = UV'si takasli hucre.
+  CHECK(teng_image_grid(r, 16, 16, 0) == 4);
+  kare("d_hucre", a, [&] { teng_image_cell(r, 1, 20, 100, 64, 64, kBeyaz); });
+  kare("d_hucre_rot", bb, [&] { teng_image_cell_rot(r, 1, 20, 100, 64, 64, 0.0, 0.5, 0.5, 0, kBeyaz); });
+  CHECK(ayni(a, bb));
+  kare("d_hucre_ayna", a, [&] { teng_image_uv(r, 20, 100, 64, 64, 1.0, 0.0, 0.5, 0.5, kBeyaz); });
+  kare("d_hucre_rot_ayna", bb, [&] { teng_image_cell_rot(r, 1, 20, 100, 64, 64, 0.0, 0.5, 0.5, 1, kBeyaz); });
+  CHECK(ayni(a, bb));
+  CHECK(teng_error_count() == e0);
+  // 7) Kirpma: kutu = dondurulmemis kutu; 45 derecelik resim kutuyu kismen asar -> kesilmeden cizilir + sayilir.
+  kare("d_kirp", bb, [&] {
+    teng_ui_clip(100, 60, 64, 64);
+    teng_image_rot(r, 100, 60, 64, 64, 45.0, 0.5, 0.5, 0, kBeyaz);   // kismen asar
+    teng_image_rot(r, 120, 80, 20, 20, 30.0, 0.5, 0.5, 0, kBeyaz);   // tamamen icinde
+    teng_image_rot(r, 250, 120, 20, 20, 30.0, 0.5, 0.5, 0, kBeyaz);  // tamamen disarida
+    teng_ui_clip_end();
+  });
+  const int c_tasan = teng_ui_clip_stat(2), c_disari = teng_ui_clip_stat(0);
+  const int k_uc = ceyrek(bb, 92, 92), k_disari = ceyrek(bb, 260, 130);
+  std::printf("    [bilgi] kirpma: kismen asan donmus %d (kesilmeden, kutu disi uc %d), tamamen disarida %d (piksel %d)\n", c_tasan, k_uc, c_disari, k_disari);
+  CHECK(c_tasan == 1 && c_disari == 1 && k_uc >= 0 && k_disari == -1);
+  CHECK(teng_error_count() == e0);
+  // 8) Hatalar.
+  teng_frame_begin();
+  teng_image_rot(r, 0, 0, 10, 10, std::nan(""), 0.5, 0.5, 0, kBeyaz);
+  teng_image_rot(r, 0, 0, 10, 10, 10.0, 0.5, 0.5, 4, kBeyaz);
+  teng_frame_end();
+  const int r2 = teng_image_load(yol); // ayni yol ayni tutamac (izgara var) -> izgarasiz resim icin ikinci dosya
+  CHECK(r2 == r);
+  char yol2[600];
+  std::snprintf(yol2, sizeof yol2, "%s/izgarasiz.png", dir);
+  CHECK(png_yaz(yol2, 32, 32, rgba));
+  const int r3 = teng_image_load(yol2);
+  CHECK(r3 >= 0);
+  teng_frame_begin();
+  teng_image_cell_rot(r3, 0, 0, 0, 10, 10, 10.0, 0.5, 0.5, 0, kBeyaz);
+  teng_frame_end();
+  CHECK(teng_error_count() == e0 + 3);
+  kapanis_yakala();
+  CHECK(std::strstr(g_kapanis_log, "donmus") != nullptr && std::strstr(g_kapanis_log, "aynali") != nullptr);
+  std::remove(yol); std::remove(yol2); rmdir(dir);
+}
+
+// --- F2 (2026-12-04): kure / kutu SUPURME koprude ---------------------------------------------------------------------
+// physics_sphere_and_box_cast_sweep_known_geometry ile ayni geometri, teng_* uzerinden: sonuc teng_ray_* okuyucularinda,
+// id kopru varligi. KONTROLLER: isin ayni araliktan gecer (supurme kalinligi olcuyor), skip_id tasi atlar, tetik yok
+// sayilir, gecersiz girdi HATA + sonuc alanlari sifirlanir (onceki isabet okunmaz).
+ENGINE_TEST(bridge_sphere_box_cast_sweep) {
+  rhi::VkApi api;
+  if (!rhi::vk_api_load(api)) { skip("Vulkan loader yok"); return; }
+  teng_log_level(1);
+  teng_set_headless(100000, nullptr);
+  if (!teng_init("supurme", kW, kH)) { skip("Vulkan cihazi/kurulum yok"); return; }
+  const int e0 = teng_error_count();
+  const int zem = teng_spawn_box(0, -0.5, 0, 10, 0.5, 10, 0, 0x404040);
+  const int sol = teng_spawn_box(-1, 2, 5, 0.5, 2, 0.5, 0, 0x808080);
+  const int sag = teng_spawn_box(1, 2, 5, 0.5, 2, 0.5, 0, 0x808080);
+  const int tas = teng_spawn_box(3, 0.5, 0, 0.5, 0.5, 0.5, 0, 0x806040);
+  const int tet = teng_spawn_trigger_box(-3, 1, 0, 1, 1, 1);
+  CHECK(zem && sol && sag && tas && tet);
+  teng_frame_begin(); teng_frame_end();
+  const double d = teng_sphere_cast(0, 5, 0, 0, -1, 0, 0.5, 20, 0);
+  CHECK(std::fabs(d - 4.5) < 0.01 && teng_ray_id() == zem && teng_ray_ny() > 0.99 && std::fabs(teng_ray_y()) < 0.01);
+  const double isin = teng_raycast(0, 2, 0, 0, 0, 1, 10, 0);
+  const double ince = teng_sphere_cast(0, 2, 0, 0, 0, 1, 0.3, 10, 0);
+  const double kalin = teng_sphere_cast(0, 2, 0, 0, 0, 1, 0.7, 10, 0);
+  const int kalin_id = teng_ray_id();
+  const double kutu_duz = teng_box_cast(0, 2, 0, 0, 0, 1, 0.48, 0.3, 0.3, 0.0, 10, 0);
+  const double kutu_45 = teng_box_cast(0, 2, 0, 0, 0, 1, 0.48, 0.3, 0.3, 45.0, 10, 0);
+  const int kutu_id = teng_ray_id();
+  const double t_ust = teng_sphere_cast(3, 5, 0, 0, -1, 0, 0.25, 20, 0);
+  const int t_ust_id = teng_ray_id();
+  const double t_atla = teng_sphere_cast(3, 5, 0, 0, -1, 0, 0.25, 20, tas);
+  const int t_atla_id = teng_ray_id();
+  const double tetik = teng_sphere_cast(-3, 5, 0, 0, -1, 0, 0.25, 20, 0);
+  const int tetik_id = teng_ray_id();
+  std::printf("    [bilgi] kopru supurme: zemin %.4f | aralik: isin %.2f, r0.3 %.2f, r0.7 %.4f (#%d) | kutu duz %.2f, 45 %.3f (#%d) | tas %.3f (#%d), "
+              "atla %.3f (#%d) | tetik ustu %.3f (#%d)\n", d, isin, ince, kalin, kalin_id, kutu_duz, kutu_45, kutu_id, t_ust, t_ust_id, t_atla, t_atla_id,
+              tetik, tetik_id);
+  CHECK(isin < 0 && ince < 0 && std::fabs(kalin - 4.0101) < 0.01 && (kalin_id == sol || kalin_id == sag));
+  CHECK(kutu_duz < 0 && kutu_45 > 3.5 && kutu_45 < 4.5 && (kutu_id == sol || kutu_id == sag));
+  CHECK(std::fabs(t_ust - 3.75) < 0.01 && t_ust_id == tas && std::fabs(t_atla - 4.75) < 0.01 && t_atla_id == zem);
+  CHECK(std::fabs(tetik - 4.75) < 0.01 && tetik_id == zem);
+  CHECK(teng_error_count() == e0);
+  // Gecersiz girdi: HATA, -1, onceki isabet silinir.
+  CHECK(teng_sphere_cast(0, 5, 0, 0, -1, 0, 0.0, 20, 0) < 0 && teng_ray_id() == 0 && teng_ray_scene() == -1);
+  CHECK(teng_sphere_cast(0, 5, 0, 0, 0, 0, 0.5, 20, 0) < 0);
+  CHECK(teng_sphere_cast(0, 5, 0, 0, -1, 0, 0.5, 0, 0) < 0);
+  CHECK(teng_box_cast(0, 5, 0, 0, -1, 0, 0.5, -1, 0.5, 0, 20, 0) < 0);
+  CHECK(teng_box_cast(0, 5, 0, 0, -1, 0, 0.5, 0.5, 0.5, std::nan(""), 20, 0) < 0);
+  CHECK(teng_error_count() == e0 + 5);
+  kapanis_yakala();
+  // Kapanis: yalniz dogrulamadan gecen sorgular sayilir (8 gecerli, 6 isabet; 5 gecersiz sayilmaz).
+  CHECK(std::strstr(g_kapanis_log, "8 supurme (kure/kutu), 6 isabet") != nullptr);
 }

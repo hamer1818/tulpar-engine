@@ -197,6 +197,7 @@ void log_transition(UpdateUi &u, UpdState from, UpdState to) {
     console_log(ConsoleLevel::Bilgi, kTag,
                 "kurulmaya haz\xC4\xB1r: %s \xE2\x80\x94 %u dosya g\xC3\xBCncellenecek (%u yeni, %u de\xC4\x9Fi\xC5\x9F" "en, %u kald\xC4\xB1r\xC4\xB1lan), %u ayn\xC4\xB1, %u kullan\xC4\xB1" "c\xC4\xB1 dosyas\xC4\xB1 korunacak",
                 r.tag, p.add + p.replace + p.remove, p.add, p.replace, p.remove, p.same, p.kept_user);
+    if (p.android_kit) console_log(ConsoleLevel::Bilgi, kTag, "Android kiti de yenilenecek (tulpar-ext/android -> %s)", r.tag);
     const uint32_t k = u.upd.kept_count();
     for (uint32_t i = 0; i < k; i++) {
       const char *kp = u.upd.kept_path(i);
@@ -483,6 +484,7 @@ UpdUiAction draw_update_window(UpdateUi &u) {
     std::snprintf(line, sizeof line, "%u dosya g\xC3\xBCncellenecek (%u yeni, %u de\xC4\x9Fi\xC5\x9F" "en, %u kald\xC4\xB1r\xC4\xB1lan); %u dosya zaten ayn\xC4\xB1.", p.add + p.replace + p.remove,
                   p.add, p.replace, p.remove, p.same);
     text_wrapped(line);
+    if (p.android_kit) text_wrapped("Android kiti de yenilenecek (tulpar-ext/android, ayn\xC4\xB1 s\xC3\xBCr\xC3\xBCm).");
     if (kn > 0) {
       ImGui::PushStyleColor(ImGuiCol_Text, tone(Tone::Warn));
       std::snprintf(line, sizeof line, "%u kullan\xC4\xB1" "c\xC4\xB1 dosyas\xC4\xB1 korunacak:", kn);
@@ -1141,8 +1143,9 @@ UpdState cli_wait(Updater &up, const UpdState *until, uint32_t n_until, uint64_t
 
 int update_cli(const char *verb) {
   const bool do_install = verb && !std::strcmp(verb, "kur");
-  if (!verb || (!do_install && std::strcmp(verb, "denetle") != 0)) {
-    std::fprintf(stderr, "kullan\xC4\xB1m: engine_editor --guncelleme denetle|kur  (verilen: %s)\n", verb ? verb : "(yok)");
+  const bool do_kit = verb && !std::strcmp(verb, "android");
+  if (!verb || (!do_install && !do_kit && std::strcmp(verb, "denetle") != 0)) {
+    std::fprintf(stderr, "kullan\xC4\xB1m: engine_editor --guncelleme denetle|kur|android  (verilen: %s)\n", verb ? verb : "(yok)");
     return kUpdCliUsage;
   }
   // Pencere/Vulkan yok. Bellek: cekirdegin calisma alani (A2) — tek seferlik.
@@ -1164,9 +1167,32 @@ int update_cli(const char *verb) {
   if (up.state() == UpdState::Disabled) {
     std::fprintf(stderr, "g\xC3\xBCncelleyici kapal\xC4\xB1: %s\n", up.reason());
     if (!r.version[0]) std::fprintf(stderr, "kaynak derlemesi: g\xC3\xBCncellemek i\xC3\xA7in kaynak a\xC4\x9F" "ac\xC4\xB1nda `%s`\n", kRebuildHint);
+    if (!r.version[0] && do_kit)
+      std::fprintf(stderr, "kaynak derlemesi: Android ar\xC5\x9Fivleri kaynak a\xC4\x9F" "ac\xC4\xB1nda `tools/build_bridge_android.sh` ile (NDK)\n");
     return kUpdCliError;
   }
-  if (do_install && r.install_dir[0]) Updater::cleanup(r.install_dir);
+  if ((do_install || do_kit) && r.install_dir[0]) Updater::cleanup(r.install_dir);
+  if (do_kit) {
+    // A7: calisan surumun Android kiti -> <kurulum>/tulpar-ext/android (tulpar build --target=android
+    // orada arar). Sonraki her `kur` kurulu kiti de yeniler.
+    std::printf("Android kiti indiriliyor: %s (%s)\n", kUpdAndroidKitName, r.version);
+    up.download_android_kit();
+    const UpdState done_kit[] = {UpdState::Staged, UpdState::Failed, UpdState::Idle};
+    const UpdState ks = cli_wait(up, done_kit, 3, 30u * 60u);
+    if (ks != UpdState::Staged) {
+      std::fprintf(stderr, "Android kiti kurulamad\xC4\xB1: %s\n", ks == UpdState::Failed ? up.reason() : upd_state_name(ks));
+      return kUpdCliError;
+    }
+    if (!up.install(err, sizeof err)) {
+      if (upd_reason_rollback_incomplete(err))
+        std::fprintf(stderr, "KURULUM YARIM KALDI: %s \xE2\x80\x94 %s/.guncelleme/ elle incelenmeli\n", err, r.install_dir);
+      else
+        std::fprintf(stderr, "Android kiti kurulamad\xC4\xB1: %s \xE2\x80\x94 kurulu kit de\xC4\x9Fi\xC5\x9Fmedi\n", err);
+      return kUpdCliError;
+    }
+    std::printf("Android kiti kuruldu: %s -> %s/tulpar-ext/android\n", r.version, up.install_dir());
+    return kUpdCliUpToDate;
+  }
   up.check();
   const UpdState done_check[] = {UpdState::UpToDate, UpdState::Available, UpdState::Failed};
   UpdState s = cli_wait(up, done_check, 3, 120);
@@ -1203,6 +1229,7 @@ int update_cli(const char *verb) {
   std::printf("plan: %u dosya g\xC3\xBCncellenecek (%u yeni, %u de\xC4\x9Fi\xC5\x9F" "en, %u kald\xC4\xB1r\xC4\xB1lan), %u ayn\xC4\xB1, %u kullan\xC4\xB1" "c\xC4\xB1 dosyas\xC4\xB1 korunacak\n",
               p.add + p.replace + p.remove, p.add, p.replace, p.remove, p.same, p.kept_user);
   for (uint32_t i = 0; i < up.kept_count(); i++) std::printf("  korunuyor: %s (yenisi %s.yeni)\n", up.kept_path(i), up.kept_path(i));
+  if (p.android_kit) std::printf("  Android kiti de yenilenecek (tulpar-ext/android -> %s)\n", rel.tag);
   if (!up.install(err, sizeof err)) {
     if (upd_reason_rollback_incomplete(err))
       std::fprintf(stderr, "KURULUM YARIM KALDI: %s \xE2\x80\x94 %s/.guncelleme/ elle incelenmeli\n", err, r.install_dir);

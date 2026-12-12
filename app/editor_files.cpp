@@ -1012,4 +1012,96 @@ bool editor_model_ice_aktar(const char *kaynak, const char *hedef_dizin, char *h
   }
   return true;
 }
+
+namespace {
+bool uzanti_esit(const char *yol, const char *u) { // u kucuk harf, '.' dahil
+  const size_t yl = std::strlen(yol), ul = std::strlen(u);
+  if (ul > yl) return false;
+  for (size_t i = 0; i < ul; i++) {
+    char a = yol[yl - ul + i];
+    if (a >= 'A' && a <= 'Z') a = (char)(a - 'A' + 'a');
+    if (a != u[i]) return false;
+  }
+  return true;
+}
+// Iki dosya bayt bayt ayni mi (boyut once).
+bool ayni_icerik(const char *a, const char *b) {
+  struct stat sa{}, sb{};
+  if (::stat(a, &sa) != 0 || ::stat(b, &sb) != 0 || sa.st_size != sb.st_size) return false;
+  std::FILE *fa = std::fopen(a, "rb");
+  if (!fa) return false;
+  std::FILE *fb = std::fopen(b, "rb");
+  if (!fb) { std::fclose(fa); return false; }
+  static char ba[64 * 1024], bb[64 * 1024];
+  bool ayni = true;
+  for (;;) {
+    const size_t na = std::fread(ba, 1, sizeof ba, fa), nb = std::fread(bb, 1, sizeof bb, fb);
+    if (na != nb || std::memcmp(ba, bb, na) != 0) { ayni = false; break; }
+    if (na == 0) break;
+  }
+  std::fclose(fa);
+  std::fclose(fb);
+  return ayni;
+}
+} // namespace
+
+BirakTuru editor_birak_turu(const char *yol) {
+  if (!yol || !*yol) return BirakTuru::Yok;
+  static const char *const kModel[] = {".glb", ".gltf", ".stl", ".obj", ".fbx", ".ply", ".usda", ".usd", ".usdz", ".usdc"};
+  for (const char *u : kModel) if (uzanti_esit(yol, u)) return BirakTuru::Model;
+  if (uzanti_esit(yol, ".tpr")) return BirakTuru::Betik;
+  if (uzanti_esit(yol, ".png") || uzanti_esit(yol, ".jpg") || uzanti_esit(yol, ".jpeg")) return BirakTuru::Goruntu;
+  if (uzanti_esit(yol, ".wav") || uzanti_esit(yol, ".mp3") || uzanti_esit(yol, ".flac")) return BirakTuru::Ses;
+  return BirakTuru::Yok;
+}
+
+bool editor_dosya_ice_aktar(const char *kaynak, const char *proje_dizin, const char *alt, char *rel, size_t rel_cap, bool *ayni_vardi,
+                            char *err, size_t ecap) {
+  if (err && ecap) err[0] = 0;
+  if (rel && rel_cap) rel[0] = 0;
+  if (ayni_vardi) *ayni_vardi = false;
+  auto hata = [&](const char *m, const char *a) { if (err && ecap) std::snprintf(err, ecap, m, a ? a : ""); return false; };
+  if (!kaynak || !*kaynak || !proje_dizin || !*proje_dizin || !alt || !*alt || !rel || rel_cap < 8)
+    return hata("i\xC3\xA7" "e aktar\xC4\xB1lacak dosya ya da hedef klas\xC3\xB6r yok%s", "");
+  const char *ad = kaynak;
+  for (const char *q = kaynak; *q; q++) if (*q == '/' || *q == '\\') ad = q + 1;
+  if (!var_mi(kaynak)) return hata("dosya bulunamad\xC4\xB1: %s", kaynak);
+  // Ad: sahne dosyasina tirnak icinde yazilir; bosluk / tirnak / ters bolu '_' olur (betik_ice_aktar ile ayni kural).
+  char kok[256], uz[16] = {0};
+  std::snprintf(kok, sizeof kok, "%s", ad);
+  for (char *c = kok; *c; c++) if (*c == ' ' || *c == '"' || *c == '\\') *c = '_';
+  if (char *n = std::strrchr(kok, '.'); n && n != kok && std::strlen(n) < sizeof uz) { std::snprintf(uz, sizeof uz, "%s", n); *n = 0; }
+  if (!kok[0]) return hata("dosya ad\xC4\xB1 bo\xC5\x9F: %s", ad);
+  const size_t altl = std::strlen(alt), uzl = std::strlen(uz);
+  char dizin[2048];
+  std::snprintf(dizin, sizeof dizin, "%s/%s", proje_dizin, alt);
+  platform::fs_mkdir_p(dizin);
+  for (unsigned k = 1; k < 100; k++) {
+    char sonek[8] = {0};
+    if (k > 1) std::snprintf(sonek, sizeof sonek, "_%u", k);
+    // Kok rel_cap'e sigacak kadar kisaltilir: "alt/" + kok + sonek + uz + NUL.
+    const size_t sabit = altl + 1 + std::strlen(sonek) + uzl + 1;
+    if (sabit + 1 > rel_cap) return hata("hedef yol \xC3\xA7ok uzun: %s", ad);
+    char k2[256];
+    std::snprintf(k2, sizeof k2, "%s", kok);
+    size_t kl = std::strlen(k2);
+    if (kl > rel_cap - sabit) {
+      kl = rel_cap - sabit;
+      while (kl > 0 && ((unsigned char)k2[kl] & 0xC0) == 0x80) kl--; // UTF-8 harfin ortasindan kesme
+      k2[kl] = 0;
+    }
+    if (!kl) return hata("hedef yol \xC3\xA7ok uzun: %s", ad);
+    std::snprintf(rel, rel_cap, "%s/%s%s%s", alt, k2, sonek, uz);
+    char hedef[2400];
+    std::snprintf(hedef, sizeof hedef, "%s/%s", proje_dizin, rel);
+    if (var_mi(hedef)) {
+      if (ayni_icerik(kaynak, hedef)) { if (ayni_vardi) *ayni_vardi = true; return true; }
+      continue; // farkli icerik: kullanicinin dosyasi ezilmez, sonraki numara
+    }
+    if (!dosya_kopya(kaynak, hedef)) { rel[0] = 0; return hata("kopyalanamad\xC4\xB1: %s", hedef); }
+    return true;
+  }
+  rel[0] = 0;
+  return hata("ayn\xC4\xB1 adl\xC4\xB1 99 farkl\xC4\xB1 dosya var: %s", ad);
+}
 } // namespace tulpar::engine::app

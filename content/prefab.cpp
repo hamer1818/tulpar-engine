@@ -22,6 +22,7 @@ uint32_t prefab_extract(const SceneDesc &src, int32_t root, SceneDesc *out) {
   // yerinde sifirlanir, varliklar asagida uzerine yazilir.
   out->set_world(SceneWorld{});
   out->asset_count = 0;
+  out->texture_count = 0;
   out->entity_count = 0;
 
   int32_t order[kSceneMaxEntities];
@@ -30,6 +31,8 @@ uint32_t prefab_extract(const SceneDesc &src, int32_t root, SceneDesc *out) {
   for (uint32_t i = 0; i < kSceneMaxEntities; i++) remap[i] = -1;
   int32_t amap[kSceneMaxAssets];
   for (uint32_t a = 0; a < kSceneMaxAssets; a++) amap[a] = -1;
+  int32_t tmap[kSceneMaxTextures]; // H4: malzeme dokulari da kaynak gibi tasinir
+  for (uint32_t a = 0; a < kSceneMaxTextures; a++) tmap[a] = -1;
 
   // On-sira: ebeveyn her zaman cocugundan once gelir, yani cocugun ebeveyni
   // islendiginde remap'i zaten doludur.
@@ -48,6 +51,15 @@ uint32_t prefab_extract(const SceneDesc &src, int32_t root, SceneDesc *out) {
       e.asset = amap[e.asset];
     } else {
       e.asset = -1;
+    }
+    for (uint32_t s = 0; s < kMatTexSlots; s++) {
+      const int32_t ti = e.mat_tex[s];
+      if (ti >= 0 && (uint32_t)ti < src.texture_count) {
+        if (tmap[ti] < 0) tmap[ti] = out->add_texture(src.textures[ti]);
+        e.mat_tex[s] = tmap[ti];
+      } else {
+        e.mat_tex[s] = -1;
+      }
     }
     remap[i] = (int32_t)out->entity_count;
     out->entities[out->entity_count++] = e;
@@ -77,17 +89,29 @@ uint32_t prefab_instantiate(SceneDesc &dst, SceneHistory &h, const SceneDesc &pr
     if (!found) missing++;
   }
   if (dst.asset_count + missing > kSceneMaxAssets) return 0;
+  uint32_t tmissing = 0;
+  for (uint32_t a = 0; a < prefab.texture_count; a++) {
+    bool found = false;
+    for (uint32_t b = 0; b < dst.texture_count && !found; b++) found = std::strcmp(dst.textures[b], prefab.textures[a]) == 0;
+    if (!found) tmissing++;
+  }
+  if (dst.texture_count + tmissing > kSceneMaxTextures) return 0;
   for (uint32_t k = 0; k < n; k++) {
     const int32_t p = prefab.entities[k].parent;
     if (p >= (int32_t)k) return 0; // cocuk ebeveyninden ONCE: elle bozulmus dosya
     const int32_t a = prefab.entities[k].asset;
     if (a >= (int32_t)prefab.asset_count) return 0;
+    for (uint32_t s = 0; s < kMatTexSlots; s++)
+      if (prefab.entities[k].mat_tex[s] >= (int32_t)prefab.texture_count) return 0;
   }
 
   int32_t amap[kSceneMaxAssets];
   uint32_t aops = 0;
   for (uint32_t a = 0; a < prefab.asset_count; a++)
     if (h.add_asset(dst, prefab.assets[a], &amap[a])) aops++;
+  int32_t tmap[kSceneMaxTextures];
+  for (uint32_t a = 0; a < prefab.texture_count; a++)
+    if (h.add_texture(dst, prefab.textures[a], &tmap[a])) aops++;
 
   const uint32_t base = dst.entity_count;
   uint32_t added = 0;
@@ -97,6 +121,8 @@ uint32_t prefab_instantiate(SceneDesc &dst, SceneHistory &h, const SceneDesc &pr
     else e.parent = (int32_t)(base + (uint32_t)e.parent);
     if (e.joint_target >= 0) e.joint_target = ((uint32_t)e.joint_target < n) ? (int32_t)(base + (uint32_t)e.joint_target) : -1;
     if (e.asset >= 0) e.asset = amap[e.asset];
+    for (uint32_t s = 0; s < kMatTexSlots; s++)
+      if (e.mat_tex[s] >= 0) e.mat_tex[s] = tmap[e.mat_tex[s]];
     // add_entity yalniz sahne doluysa (yukarida denetlendi) ya da gunluk hic
     // kurulmamissa basarisiz olur; gunluk doluyken EN ESKIYI atar, reddetmez.
     if (!h.add_entity(dst, e)) break;

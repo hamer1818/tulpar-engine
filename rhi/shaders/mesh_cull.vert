@@ -17,6 +17,9 @@ layout(set = 0, binding = 0) uniform Frame {
   vec4 cluster_params;
   uvec4 cluster_grid;
   vec4 cascade_params;
+  vec4 fog_params; // G5 sis: x model (0 kapali, 1 dogrusal, 2 ustel, 3 ustel kare, 4 yukseklik), y yogunluk, z baslangic, w bitis
+  vec4 fog_color;  // rgb DOGRUSAL sis rengi, a gunes sacilimi (Mie)
+  vec4 fog_height; // x yukseklik dusus katsayisi, y taban kotu (dunya y)
 } u;
 struct DrawItem {
   mat4 model;

@@ -159,7 +159,7 @@ static_assert(content::kSceneScriptLen == sizeof(content::SceneEntity::script_fi
 
 // 10. PARTİKÜL YAYICI (kSceneParticle)
 inline constexpr FieldMeta kParticleFields[] = {
-  {"Uretim Hizi", "##p_spawn", FieldType::Float, offsetof(content::SceneEntity, particle_spawn_rate), sizeof(float), 0.1f, 1000.0f, 1.0f, "%.1f /s", "Saniyede uretilen parcacik sayisi", nullptr, 10.0f, Vec2{0, 0}, Vec3{0, 0, 0}},
+  {"Uretim Hizi", "##p_spawn", FieldType::Float, offsetof(content::SceneEntity, particle_spawn_rate), sizeof(float), 0.0f, 1000.0f, 1.0f, "%.1f /s", "Saniyede uretilen parcacik sayisi (0 = kendiligindan yaymaz, yalniz betikten parcacik_patlat)", nullptr, 10.0f, Vec2{0, 0}, Vec3{0, 0, 0}},
   {"Min Omur", "##p_lmin", FieldType::Float, offsetof(content::SceneEntity, particle_lifetime_min), sizeof(float), 0.05f, 30.0f, 0.1f, "%.2f s", "Parcacik minimum yasama suresi", nullptr, 1.0f, Vec2{0, 0}, Vec3{0, 0, 0}},
   {"Maks Omur", "##p_lmax", FieldType::Float, offsetof(content::SceneEntity, particle_lifetime_max), sizeof(float), 0.05f, 30.0f, 0.1f, "%.2f s", "Parcacik maksimum yasama suresi", nullptr, 2.0f, Vec2{0, 0}, Vec3{0, 0, 0}},
   {"Baslangic Boyutu", "##p_sstart", FieldType::Float, offsetof(content::SceneEntity, particle_size_start), sizeof(float), 0.01f, 10.0f, 0.02f, "%.2f m", "Uretim anindaki boyut", nullptr, 0.2f, Vec2{0, 0}, Vec3{0, 0, 0}},

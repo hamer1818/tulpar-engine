@@ -7,6 +7,12 @@
 > **Özel Sis Araştırmaları:** Inigo Quilez (Kapalı Form Üstel Yükseklik Sisi), Matej Lou (Analitik Hacimsel İhtimaller / Volumetric Primitives), Bart Wronski (SIGGRAPH 2014 Froxels), Sébastien Hillaire (SIGGRAPH 2016/2020 Atmosfer & Gökyüzü), Morgan McGuire & Louis Bavoil (WBOIT 2013).  
 > **Sözleşme:** Sıfır Dinamik Tahsis (0-alloc), Mobil TBDR'da Tam 0 FPS Düşüşü (0 Bant Genişliği Maliyeti), Analitik Kapalı Form ALU Entegrali, PBR Doğrusal Uzay Uyumlu.
 
+> **DURUM (2026-12-04, G5):** Bu belge bir **tasarım/plan** belgesidir; ölçüm değildir. Bugün gerçekte olan:
+> mesafe sisi `rhi/shaders/mesh.frag` `apply_fog` (doğrusal, üstel, üstel kare, IQ analitik yükseklik sisi + ucuz Mie).
+> Editörün 16 türü bu **dört modelle** çizilir (`content::scene_world_fog`); 4. türden sonraki adlar renk/yoğunluk
+> hazırlığıdır. Froxel, hacimsel ışık, çift katman yok. "Mobilde 0 FPS düşüşü" iddiası **ölçülmedi** (Mali-G72'de
+> maliyet bilinmiyor). Ayrıntı: `docs/KOPRU.md` §27, `docs/TUZAKLAR.md` 8fd.
+
 ---
 
 ## 1. GİRİŞ VE STRATEJİK HEDEF

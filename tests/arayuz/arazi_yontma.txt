@@ -1,0 +1,12 @@
+# H3 (tools/arayuz_kapi.sh): araziyi damgayla yont, Ctrl+S. Kabuk denetler: `<sahne>.yontma` yazildi,
+# sahnede `arazi_yontma 0` var, engine_sahnec yontmayi blob'a gomuyor; arazi_yontma_yeniden.txt ile
+# acilip yeniden kaydedilince dosya BAYT-ESIT (okuma -> havuz -> sikistirma -> yazma kayipsiz).
+# Eskiden yontma yalniz editor bellegindeydi: kaydet/ac dongusunde ve oyunda kayboluyordu.
+tikla "zemin" pencere=Sahne
+kaydir 1400 600 -10
+kaydir 1400 600 -10
+bekle 3
+tikla "Tepe Kabart"
+tus Ctrl+S
+dogrula_metin "kaydedildi: a.sahne"
+cik

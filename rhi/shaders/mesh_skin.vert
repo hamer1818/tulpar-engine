@@ -17,6 +17,9 @@ layout(set = 0, binding = 0) uniform Frame {
   vec4 cluster_params;
   uvec4 cluster_grid;
   vec4 cascade_params; // x: kademe sayisi, y: 1/kademe, z: atlas texel x, w: atlas texel y
+  vec4 fog_params; // G5 sis: x model (0 kapali, 1 dogrusal, 2 ustel, 3 ustel kare, 4 yukseklik), y yogunluk, z baslangic, w bitis
+  vec4 fog_color;  // rgb DOGRUSAL sis rengi, a gunes sacilimi (Mie)
+  vec4 fog_height; // x yukseklik dusus katsayisi, y taban kotu (dunya y)
 } u;
 layout(std430, set = 0, binding = 4) readonly buffer Skin { mat4 m[]; } u_skin;
 layout(push_constant) uniform Push { mat4 model; vec4 color; uvec4 skin; } pc;

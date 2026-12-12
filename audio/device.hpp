@@ -1,6 +1,7 @@
 // L3 AUDIO — cihaz: miniaudio (vendored, MIT-0) uzerinden platform ses cikisi.
 // Android: AAudio (API 26+, dusuk gecikme; Oboe'nin sardigi API) -> OpenSL yedek;
-// Linux: PulseAudio -> ALSA; macOS: CoreAudio. "null" arka ucu: cihazsiz makine /
+// Linux: PulseAudio -> ALSA; macOS: CoreAudio; Windows: WASAPI -> DirectSound ->
+// WinMM (2026-12-03'e kadar Windows'ta HICBIRI derlenmiyordu, Tuzaklar 8ey). "null" arka ucu: cihazsiz makine /
 // testler (callback thread'i calisir, ses yok). Callback -> Mixer::render.
 // Karar (tarama belgesi §9/§11): Oboe'nin ek cihaz-tuzak katmani, gercek cihazda
 // sorun gorulurse eklenir; AAudio dogrudan kullaniliyor.
@@ -41,6 +42,19 @@ struct DeviceInfo {
   int thread_priority = 0;
   bool thread_realtime = false; // FIFO/RR elde edildi mi
 };
+
+// Bu platformun gercek arka uclari, denenme sirasiyla (null haric) ve her biri
+// miniaudio'da DERLENMIS mi (ma_is_backend_enabled — olcum, iddia degil).
+// Derlenmemis bir arka uc listedeyse o platformda ses YOKTUR (Tuzaklar 8ey).
+constexpr uint32_t kMaxPlatformBackends = 4;
+struct PlatformBackend {
+  const char *name = nullptr; // miniaudio adi: "WASAPI", "PulseAudio", "AAudio" ...
+  bool compiled = false;
+};
+// Doner: platformun arka uc sayisi; en cok `cap` tanesi `out`a yazilir.
+uint32_t platform_backends(PlatformBackend *out, uint32_t cap);
+// Adi verilen arka uc bu ikilide derlenmis mi (bilinmeyen ad: false).
+bool backend_compiled(const char *name);
 
 class AudioDevice {
 public:

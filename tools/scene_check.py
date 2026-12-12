@@ -390,7 +390,9 @@ def multiedit_coverage_text(hdr, table):
     fields = entity_fields(hdr)
     code = strip_comments(table)
     # Bilerek disarida: ad/ebeveyn hic yayilmaz, bit alanlari ayri islenir.
-    exempt = {"name", "parent", "components", "flags"}
+    # terrain_sculpt (H3): yontma YUVASI varliga ozgu; yayilsaydi bir araziyi yontarken secili oteki
+    # arazi ayni yuvaya baglanir, ikisi ayni sekli alirdi (editor paylasilan yuvayi ilk darbede ayirir).
+    exempt = {"name", "parent", "components", "flags", "terrain_sculpt"}
     merge_ok = all(c in code for c in PROPS_MERGE_CALLS)
     out = []
     for fld in fields:
@@ -477,10 +479,8 @@ BLOB_MUAF = {
     "light_width": "runtime alan isigi cizmiyor (nokta isigi)",
     "light_spot_inner": "runtime spot konisi cizmiyor (nokta isigi)",
     "light_spot_outer": "runtime spot konisi cizmiyor (nokta isigi)",
-    # Ses (v10, U9): mikser kliplari kaynak hizinda calar (audio/mixer.hpp: konum tamsayi kare,
-    # "pitch 1"); perde/hiz degisimi yok. Okuyan (mikserde ornekleme hizi orani) gelince
-    # SceneBlobAudio'nun reserved0'ina girer. Kapinin ilk kosusu bunu yakaladi (2026-11-06).
-    "audio_pitch": "mikserde perde (calma hizi) yok — ses 1.0 perdede calar",
+    # (audio_pitch 2026-11-06'dan S1'e kadar buradaydi: mikserde perde yoktu. S1 / blob v19'da
+    # SceneBlobAudio::pitch'e girdi ve kopru sahne sesini o perdede baslatir.)
 }
 
 
@@ -499,6 +499,10 @@ def blob_carry_text(scene_src, blob_src, muaf):
             continue  # tablosu yok: kayip butun, kismi degil (v7 kurali)
         for f in fs:
             if f in carried:
+                # S1 (2026-12-04): muafiyet bayatlayinca sessiz kaliyordu (audio_pitch blob'a girdi, muafiyet
+                # durdu). Dunya kapisindaki kuralin aynisi: tasinan alan muafta kalamaz.
+                if f in muaf:
+                    out.append("BLOB_MUAF['%s'] bayat: alan artik blob'a giriyor -> muafiyeti sil" % f)
                 continue
             if f in muaf:
                 used.append(f)
@@ -508,10 +512,119 @@ def blob_carry_text(scene_src, blob_src, muaf):
     return out, used
 
 
+# --------------------------------------------------------------------------
+# Dunya alanlari blob'a giriyor mu (G5, Tuzaklar 8fd).
+#
+# NEDEN (2026-12-04): sis (SceneWorld::fog_*) editorde ayarlaniyor, .sahne'ye
+# yaziliyor, geri okunuyordu; editor sisi ortam isigini karistirarak TAKLIT
+# ediyordu. Blob derleyicisi sis alanlarinin HICBIRINI tasimiyordu: oyunda sis
+# yoktu. Yukaridaki kismi tasima kapisi yalniz write_entity'nin `e.<alan>`larini
+# olcuyordu; dunya (`d.<alan>`, scene_write'in varlik dongusunden onceki kismi)
+# kapinin tamamen DISINDAYDI. Olcu: scene_write'in yazdigi her `d.<alan>`
+# content/scene_blob.cpp'de (yorum disinda) `d.<alan>` olarak gecmeli; gecmeyen
+# DUNYA_MUAF'ta gerekcesiyle yazili olmali. Blob'a giren alan muafta kalirsa
+# KIRMIZI (bayat muafiyet "oyunda yok" yalanini surdurur).
+# --------------------------------------------------------------------------
+DUNYA_MUAF = {
+    "godrays_enabled": "oyunda isik huzmesi baglanmiyor: SceneRuntime set_godrays cagirmiyor (YAPILACAKLAR G6)",
+    "godray_density": "oyunda isik huzmesi baglanmiyor (YAPILACAKLAR G6)",
+    "godray_weight": "oyunda isik huzmesi baglanmiyor (YAPILACAKLAR G6)",
+    "godray_decay": "oyunda isik huzmesi baglanmiyor (YAPILACAKLAR G6)",
+    "godray_exposure": "oyunda isik huzmesi baglanmiyor (YAPILACAKLAR G6)",
+    "time_of_day": "gun dongusu / gokyuzu cizicisi yok: editorde de yalniz alan (YAPILACAKLAR G4)",
+    "sky_turbidity": "gun dongusu / gokyuzu cizicisi yok: editorde de yalniz alan (YAPILACAKLAR G4)",
+}
+
+
+def world_carry_text(scene_src, blob_src, muaf):
+    """Blob'a girmeyen dunya alanlari. Donus: (sorunlar, kullanilan muafiyetler)."""
+    a = scene_src.index("size_t scene_write(")
+    b = scene_src.index("write_entity(o, d.entities[i])", a)
+    written = sorted(set(re.findall(r"\bd\.([a-z][a-z0-9_]*)", strip_comments(scene_src[a:b]))))
+    carried = set(re.findall(r"\bd\.([a-z][a-z0-9_]*)", strip_comments(blob_src)))
+    out, used = [], []
+    for f in written:
+        if f in carried:
+            if f in muaf:
+                out.append("DUNYA_MUAF['%s'] bayat: alan artik blob'a giriyor -> muafiyeti sil" % f)
+            continue
+        if f in muaf:
+            used.append(f)
+            continue
+        out.append("SceneWorld::%s .sahne'ye yaziliyor ama blob'a GIRMIYOR (%s) -> derlenmis oyunda sessizce "
+                   "varsayilan; editor onizlemesi oyundan ayrisir" % (f, BLOB_SRC))
+    return out, used
+
+
+def world_carry(root, src):
+    with open(os.path.join(root, BLOB_SRC), encoding="utf-8") as f:
+        blob = f.read()
+    return world_carry_text(src, blob, DUNYA_MUAF)
+
+
 def blob_carry(root, src):
     with open(os.path.join(root, BLOB_SRC), encoding="utf-8") as f:
         blob = f.read()
     return blob_carry_text(src, blob, BLOB_MUAF)
+
+
+# --------------------------------------------------------------------------
+# Oyunda etkisi olmayan bilesen: editor bunu SOYLUYOR mu (Tuzaklar 8ez).
+#
+# NEDEN (2026-12-03, dis inceleme + YAPILACAKLAR H2): sekiz bilesen (Joint,
+# Skybox, RefProbe, Reverb, NavAgent, Health, Ability, Inventory) `.sahne`'ye
+# yaziliyor, editorde duzenleniyordu ama blob derleyicisi hicbirini tasimiyordu;
+# Ruzgar tasiniyor ama okuyani yok. Yukaridaki kismi tasima kapisi "tablosu hic
+# olmayan grubu" bilerek saymaz (v7 kurali), editor de uyarmiyordu -- kullanici
+# "Can / Zirh" ekleyip oyunda calisiyor saniyordu.
+#
+# Olcu (tek kaynak: content/scene.hpp kSceneNotInGameMask; editor uyariyi oradan
+# cizer):
+#   1. blob derleyicisinde (yorum disinda) gecmeyen her bilesen biti maskede OLMALI
+#      -> yeni bilesen sessizce "oyunda calisir" gibi gorunemez;
+#   2. maskedeki bit blob'da geciyorsa OKUYANSIZ'da gerekcesiyle yazili olmali
+#      -> bilesen oyuna tasininca uyari kalkmali, yoksa uyari yalan soyler;
+#   3. maskede bilinmeyen ad, OKUYANSIZ'da maskede olmayan bit -> KIRMIZI.
+# --------------------------------------------------------------------------
+NOT_IN_GAME_MASK = "kSceneNotInGameMask"
+OKUYANSIZ = {
+    # Bos (2026-12-04): tek uye kSceneWind'di; H5 ile SceneRuntime ruzgari okuyor (parcaciklar + eng_wind) ve bit
+    # maskeden cikti. Blob'a girip okuyani olmayan yeni bir bilesen buraya GEREKCESIYLE yazilir.
+}
+
+
+def not_in_game_text(hdr, blob_src, okuyansiz):
+    """Donus: (sorunlar, maskedeki bit sayisi)."""
+    bits = [b for b in BIT_RE.findall(hdr) if b not in NOT_COMPONENT]
+    m = re.search(NOT_IN_GAME_MASK + r"\s*=\s*([^;]+);", hdr)
+    if not m:
+        return ["content/scene.hpp: %s yok -> editor oyuna gitmeyen bilesenleri bilemez" % NOT_IN_GAME_MASK], 0
+    mask = set(re.findall(r"kScene[A-Za-z]+", m.group(1)))
+    blob = strip_comments(blob_src)
+    out = []
+    for b in sorted(mask):
+        if b not in bits:
+            out.append("%s: %s bilinmeyen bilesen biti" % (NOT_IN_GAME_MASK, b))
+    for b in bits:
+        carried = re.search(r"\b" + b + r"\b", blob) is not None
+        if not carried and b not in mask:
+            out.append("%s blob'a girmiyor (%s) ama %s'te DEGIL -> editor oyunda calisiyormus gibi gosteriyor"
+                       % (b, BLOB_SRC, NOT_IN_GAME_MASK))
+        if carried and b in mask and b not in okuyansiz:
+            out.append("%s artik blob'a giriyor ama %s'te -> editor 'oyunda calismaz' diye yalan soyler; "
+                       "maskeden cikar (ya da okuyani yoksa OKUYANSIZ'a gerekcesiyle yaz)" % (b, NOT_IN_GAME_MASK))
+    for b in sorted(okuyansiz):
+        if b not in mask:
+            out.append("OKUYANSIZ'da %s var ama %s'te yok" % (b, NOT_IN_GAME_MASK))
+    return out, len(mask)
+
+
+def not_in_game(root):
+    with open(os.path.join(root, "content/scene.hpp"), encoding="utf-8") as f:
+        hdr = f.read()
+    with open(os.path.join(root, BLOB_SRC), encoding="utf-8") as f:
+        blob = f.read()
+    return not_in_game_text(hdr, blob, OKUYANSIZ)
 
 
 # --------------------------------------------------------------------------
@@ -617,6 +730,8 @@ def oz_sinama():
          "particle_color"),
         ("gerekceli muafiyet -> YESIL, 1 muaf sayilir", "pa.rate = e.particle_rate;", {"particle_color": "okuyan yok"}, 0, 1,
          None),
+        ("bayat muafiyet (alan artik giriyor) -> KIRMIZI (S1, audio_pitch)",
+         "pa.rate = e.particle_rate; put3(pa.c, e.particle_color);", {"particle_color": "okuyan yok"}, 1, 0, "bayat"),
     ]
     for name, blob, muaf, want_n, want_used, want_sub in bc_cases:
         probs, used = blob_carry_text(w8, blob, muaf)
@@ -627,7 +742,63 @@ def oz_sinama():
             fails += 1
             for x in probs:
                 print("    " + x)
-    total = len(cases) + 1 + len(me_cases) + len(bc_cases)
+    # Dunya tasima (G5, 8fd): 2026-12-04 oncesi durum (sis yaziliyor, blob'a girmiyor) KIRMIZI.
+    ws = ('size_t scene_write(const SceneDesc &d, char *buf, size_t cap) {\n  o.num(d.sun_diffuse);\n'
+          '  o.num(d.fog_density); o.vec(d.fog_color);\n  for (;;) write_entity(o, d.entities[i]);\n}\n')
+    wc_cases = [
+        ("sis blob'a girmiyor -> KIRMIZI (pozitif kontrol, 2026-12-04 oncesi)", "h.sun_diffuse = d.sun_diffuse;", {}, 2, 0,
+         "fog_density"),
+        ("hepsi giriyor -> YESIL", "h.sun_diffuse = d.sun_diffuse; h.fog_density = d.fog_density; put3(h.c, d.fog_color);",
+         {}, 0, 0, None),
+        ("yalniz YORUMDA geciyor -> yine KIRMIZI", "h.sun_diffuse = d.sun_diffuse; // d.fog_density d.fog_color sonra", {}, 2,
+         0, "fog_color"),
+        ("gerekceli muaf -> YESIL, 2 muaf sayilir", "h.sun_diffuse = d.sun_diffuse;",
+         {"fog_density": "x", "fog_color": "x"}, 0, 2, None),
+        ("tasinan alan muafta kaldi -> KIRMIZI (bayat)",
+         "h.sun_diffuse = d.sun_diffuse; h.fog_density = d.fog_density; put3(h.c, d.fog_color);", {"fog_color": "x"}, 1, 0,
+         "bayat"),
+    ]
+    for name, blob, muaf, want_n, want_used, want_sub in wc_cases:
+        probs, used = world_carry_text(ws, blob, muaf)
+        ok = (len(probs) == want_n and len(used) == want_used and (want_sub is None or any(want_sub in p for p in probs)))
+        print("scene_check --oz-sinama: dunya tasima, %s: %d sorun, %d muaf %s" % (name, len(probs), len(used),
+                                                                                "OK" if ok else "HATA"))
+        if not ok:
+            fails += 1
+            for x in probs:
+                print("    " + x)
+    # Oyunda etkisi olmayan bilesen (8ez): 2026-12-03 oncesi durum (maske yok ya
+    # da eksik) KIRMIZI; maske dogru YESIL; tasinan bit maskede KIRMIZI.
+    hdr3 = ("enum SceneComponentBits : uint32_t {\n  kSceneModel = 1u << 0,\n  kSceneHealth = 1u << 18,\n"
+            "  kSceneWind = 1u << 12,\n};\n")
+    blob_eski = "if (e.components & kSceneModel) p.models++;\nif (e.components & kSceneWind) p.winds++;\n"
+    ng_cases = [
+        ("maske yok -> KIRMIZI (pozitif kontrol)", hdr3, blob_eski, {}, 1, "yok"),
+        ("Can blob'a girmiyor, maskede degil -> KIRMIZI (2026-12-03 oncesi)",
+         hdr3 + "constexpr uint32_t kSceneNotInGameMask = kSceneWind;\n", blob_eski, {"kSceneWind": "okuyan yok"}, 1,
+         "kSceneHealth blob'a girmiyor"),
+        ("Can maskede, Ruzgar gerekceli okuyansiz -> YESIL",
+         hdr3 + "constexpr uint32_t kSceneNotInGameMask = kSceneHealth | kSceneWind;\n", blob_eski,
+         {"kSceneWind": "okuyan yok"}, 0, None),
+        ("Can blob'a tasindi ama maskede kaldi -> KIRMIZI (uyari yalan)",
+         hdr3 + "constexpr uint32_t kSceneNotInGameMask = kSceneHealth | kSceneWind;\n",
+         blob_eski + "if (e.components & kSceneHealth) p.healths++;\n", {"kSceneWind": "okuyan yok"}, 1, "yalan"),
+        ("yalniz YORUMDA geciyor -> tasinmis sayilmaz, maskede olmali",
+         hdr3 + "constexpr uint32_t kSceneNotInGameMask = kSceneWind;\n", blob_eski + "// kSceneHealth sonra\n",
+         {"kSceneWind": "okuyan yok"}, 1, "kSceneHealth blob'a girmiyor"),
+        ("maskede bilinmeyen ad -> KIRMIZI",
+         hdr3 + "constexpr uint32_t kSceneNotInGameMask = kSceneHealth | kSceneWind | kSceneYok;\n", blob_eski,
+         {"kSceneWind": "okuyan yok"}, 1, "bilinmeyen"),
+    ]
+    for name, hdr_, blob_, oku, want_n, want_sub in ng_cases:
+        probs, _ = not_in_game_text(hdr_, blob_, oku)
+        ok = len(probs) == want_n and (want_sub is None or any(want_sub in p for p in probs))
+        print("scene_check --oz-sinama: oyunda yok, %s: %d sorun %s" % (name, len(probs), "OK" if ok else "HATA"))
+        if not ok:
+            fails += 1
+            for x in probs:
+                print("    " + x)
+    total = len(cases) + 1 + len(me_cases) + len(bc_cases) + len(wc_cases) + len(ng_cases)
     print("scene_check --oz-sinama: %d/%d sinama tuttu" % (total - fails, total))
     return 1 if fails else 0
 
@@ -651,10 +822,22 @@ def main():
     carry, muaf_used = blob_carry(root, src)
     problems.extend(carry)
 
+    # 6b) Dunya alanlari blob'a giriyor mu (G5, Tuzaklar 8fd)
+    wcarry, wmuaf = world_carry(root, src)
+    problems.extend(wcarry)
+
+    # 7) Oyunda etkisi olmayan bilesen editorde isaretli mi (Tuzaklar 8ez)
+    ng, ng_n = not_in_game(root)
+    problems.extend(ng)
+
     print("sahne bicim kapisi: %d yazici satiri, %d ayristirici dali, %d bilesen biti, kMaxTok=%s"
           % (len(w), len(p), len(bits), cap))
     print("sahne bicim kapisi: blob tasima: %d kismi tasima, %d gerekceli muaf (%s)"
           % (len(carry), len(muaf_used), ", ".join(muaf_used) if muaf_used else "-"))
+    print("sahne bicim kapisi: dunya tasima: %d eksik, %d gerekceli muaf (%s)"
+          % (len(wcarry), len(wmuaf), ", ".join(wmuaf) if wmuaf else "-"))
+    print("sahne bicim kapisi: oyunda etkisi olmayan %d bilesen editorde isaretli (%d okuyansiz: %s)"
+          % (ng_n, len(OKUYANSIZ), ", ".join(sorted(OKUYANSIZ))))
     if not problems:
         print("sahne bicim kapisi: 0 uyusmazlik")
         return 0

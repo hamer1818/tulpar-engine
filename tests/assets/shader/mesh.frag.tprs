@@ -1,5 +1,5 @@
-// kaynak-ozet: 2d65b6114503  (engine/rhi/shaders/mesh.frag)
-// kaynak-ozet: 30c6272a2353  (engine/rhi/shaders/mesh_vtfb.frag)
+// kaynak-ozet: 4af06a70ee13  (engine/rhi/shaders/mesh.frag)
+// kaynak-ozet: 4a02c05fb604  (engine/rhi/shaders/mesh_vtfb.frag)
 // Forward parca asamasi: Lambert + PBR (Cook-Torrance, glTF 2.0 metallic-
 // roughness), ORM/normal/isima dokulari, kademeli golge (CSM atlasi, kademe
 // basina egilim), kumelenmis + stokastik nokta isiklar. Motorun en agir shader'i.
@@ -29,6 +29,9 @@ struct Frame {
   vec4 cluster_params;
   uvec4 cluster_grid;
   vec4 cascade_params;
+  vec4 fog_params;
+  vec4 fog_color;
+  vec4 fog_height;
 }
 Frame u = tekduze(0, 0);
 
@@ -338,6 +341,36 @@ func shadow_visibility(float nl, vec3 n): float {
   }
   return 1.0; // hicbir kademe kapsamiyor: isikli
 }
+// G5: mesafe sisi (GLSL'deki aciklama). Kapaliyken `c` degismeden doner.
+func apply_fog(vec3 c): vec3 {
+  float mode = u.fog_params.x;
+  if (mode < 0.5) { return c; }
+  vec3 cam = camera_world();
+  vec3 ray = v_world - cam;
+  float d = length(ray);
+  vec3 rd = ray / max(d, 1e-4);
+  float f = 0.0;
+  if (mode < 1.5) {
+    f = (d - u.fog_params.z) / max(u.fog_params.w - u.fog_params.z, 1e-4);
+  } else if (mode < 2.5) {
+    f = 1.0 - exp(-u.fog_params.y * d);
+  } else if (mode < 3.5) {
+    float k = u.fog_params.y * d;
+    f = 1.0 - exp(-k * k);
+  } else {
+    float b = max(u.fog_height.x, 1e-4);
+    float k = rd.y * d * b;
+    float span = d;
+    if (abs(k) > 1e-4) {
+      span = (1.0 - exp(-k)) / (rd.y * b);
+    }
+    float base = exp(min(-(cam.y - u.fog_height.y) * b, 60.0));
+    f = 1.0 - exp(-u.fog_params.y * base * span);
+  }
+  float sun = pow(max(dot(rd, normalize(u.light_dir.xyz)), 0.0), 8.0);
+  vec3 fc = mix(u.fog_color.rgb, vec3(1.0, 0.9, 0.7), clamp(u.fog_color.a * sun, 0.0, 1.0));
+  return mix(c, fc, clamp(f, 0.0, 1.0));
+}
 if (ozellik("vt_geri_bildirim")) {
   // Erken derinlik testi: yan etkili shader'da Mali gec teste duser ve ortulen parcalari da calistirir.
   bool erken = erken_test();
@@ -458,6 +491,7 @@ func main() {
   if (u_mat.pbr.w < 0.5) { c = albedo * (u.ambient.rgb + nl * vis * u.ambient.a + point_lights(n)); }
   else { c = shade_pbr(n, albedo, nl, vis); }
   c += emissive_term(); // ISIMA: iki dal icin de, tonemap/sRGB'den ONCE
+  c = apply_fog(c); // G5: sis
   if (u.light_dir.w > 0.5) { c = linear_to_srgb(c); }
   o_color = vec4(c, 1.0);
 }

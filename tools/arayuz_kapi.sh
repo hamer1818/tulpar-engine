@@ -4,7 +4,8 @@
 # tests/arayuz/sade_dil.txt (U11 A1): Basit kipte Konsol sade (motor satiri, uzun yol, fps yok); Gelismis'te
 #   gorunur (pozitif kontrol). tulpar yoksa ATLANDI.
 # tests/arayuz/hazirlar.txt (U10 B4b): Dondur + Salla hazirlari oyunda hareket ettirir (sonda _bitir kancasi);
-#   pozitif kontrol: hiz/yukseklik 0 -> yerinde. tulpar yoksa ATLANDI.
+#   pozitif kontrol: hiz/yukseklik 0 -> yerinde. G3: Patlat haziri Parcacik kartini ekler, carpma sondasi 25 parcacik
+#   patlatir; kontrol: esik 100 -> 0. tulpar yoksa ATLANDI.
 # tests/arayuz/kaynaklar.txt (U11 B5): bos Kaynaklar eylemli, Model ice aktar kopyalar; kontrol: once karo yok.
 # tests/arayuz/ilk_adimlar{,_gizli}.txt (U11 B4): kart sablonu anlatir, adimlar isaretlenir, gizle kalici.
 # tests/arayuz/izgara.txt (U11 C4): Izgara dugmesi gercekten cizer; kontrol: kapaliyken goruntu duz.
@@ -36,6 +37,13 @@
 # tests/arayuz/klavye_acilis{,_bos}.txt: karsilama yalniz klavyeyle (odak + yaz + Enter); bos adla Enter olusturmaz.
 # tests/arayuz/dil_en.txt (TULPAR_EDITOR_DIL=en): menuler/paneller Ingilizce, Turkce basliklar kalmaz.
 # tests/arayuz/animasyon_onizleme.txt (A1): Animasyon karti klip secici + Onizle; goruntu farki (acikken degisir, durdurunca sabit).
+# tests/arayuz/arazi_yontma{,_yeniden}.txt (H3): damga + Ctrl+S -> .yontma + `arazi_yontma 0`, engine_sahnec gomer,
+#   ac + kaydet BAYT-ESIT; kontrol: yontmasiz sahnede .yontma yaratilmaz.
+# tests/arayuz/arazi_geri_al.txt + arazi_firca.txt (E12): damga/darbe/sifirla tek tek geri alinir (sonuc yalniz-tepe
+#   dosyasiyla bayt-esit); kontrol: tepe + 1 darbe farkli (firca yontuyor).
+# tests/arayuz/malzeme_doku{,_yeniden}.txt (H4): deneme dokusu sec + Ctrl+S -> `doku` + `malzeme_doku` satiri ve PNG,
+#   engine_sahnec okur ve gomer, ac + kaydet BAYT-ESIT; kontrol: PNG silinince sahnec durur, editor uyarir.
+# tests/arayuz/ruzgar.txt (H5): ruzgarli/ruzgarsiz ates sahnesi; onizlemede parcacik agirlik merkezi ruzgar yonune kaymali.
 # tests/arayuz/kaydet.txt GECICI KOPYA sahneyle: iki Ctrl+S, yol unutulmamali, dosya 7 varlikla yazilmali.
 # POZITIF KONTROL: tests/arayuz/pozitif_kontrol.txt (olmayan oge) cikis 1 + HATA satiri vermeli.
 #   tools/arayuz_kapi.sh [cikti-dizini]
@@ -387,14 +395,16 @@ else
   # Olcum kancasi (_bitir; hazirlarda yok): donen duvarin eski ucuna isin, sallanan duvarin yuksekligi.
   sonda() {
     printf '\nfunc dondur_kapi_bitir(id) {\n    float d = isin(sahne_ilk_x(id) + 7.0, 6.0, sahne_ilk_z(id), 0.0, -1.0, 0.0, 20.0, 0);\n    if (d >= 0.0 && isin_sahne() == id) { logla("KAPI_DONDUR uc_dolu"); } else { logla("KAPI_DONDUR uc_bos"); }\n}\n' >> "$hb/dondur_kapi.tpr"
+    printf '\nfunc patlat_baslat(id) {\n    patlat_carpisma(id, -1, 0, sahne_x(id), 2.0, sahne_z(id), 5.0);\n    logla(t"KAPI_PATLAT {parcacik_sayisi()}");\n}\n' >> "$hb/patlat.tpr"
     printf '\nfunc salla_kapi_bitir(id) {\n    float f = sahne_y(id) - sahne_ilk_y(id);\n    if (f * f > 0.0025) { logla("KAPI_SALLA oynadi"); } else { logla("KAPI_SALLA yerinde"); }\n}\n' >> "$hb/salla_kapi.tpr"
   }
-  if [ $rhz = 0 ] && [ -f "$hb/dondur_kapi.tpr" ] && [ -f "$hb/salla_kapi.tpr" ]; then
+  if [ $rhz = 0 ] && [ -f "$hb/dondur_kapi.tpr" ] && [ -f "$hb/salla_kapi.tpr" ] && [ -f "$hb/patlat.tpr" ]; then
     sonda
     oyun_kos "$B/hz" "$B/hz.log"
     # Pozitif kontrol: hiz / yukseklik 0 -> ayni sonda "yerinde" demeli.
     sed -i 's/^float dondur_kapi_HIZ = 90.0;/float dondur_kapi_HIZ = 0.0;/; ' "$hb/dondur_kapi.tpr"
     sed -i 's/^float salla_kapi_YUKSEKLIK = 0.5;/float salla_kapi_YUKSEKLIK = 0.0;/' "$hb/salla_kapi.tpr"
+    sed -i 's/^float patlat_EN_AZ = 1.0;/float patlat_EN_AZ = 100.0;/' "$hb/patlat.tpr"
     oyun_kos "$B/hz" "$B/hz_pk.log"
   fi
   # --- A8: kullanici akisi — model -> otomatik animator -> Devriye -> oyunda yurur (tulpar gerekir) ---
@@ -417,8 +427,9 @@ else
     grep -E 'KAPI_DEVRIYE|animator|HATA' "$B/kk.log" "$B/kk_pk.log" 2>/dev/null | head -6 | sed 's/^/      /'; kirmizi=1
   fi
   if [ $rhz = 0 ] && grep -q 'KAPI_DONDUR uc_bos' "$B/hz.log" && grep -q 'KAPI_SALLA oynadi' "$B/hz.log" && grep -q 'kapanis: .* hata 0,' "$B/hz.log" \
-     && grep -q 'KAPI_DONDUR uc_dolu' "$B/hz_pk.log" && grep -q 'KAPI_SALLA yerinde' "$B/hz_pk.log"; then
-    echo "  hazirlar: Dondur duvari cevirdi, Salla oynatti (hata 0); pozitif kontrol: hiz/yukseklik 0 -> ikisi de yerinde"
+     && grep -q 'KAPI_DONDUR uc_dolu' "$B/hz_pk.log" && grep -q 'KAPI_SALLA yerinde' "$B/hz_pk.log" \
+     && grep -qE '^ *partikul 0 ' "$B/hz/assets/arena.sahne" && grep -q 'KAPI_PATLAT 25' "$B/hz.log" && grep -q 'KAPI_PATLAT 0' "$B/hz_pk.log"; then
+    echo "  hazirlar: Dondur duvari cevirdi, Salla oynatti, Patlat 25 parcacik (kart editorde eklendi, yogunluk 0; hata 0); pozitif kontrol: hiz/yukseklik 0 -> yerinde, esik 100 -> patlamadi"
   else echo "  KIRMIZI hazirlar (cikis $rhz):"; grep -E 'HATA|> ' "$B/ui_hz/yanit.txt" 2>/dev/null | tail -3 | sed 's/^/      /'
     grep -hE 'KAPI_|hata:| hata [1-9]|kanca' "$B/hz.log" "$B/hz_pk.log" 2>/dev/null | head -6 | sed 's/^/      /'; kirmizi=1; fi
   if [ $rb = 0 ] && grep -q 'betik "betikler/deneme_davranis.tpr" etkin' "$B/yb/assets/arena.sahne" && grep -q 'deneme_davranis başladı: duvar_guney' "$B/yb.log"; then
@@ -596,11 +607,24 @@ PY6
   mkdir -p "$B/ui_bb" "$B/bb_dis"
   if betik_proje "$B/bb"; then
     printf 'func birakilan_baslat(id) {\n    logla("birakildi");\n}\n' > "$B/bb_dis/Birakilan Betik.tpr"; printf 'x' > "$B/bb_dis/not.txt"
-    sed -e "s|@BIRAK_TPR@|$B/bb_dis/Birakilan Betik.tpr|; s|@BIRAK_MODEL@|$KOK/tests/assets/checker_cube.gltf|; s|@BIRAK_TXT@|$B/bb_dis/not.txt|" "$KOK/tests/arayuz/birak.txt" > "$B/birak_s.txt"
+    # E6: iki kisa WAV (farkli icerik) — depoda ses varligi yok, stdlib wave ile uretilir.
+    python3 -c 'import sys,wave,struct,math
+for yol,hz in ((sys.argv[1],440),(sys.argv[2],660)):
+    w=wave.open(yol,"wb"); w.setnchannels(1); w.setsampwidth(2); w.setframerate(22050)
+    w.writeframes(b"".join(struct.pack("<h",int(8000*math.sin(2*math.pi*hz*i/22050))) for i in range(2205))); w.close()' "$B/bb_dis/Ruzgar Sesi.wav" "$B/bb_dis/adim.wav"
+    sed -e "s|@BIRAK_TPR@|$B/bb_dis/Birakilan Betik.tpr|; s|@BIRAK_MODEL@|$KOK/tests/assets/checker_cube.gltf|; s|@BIRAK_TXT@|$B/bb_dis/not.txt|; s|@BIRAK_PNG@|$KOK/tests/assets/checker_64.png|; s|@BIRAK_WAV@|$B/bb_dis/Ruzgar Sesi.wav|; s|@BIRAK_WAV2@|$B/bb_dis/adim.wav|" "$KOK/tests/arayuz/birak.txt" > "$B/birak_s.txt"
     ( cd "$KOK" && DISPLAY= WAYLAND_DISPLAY= TULPAR_ENGINE_HEADLESS=60 timeout 200 "$ED" --size 1600x900 --surucu "$B/birak_s.txt" --surucu-dizin "$B/ui_bb" --scene "$B/bb/assets/arena.sahne" > "$B/ui_bb/editor.log" 2>&1 ); rbb=$?
-    if [ $rbb = 0 ] && cmp -s "$B/bb_dis/Birakilan Betik.tpr" "$B/bb/assets/betikler/Birakilan_Betik.tpr" && [ -f "$B/bb/assets/checker_cube.gltf" ] && [ -f "$B/bb_dis/Birakilan Betik.tpr" ]; then
+    # E6 kaydedilen sahne: zemin'in albedo'su dokular/checker_64.png (tek kopya, _2 yok); yeni "Ruzgar_Sesi" ses kaynagi Ctrl+Z ile
+    # ILK klibinde (adim.wav dosyasi projede kalir ama sahnede yok). Satirlar .sahne yaziciyla ayni bicim (content/scene.cpp).
+    bsah="$B/bb/assets/arena.sahne"
+    if [ $rbb = 0 ] && cmp -s "$B/bb_dis/Birakilan Betik.tpr" "$B/bb/assets/betikler/Birakilan_Betik.tpr" && [ -f "$B/bb/assets/checker_cube.gltf" ] && [ -f "$B/bb_dis/Birakilan Betik.tpr" ] \
+       && cmp -s "$KOK/tests/assets/checker_64.png" "$B/bb/assets/dokular/checker_64.png" && [ ! -e "$B/bb/assets/dokular/checker_64_2.png" ] \
+       && cmp -s "$B/bb_dis/adim.wav" "$B/bb/assets/sesler/adim.wav" && grep -q '^doku "dokular/checker_64.png"' "$bsah" \
+       && grep -q '^nesne "Ruzgar_Sesi"' "$bsah" && grep -q '^  ses "sesler/Ruzgar_Sesi.wav"' "$bsah" && ! grep -q 'ses "sesler/adim.wav"' "$bsah" \
+       && awk '/^nesne "zemin"/{z=1;next} /^nesne /{z=0} z && /^  malzeme_doku [0-9]/{d=1} END{exit !d}' "$bsah"; then
       echo "  birak: .tpr assets/betikler'e kopyalandi + Kod'da acildi, .gltf sahneye eklendi, .txt uyarildi; kaynaklar yerinde (kopya)"
-    else echo "  KIRMIZI birak (cikis $rbb):"; grep -E 'HATA|> ' "$B/ui_bb/yanit.txt" 2>/dev/null | tail -3 | sed 's/^/      /'; ls "$B/bb/assets" "$B/bb/assets/betikler" 2>&1 | sed 's/^/      /'; kirmizi=1; fi
+      echo "  birak (E6): .png dokular/'a kopyalandi, secimsizken baglanmadi, zemin secilince Albedo oldu (tek kopya); .wav yeni ses kaynagi, ikinci .wav onun klibi, Ctrl+Z geri aldi"
+    else echo "  KIRMIZI birak (cikis $rbb):"; grep -E 'HATA|> ' "$B/ui_bb/yanit.txt" 2>/dev/null | tail -3 | sed 's/^/      /'; ls "$B/bb/assets" "$B/bb/assets/betikler" "$B/bb/assets/dokular" "$B/bb/assets/sesler" 2>&1 | sed 's/^/      /'; grep -nE '^doku|^nesne|^  ses|mat_doku|doku' "$bsah" 2>/dev/null | head -20 | sed 's/^/      | /'; kirmizi=1; fi
   else echo "  KIRMIZI birak: proje uretilemedi"; kirmizi=1; fi
   # Parametre ipucu: kure( icinde imza + parametre adlari; parantezden cikinca kaybolur.
   mkdir -p "$B/ui_ki"
@@ -628,5 +652,86 @@ PY6
     echo "  betik (eski proje): editor sordu, Bagla satiri ekledi, oyunda calisti"
   else echo "  KIRMIZI betik (eski proje, cikis $re):"; grep -E 'HATA|> ' "$B/ui_eski/yanit.txt" 2>/dev/null | tail -3 | sed 's/^/      /'; kirmizi=1; fi
 fi
+# H3: arazi yontmasi kaydedilir, derleyiciye ve yeniden acilisa kayipsiz gider.
+AY="$D/arazi"; mkdir -p "$AY/y" "$AY/k" "$AY/g" "$AY/f" "$AY/ui1" "$AY/ui2" "$AY/ui3" "$AY/ui4" "$AY/ui5"
+for s in y k g f; do
+  printf '%s\n' "tulpar-sahne 1" "kamera 8 0 8 0.7 0.6 30" 'nesne "zemin"' "  konum 0 0 0" "  donus 0 0 0" "  olcek 1 1 1" \
+    "  arazi 32 32 0.5 2 0.05 3 7" "son" > "$AY/$s/a.sahne"
+done
+kos arazi_yontma.txt "$AY/ui1" --scene "$AY/y/a.sahne"; ray1=$?
+cp "$AY/y/a.yontma" "$AY/ilk.yontma" 2>/dev/null
+"$KOK/yapi/engine_sahnec" "$AY/y/a.sahne" > "$AY/sahnec.log" 2>&1; ras=$?
+kos arazi_yontma_yeniden.txt "$AY/ui2" --scene "$AY/y/a.sahne"; ray2=$?
+kos arazi_yontma_yeniden.txt "$AY/ui3" --scene "$AY/k/a.sahne"; ray3=$?
+if [ $ray1 = 0 ] && [ $ray2 = 0 ] && [ -s "$AY/ilk.yontma" ] && grep -q '^  arazi_yontma 0$' "$AY/y/a.sahne" && [ $ras = 0 ] \
+   && grep -q 'arazi yontmasi: 1 arazi' "$AY/sahnec.log" && cmp -s "$AY/ilk.yontma" "$AY/y/a.yontma"; then
+  echo "  arazi yontmasi: damga + Ctrl+S -> $(stat -c %s "$AY/ilk.yontma") B .yontma, sahnec gomdu, ac+kaydet bayt-esit"
+else echo "  KIRMIZI arazi yontmasi (editor $ray1/$ray2, sahnec $ras):"; grep -E 'HATA|> ' "$AY/ui1/yanit.txt" "$AY/ui2/yanit.txt" 2>/dev/null | tail -3 | sed 's/^/      /'
+  tail -2 "$AY/sahnec.log" | sed 's/^/      /'; kirmizi=1; fi
+if [ $ray3 = 0 ] && [ ! -e "$AY/k/a.yontma" ] && ! grep -q arazi_yontma "$AY/k/a.sahne"; then
+  echo "  arazi yontmasi kontrol: yontmasiz sahnede .yontma yaratilmadi, satir yok"
+else echo "  KIRMIZI arazi yontmasi kontrol (cikis $ray3): yontmasiz sahne dosya/satir uretti"; kirmizi=1; fi
+# E12: firca darbeleri ve damgalar TEK TEK geri alinir (tepe + krater + 2 darbe + sifirla, 4 Ctrl+Z = yalniz tepe).
+kos arazi_geri_al.txt "$AY/ui4" --scene "$AY/g/a.sahne"; ryg=$?
+kos arazi_firca.txt "$AY/ui5" --scene "$AY/f/a.sahne"; ryf=$?
+if [ $ryg = 0 ] && [ -s "$AY/ilk.yontma" ] && cmp -s "$AY/ilk.yontma" "$AY/g/a.yontma"; then
+  echo "  arazi geri al: tepe + krater + 2 firca darbesi + sifirla, 4 Ctrl+Z -> .yontma yalniz-tepeyle BAYT-ESIT"
+else echo "  KIRMIZI arazi geri al (editor $ryg): 4 Ctrl+Z sonrasi .yontma yalniz-tepe dosyasindan farkli ya da yok"
+  grep -E 'HATA|> ' "$AY/ui4/yanit.txt" 2>/dev/null | tail -3 | sed 's/^/      /'; kirmizi=1; fi
+if [ $ryf = 0 ] && [ -s "$AY/f/a.yontma" ] && [ -s "$AY/ilk.yontma" ] && ! cmp -s "$AY/ilk.yontma" "$AY/f/a.yontma"; then
+  echo "  arazi firca kontrol: tepe + 1 darbe yalniz-tepeden farkli (firca gercekten yontuyor)"
+else echo "  KIRMIZI arazi firca kontrol (editor $ryf): darbe hicbir sey yontmadi"; kirmizi=1; fi
+# H4: malzeme dokusu sahneye kaydedilir; PNG projeye yazilir, derleyici okur, yeniden acilis kayipsiz.
+MD="$D/malzeme"; mkdir -p "$MD/s" "$MD/ui1" "$MD/ui2"
+printf '%s\n' "tulpar-sahne 1" "kamera 0 0.5 0 0.7 0.5 6" 'nesne "kup"' "  konum 0 0 0" "  donus 0 0 0" "  olcek 1 1 1" \
+  "  model ilkel 10 1 1 1" "son" > "$MD/s/a.sahne"
+kos malzeme_doku.txt "$MD/ui1" --scene "$MD/s/a.sahne"; rmd1=$?
+cp "$MD/s/a.sahne" "$MD/ilk.sahne" 2>/dev/null
+"$KOK/yapi/engine_sahnec" "$MD/s/a.sahne" > "$MD/sahnec.log" 2>&1; rms=$?
+kos malzeme_doku_yeniden.txt "$MD/ui2" --scene "$MD/s/a.sahne"; rmd2=$?
+# Pozitif kontrol: PNG silinince derleyici DURUR (oyunda sessizce duz renge donmez).
+mv "$MD/s/dokular/dama.png" "$MD/dama.png" 2>/dev/null
+"$KOK/yapi/engine_sahnec" "$MD/s/a.sahne" > "$MD/sahnec_yok.log" 2>&1; rmy=$?
+if [ $rmd1 = 0 ] && [ $rmd2 = 0 ] && [ $rms = 0 ] && grep -q '^doku "dokular/dama.png"$' "$MD/ilk.sahne" \
+   && grep -q '^  malzeme_doku 0 -1 -1 -1 1 1$' "$MD/ilk.sahne" && [ -s "$MD/dama.png" ] \
+   && grep -q 'malzeme dokulari: 1 doku, 1 varlik' "$MD/sahnec.log" && cmp -s "$MD/ilk.sahne" "$MD/s/a.sahne"; then
+  echo "  malzeme dokusu: secim + Ctrl+S -> doku satiri + $(stat -c %s "$MD/dama.png") B PNG, sahnec gomdu, ac+kaydet bayt-esit"
+else echo "  KIRMIZI malzeme dokusu (editor $rmd1/$rmd2, sahnec $rms):"; grep -E 'HATA|> ' "$MD/ui1/yanit.txt" "$MD/ui2/yanit.txt" 2>/dev/null | tail -3 | sed 's/^/      /'
+  tail -2 "$MD/sahnec.log" | sed 's/^/      /'; kirmizi=1; fi
+# ... ve editor yuklenemeyen dokuyu SOYLER (yeniden acilis senaryosunun `metin_yok`u bu durumda dusmeli).
+mkdir -p "$MD/ui3"; kos malzeme_doku_yeniden.txt "$MD/ui3" --scene "$MD/s/a.sahne"; rmd3=$?
+if [ $rmy != 0 ] && grep -q 'malzeme dokusu okunamadi' "$MD/sahnec_yok.log" && [ $rmd3 != 0 ] \
+   && grep -q 'Doku yüklenemedi' "$MD/ui3/yanit.txt"; then
+  echo "  malzeme dokusu kontrol: PNG yokken sahnec durdu (cikis $rmy), editor uyardi"
+else echo "  KIRMIZI malzeme dokusu kontrol: PNG yokken sahnec cikis $rmy, editor senaryosu cikis $rmd3"; kirmizi=1; fi
+# H5: ruzgar editor onizlemesinde parcaciklari surukler (oyundaki SceneRuntime ile ayni kume; GPU'suz kapi test_wind).
+RZ="$D/ruzgar"
+for w in var yok; do
+  mkdir -p "$RZ/$w"
+  { printf '%s\n' "tulpar-sahne 1" "kamera 0 1.5 0 0.0 0.25 10" 'nesne "ates"' "  konum 0 0 0" "  donus 0 0 0" "  olcek 1 1 1" \
+      "  partikul 60 2 3 0.3 0.1 0 2 0 0.3 0.3 0.3" "  partikul_fizik 0 0"
+    [ $w = var ] && echo "  ruzgar 1 0 4 0 0.3 0"; echo "son"; } > "$RZ/$w/a.sahne"
+done
+kos ruzgar.txt "$RZ/var" --scene "$RZ/var/a.sahne"; rrz1=$?
+kos ruzgar.txt "$RZ/yok" --scene "$RZ/yok/a.sahne"; rrz2=$?
+# Gorunum alanindaki turuncu (parcacik) piksellerin x agirlik merkezi (1600x900 duzeni).
+rz=$(python3 - "$RZ/var/ruzgar.png" "$RZ/yok/ruzgar.png" <<'PYR' 2>/dev/null
+import sys
+from PIL import Image
+out = []
+for f in sys.argv[1:]:
+    im = Image.open(f).convert('RGB'); px = im.load(); sx = n = 0
+    for y in range(200, 840):
+        for x in range(335, 1235):
+            r, g, b = px[x, y]
+            if r > 70 and r > g + 25 and g > b + 10: sx += x; n += 1
+    out.append("%d %.1f" % (n, sx / n if n else -1))
+print(" ".join(out))
+PYR
+)
+set -- $rz
+if [ $rrz1 = 0 ] && [ $rrz2 = 0 ] && [ $# = 4 ] && [ "$1" -gt 200 ] && [ "$3" -gt 200 ] && python3 -c "import sys; sys.exit(0 if $2 - $4 > 40 else 1)"; then
+  echo "  ruzgar: parcacik agirlik merkezi ruzgarli x $2, ruzgarsiz x $4 ($1 / $3 piksel)"
+else echo "  KIRMIZI ruzgar (editor $rrz1/$rrz2, olcum: ${rz:-yok}): onizlemede parcaciklar ruzgarla kaymadi"; kirmizi=1; fi
 [ $kirmizi = 0 ] && echo "ARAYUZ SURUCUSU: YESIL" || echo "ARAYUZ SURUCUSU: KIRMIZI"
 exit $kirmizi

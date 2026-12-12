@@ -1546,6 +1546,19 @@ def cmd_check(directory):
     return 1 if failed or diff else 0
 
 
+# T3 deseni: sayi soneki. Onaltilida YALNIZ `u` (f bir onaltili rakam: `0xFF`in son F'si sonek DEGIL),
+# onluda `u`/`f`. Oncesi harf/rakam/nokta olamaz (tanimlayicinin ici, `a.1`), sonrasi sozcuk siniri.
+_SONEK_HEX = re.compile(r"(?<![\w.])(0[xX][0-9a-fA-F]+)([uU])\b")
+_SONEK_ON = re.compile(r"(?<![\w.])((?:\d+\.\d*|\.\d+|\d+)(?:[eE][+-]?\d+)?)([uUfF])\b")
+
+
+def strip_suffixes(src):
+    """`1u` -> `1`, `2.0f` -> `2.0`, `0xFFu` -> `0xFF` (T3 boslugunun tek farki). Donus: (metin, sayi)."""
+    out, n1 = _SONEK_HEX.subn(r"\1", src)
+    out, n2 = _SONEK_ON.subn(r"\1", out)
+    return out, n1 + n2
+
+
 def known_gaps(src):
     """Bu .tprs hangi BILINEN ve HALA ACIK Tulpar bosluğunu kullaniyor?
 
@@ -1555,14 +1568,19 @@ def known_gaps(src):
     birakmak, denetimi "dusmesi beklenen" dosyalarla doldurup gercek bir
     gerilemeyi gorunmez kilardi (bkz. Tuzaklar 8am: bayat beklenti = kor kapi).
 
-    Son acik madde T3 (`0u`/`1u` isaretsiz sonekleri) da KAPANDI: TulparLang
-    v3.47.0 (u8..u64 + sonekler) bu sonekleri ayristiriyor — 2026-11-23'te
-    `cull.comp`, `mesh.frag`, `vsm_mark.comp` uc dosya "IYILESME" olarak
-    olculdu ve madde buradan cikarildi. Liste bos: bugun HER .tprs parse
-    hatasiz gecmeli, dusen her dosya GERILEMEDIR.
+    T3 (`0u`/`1u`/`2f` sayi sonekleri) ACIK — 2026-11-23'te "kapandi" diye
+    listeden cikarilmisti, ama o olcum kardes depodaki (../Tulpar) ikiliyle
+    yapildi ve o ikili BIRLESMEMIS bir daldan derlenmisti: K047 (u8..u64 +
+    sonekler) yalniz yerel `dil/sabit-genislik-tipler` dalinda, ne main'de ne
+    bir surumde (olculdu 2026-12-04: v3.48.1 ve main tabanli v3.48.11 lexer'i
+    "sayi soneki desteklenmiyor" der; Tuzaklar 8fc). K047 birlesince bu
+    dosyalar IYILESME diye cikar ve madde buradan silinir.
+
+    Bosluk listedeyken kapi KORLESMEZ: cmd_tulpar_parse sonekleri silinmis
+    kopyayi da ayristirir ve SIFIR hata ister — sonek disinda herhangi bir
+    bozulma yine GERILEMEDIR.
     """
-    del src
-    return []
+    return ["T3 sayi soneki"] if strip_suffixes(src)[1] else []
 
 
 def find_tulpar():
@@ -1646,9 +1664,22 @@ def cmd_tulpar_parse(directory):
                       "(parse hatasi 0)" % f[:-5])
                 clean += 1
         elif gaps:
-            print("  BEKLENEN %-23s %d parse hatasi — %s"
-                  % (f[:-5], n, ", ".join(gaps)))
-            expected += 1
+            # Bosluk BEKLENEN ama yalniz o: sonekleri silinmis kopya temiz ayrismali.
+            soneksiz, ns = strip_suffixes(src)
+            dst2 = os.path.join(tmp, f[:-5] + "_soneksiz.tpr")
+            with open(dst2, "w") as out:
+                out.write(soneksiz)
+            r2 = subprocess.run([binpath, "typecheck", dst2], capture_output=True, env=env)
+            n2 = len(re.findall(r"parse error|Lexer Error|Sozcukleyici Hatasi",
+                                (r2.stdout + r2.stderr).decode(errors="replace")))
+            if n2 == 0:
+                print("  BEKLENEN %-23s %d parse hatasi — %s (%d sonek; soneksiz kopya TEMIZ)"
+                      % (f[:-5], n, ", ".join(gaps), ns))
+                expected += 1
+            else:
+                print("  KIRMIZI %-24s soneksiz kopyada da %d parse hatasi — %s DISINDA GERILEME"
+                      % (f[:-5], n2, ", ".join(gaps)))
+                gerileme += 1
         else:
             print("  KIRMIZI %-24s %d parse hatasi, bilinen bosluk YOK — GERILEME"
                   % (f[:-5], n))

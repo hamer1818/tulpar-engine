@@ -2925,3 +2925,204 @@ kurar. Kapı `render_graph_vt_feedback_ignores_plain_materials`: düz + varsayı
 ölçüldü); KONTROL VT zemini → anahtar var. **Kural:** sıfırlı arena dizisinin elemanı ancak bütün varsayılanları 0 olan yapı için
 "kurulmuş" sayılır; sıfırdan farklı nöbetçi (`~0u`, `0xFFFFFFFF`, `-1`) taşıyan yapı kullanılmadan önce açıkça atanır. Bir kapı
 "başvuru = ölçülen" diyorsa başvurunun gerçekten farklı yoldan geldiğini ayrıca göster (burada: başvuruyu boz, sonuç değişmeli).
+
+### 8ey. Atlama gerekçesi ortam gibi görünen kod hatası — Windows'ta hiçbir ses arka ucu derlenmiyordu
+**Belirti (2026-12-03, dış incelemeden):** `audio/miniaudio_impl.c` arka uçları `MA_ENABLE_ONLY_SPECIFIC_BACKENDS` ile
+platform dallarından açıyordu: Android, Apple, `#else` (PulseAudio + ALSA). Windows `#else`'e düşüyordu; iki arka uç da
+Windows'ta derlenmez, `ma_context_init` **"No backend"** döner ve köprü "oyun SESSIZ devam eder" diye logluyordu — Windows
+editörü ve Windows oyunları baştan beri sessizdi. **Neden kimse görmedi:** gerçek aygıt kapısı `audio_default_device_opens`
+açılamayınca `skip("ses cihazi yok")` diyordu; Windows CI'ın her koşumunda (ör. run 46648556297, 2026-12-01) görünür
+**ATLANDI** olarak geçti ve CI runner'ında ses aygıtı olmaması kadar makul göründü. Atlama görünürdü ama gerekçesi yanlıştı:
+"aygıt yok" (ortam) ile "kod hiçbir arka ucu derlemiyor" aynı cümleye eziliyordu. **Düzeltme:** `#elif defined(_WIN32)` →
+WASAPI, DirectSound, WinMM (runtime'da LoadLibrary; link değişikliği yok); arka uç listesi tek kaynak
+(`audio/device.cpp` `fill_platform_backends`) ve `audio::platform_backends()` ile ölçülür (`ma_is_backend_enabled`).
+**Kapı** `audio_platform_backends_are_compiled_in`: listedeki her arka uç derlenmiş olmalı (donanım gerektirmez); KONTROL
+başka platformun arka ucu (AAudio / WASAPI) "derlenmemiş" döner. Pozitif kontrol ölçüldü (Linux, RTX 5080 makinesi):
+Linux listesi geçici olarak WASAPI + DirectSound yapılınca kapı 3 kontrolle KIRMIZI, gerçek aygıt kapısı CI'daki satırın
+aynısını bastı (`ma_context_init: No backend`). Gerçek aygıt kapısının atlama satırı artık hatayı içerir. **Windows'ta
+henüz koşturulmadı** — ilk gönderimde Windows CI işi kapıyı ve `[bilgi] arka uc 0: WASAPI derlenmis` satırını gösterir.
+**Kural:** bir `skip()` gerekçesi, atlamaya yol açan hatayı **olduğu gibi** taşır; "X yok" demeden önce "X'i deneyebiliyor
+muyuz" ayrı ve donanımsız bir kapıyla ölçülür. `#if` platform zincirinin `#else`'i "geri kalan her şey" değil, bir platformdur:
+yeni bir hedef eklenince zincirin her kopyası (burada iki dosya) aynı anda güncellenmeli — ya da tek kaynaktan okunmalı.
+
+### 8ez. Kaydedilen ama oyunda olmayan bileşen — editör söylemiyordu, kapı bilerek saymıyordu
+**Belirti (2026-12-03, dış incelemeden):** Joint, Skybox, RefProbe, Reverb, NavAgent, Health, Ability, Inventory
+editörde eklenip ayarlanıyor ve `.sahne`'ye yazılıyordu; `scene_blob.cpp`, `SceneRuntime` ve köprüde **0 atıf** —
+derlenmiş oyunda yoklar. Wind blob'a giriyor ama okuyanı yok. Kullanıcı Can'ı 80 yapıp oyunda arıyor, hiçbir şey olmuyor;
+hata da yok. **Neden kimse görmedi:** `tools/scene_check.py` kısmi blob taşımayı (bazı alanlar eksik) yakalıyordu ama
+**bütünüyle** blob dışı grubu kasıtlı saymıyordu ("v7 kuralı: okuyanı olmayan tablo yazılmaz" — doğru kural, ama
+sonucu kullanıcıya hiçbir yerde söylenmiyordu). Editör yalnız Perde için elle "oyunda henüz yok" yazıyordu; kart başına
+elle yazılan uyarı yeni bileşende unutuldu. **Düzeltme:** tek kaynak maske `content::kSceneNotInGameMask`
+(`content/scene.hpp`, `static_assert` bileşen dışı bit içermez). `begin_component_card` maskedeki bileşenin kartı
+açılınca uyarıyı çizer; bileşen ağacı soluk + ipucu gösterir. **Kapı** `scene_check.py` "oyunda etkisi olmayan
+bileşenler": blob'a girmeyen her bileşen biti maskede olmalı; maskedeki bit ya blob dışıdır ya `OKUYANSIZ` tablosunda
+gerekçeli durur (Wind); bir bileşen blob'a taşınıp maskede unutulursa da kırmızı. Öz sınama 6 vaka; pozitif kontrol
+ölçüldü (Health maskeden çıkınca 1 uyuşmazlık, çıkış 1). Editör testi `editor_component_card_warns_when_not_in_game`
+gerçek piksel sayar (Can kartında Warn tonu 799 piksel, Model kartında 0 — RTX 5080 makinesi, 2026-12-03).
+**Kural:** "bilerek yapılmayan" bir şey kullanıcıya görünüyorsa (editörde eklenebiliyorsa) muafiyet listesi tek
+kaynak olur ve **kullanıcıya söylenir**; kart/menü başına elle yazılan uyarı ilk yeni bileşende unutulur.
+**Ek (2026-12-04, H5):** Wind `OKUYANSIZ`'dan ve maskeden çıktı — `SceneRuntime` parçacıkları rüzgârla sürükler, betik
+`eng_wind` ile okur (tüketici: `content/wind.hpp` `WindSet`, editör önizlemesi aynı kümeyi kullanır). `OKUYANSIZ` şimdi
+boş; maskeden çıkan bit uyarıyı kendiliğinden kaldırdı (kapının tasarlandığı yol).
+
+### 8fa. Varlık indeksine bağlı editör verisi — arazi yontması kaydedilmiyor, başka araziye geçiyordu
+**Belirti (2026-12-03, dış incelemeden):** editörün arazi fırçası farkları `EditorState::terrain_sculpt[varlık indeksi]`
+dizisine yazıyordu. Üç sessiz kayıp aynı kökten: (1) `.sahne`/`.sahneb`'ye yazan yol yoktu, sahne kapanınca ve oyunda
+yontma yoktu; (2) bir varlık silinince/eklenince indeksler kayıyor, yontma **başka bir araziye** geçiyordu; (3) yeni sahne
+açılınca dizi sıfırlanmıyor, eski sahnenin yontması aynı indeksteki araziye yapışıyordu. Hiçbir kapı editörün kendi
+belleğindeki bu diziye bakmıyordu: `scene_check` yalnız `SceneEntity` alanlarını görür. **Düzeltme:** veri `SceneDesc`'e
+sığmaz (512×512 = 1 MB) — `<sahne>.yontma` yan dosyası (`content/terrain_sculpt.hpp`), sahne metninde `arazi_yontma N`
+(`SceneEntity::terrain_sculpt`), blob v15 farkları gömer, `SceneRuntime` onlarla çizer, `engine_sahnec` hızlı kipte de
+okur. Editörde alan oturum havuzunun **yuvası**: varlıkla birlikte taşınır (geri al dahil), paylaşılan yuva ilk darbede
+kopyalanır, kayıtta kayıt indeksine sıkıştırılır. **İkinci tuzak, kapının ilk koşusunda yakalandı (2026-12-04):**
+editör açılış sahnesini `load_scene_from`'dan geçmeden yüklüyordu; `--scene` ile açılan sahnede yontma okunmuyor ve ilk
+Ctrl+S `.yontma`yı **boş** yazıyordu (yontma silinirdi). Düzeltme + emniyet: havuzda olmayan yuvaya bakan arazi varsa
+`sculpt_save` dosyaya dokunmaz ve hata basar. **Kapılar:** `tests/test_terrain_sculpt.cpp` (metin, dosya — kısa/fazla
+bayt reddi —, blob bit-tam, GPU piksel: yontmalı/yontmasız 4957 piksel, kontrol 0, RTX 5080; runtime bağlantısı
+kaldırılınca 0 → KIRMIZI ölçüldü) ve `tools/arayuz_kapi.sh` "arazi yontması" (damga → Ctrl+S → sahnec gömer → aç+kaydet
+bayt-eşit + emniyet uyarısı yok; kontrol: yontmasız sahnede dosya yaratılmaz). Açılış yüklemesi kaldırılınca kapı
+KIRMIZI ölçüldü. **Kural:** editörün `SceneDesc` dışında tuttuğu her kalıcı veri (1) varlığa indeksle değil, varlığın
+taşıdığı bir anahtarla bağlanır, (2) **her** yükleme yolundan geçer — yükleme yollarını tek fonksiyona topla ya da
+hepsini bir kapıyla ölç, (3) kaydedici "bilmediğim veri"yi boş sanıp üstüne yazmaz.
+
+### 8fb. Editör önizlemesi "kayıt" gibi görünüyordu — malzeme dokuları sahneye hiç girmiyordu
+**Belirti (2026-12-03, dış incelemeden):** malzeme kartının Albedo / Normal / ORM / Işıma doku seçicileri
+`EditorState::entity_*_tex[varlık indeksi]` dizilerine yazıyordu; `SceneEntity`'de alan, sahne metninde satır, blob'da
+tablo yoktu. Editör bunu bir yardım satırıyla söylüyordu ama kullanıcı kartta seçtiğini kaydedilmiş sanıyordu; oyunda
+dokular yoktu, indeksler 8fa'daki gibi silme/eklemede başka varlığa kayıyordu. Seçenekler de yalnız editörün bellekte
+ürettiği dört deneme dokusuydu: oyunun bilebileceği bir **dosya** yoktu. **Düzeltme (H4, 2026-12-04):** sahnede
+`doku "yol"` tablosu (`SceneDesc::textures`, en fazla 32, sahne dizinine göre PNG/JPG) + varlıkta
+`malzeme_doku renk normal orm ışıma normal_ölçek ao` (`SceneEntity::mat_tex[4]`, `mat_normal_scale`, `mat_occlusion`);
+geçmişte `SceneOp::Texture` (geri alma yalnız son satırı, başvuran varlık yoksa kaldırır), prefab indeksleri eşler,
+blob v16 doku yolu + varlık başına malzeme kaydı taşır (düşmanca kayıt reddedilir), `SceneRuntime` dokuyu yükleme
+anında dosyadan kurar (sRGB: renk/ışıma, doğrusal: normal/ORM) ve ilkel / çokgen / arazi malzemesine bağlar.
+Deneme dokusu seçilince projeye `dokular/*.png` olarak **yazılır** (var olan dosyaya dokunulmaz): oyun yalnız dosyayı
+bilir. Editör ve oyun aynı kuralı uygular: glTF modeli, voksel, su ve model bileşeni olmayan çokgen dokusuz çizilir ve
+kart bunu söyler. `engine_sahnec` okunamayan dokuda durur (oyunda sessizce düz renk yerine). **Kapıların yakaladığı
+ikinci tuzak:** runtime doku önbelleği anahtarı `image_free`'den SONRA okunuyordu (boyut 0) — önbellek hiç tutmuyor,
+her bölüm geçişi renderer'ın doku havuzunu (silme yok, 8dc) bir doku daha tüketiyordu; GPU testinin "ikinci yükleme
+önbellekten" kontrolü kırmızı verdi. **Kapılar:** `tests/test_material_textures.cpp` (metin gidiş-dönüş + 9 ret, geçmiş,
+prefab, blob bit-tam + 5 düşmanca ret, GPU piksel: dokulu/dokusuz küp 5166 piksel, iki dokusuz kare 0, dosyasız doku
+dokusuz kareyle bit-tam aynı; RTX 5080 — runtime'daki bağlama satırı kaldırılınca fark 0 → KIRMIZI ölçüldü),
+`tests/test_editor_textures.cpp` (proje görüntüsü taraması, tek geri al grubu, dolu tablo, var olan PNG korunur) ve
+`tools/arayuz_kapi.sh` "malzeme dokusu" (deneme dokusu seç → Ctrl+S → sahnec gömer → aç+kaydet bayt-eşit; kontrol:
+PNG silinince sahnec durur ve editör "Doku yüklenemedi" der). **Kural:** editörde kaydedilmeyen bir seçim
+**seçici olarak durmaz** — ya sahneye girer ya kaldırılır; "yalnız önizleme" uyarısı bir düzeltme değil, bir borç kaydıdır.
+
+### 8fc. Kapı birleşmemiş bir daldan derlenmiş ikiliyle "iyileşme" ölçtü — boşluk kapandı sanıldı
+**Belirti (2026-12-04, yerel CI):** "Faz 8 shader + yerleşim" KIRMIZI: `tpr_shader.py --tulpar-parse` dört `.tprs`'te
+(`cull.comp`, `mesh.frag`, `vsm_mark.comp`, `vsm_request.comp`) "bilinen boşluk YOK — GERİLEME" dedi. TulparLang'in
+sözcükleyicisi sayı soneklerini (`1u`, `2f`) açık hatayla reddediyor.
+**Kök sebep:** 2026-11-23'te T3 (sayı sonekleri) `known_gaps()`'ten "TulparLang v3.47.0'da kapandı" diye çıkarılmıştı.
+O ölçüm, kapının ilk aradığı kardeş depodaki (`../Tulpar/tulpar`) ikiliyle yapıldı. O ikili, K047'nin (u8..u64 +
+sonekler) **yalnız yerel** `dil/sabit-genislik-tipler` dalından derlenmişti. K047 ne main'de ne bir sürümde: push yok, PR
+yok. Kardeş depo başka dala geçip yeniden derlenince "gerileme" göründü. Gerçekte dil hiç değişmemişti; yanlış olan
+motorun kaydıydı. Kapı ikilinin sürümünü basıyordu (`v3.47.0`), ama sürüm etiketi dalı söylemiyor.
+**Düzeltme:** T3 `known_gaps()`'e geri döndü, ama **kör beklenti olarak değil**. Sonekli dosya için kapı sonekleri
+silinmiş kopyayı da ayrıştırır ve sıfır hata ister. Sonek dışında herhangi bir bozulma yine GERİLEME'dir (pozitif kontrol:
+`cull.comp`'a bozuk satır → KIRMIZI). Sonek deseni onaltılıda yalnız `u`yu kabul eder: `0xFF`in son `F`'si onaltılı
+rakamdır, sonek sanılırsa kopya bozulur. İlk gevşek desen bunu yaptı ve `vsm_request`'te 26 yerine 25 sonek ölçüldü.
+K047 birleşince dört dosya IYILESME çıkar. Bu yol, sonekleri silip asıl ikiliye veren bir sarmalayıcıyla ölçüldü:
+4 iyileşme + "known_gaps() bayat" UYARISI.
+**Kural:** bir boşluğu "kapandı" diye kaydetmeden önce ölçümün **yayınlanmış** bir sürümle (PATH'teki `tulpar` ya da
+etiket) yapıldığını doğrula. Kardeş depodaki ikili bir geliştirme dalı olabilir.
+
+### 8fd. Dünya ayarları kapının dışındaydı — sis editörde "vardı", oyunda hiç yoktu
+**Belirti (2026-12-04, YAPILACAKLAR G5):** editörün Dünya sekmesinde 16 türlü sis kartı, hazır ayarlar ve görünür bir
+sis vardı; `.sahne` sisi yazıp geri okuyordu. Derlenmiş oyunda sis yoktu. `rhi/shaders` ve `renderer/` içinde tek satır
+sis kodu yoktu: editör "sisi" ortam ışığını ve arka planı sis rengine karıştırarak taklit ediyordu.
+**Kök sebep:** iki katman. (1) Blob derleyicisi `SceneWorld`'ün yalnız güneş/ortam/gölge/kamera alanlarını taşıyordu.
+(2) `scene_check`'in blob taşıma kapısı (8ez'nin kardeşi) yalnız `write_entity`'nin `e.<alan>`larını ölçüyordu;
+`scene_write`'ın dünya kısmı (`d.<alan>`) kapının tamamen dışındaydı. Aynı kör noktada godray ve gün saati alanları da
+var (editörde çalışıyor, oyunda yok).
+**Düzeltme:** gerçek sis (`apply_fog`, blob v17, `scene_world_fog` tek eşleme, köprüde yükle/boşalt). Editördeki taklit
+kalktı; editör de aynı shader'ı ve eşlemeyi kullanıyor. `scene_check`'e dünya kuralı: `scene_write`'ın yazdığı her
+`d.<alan>` blob derleyicisinde (yorum dışında) geçmeli ya da `DUNYA_MUAF`'ta gerekçeli olmalı. Blob'a giren alan muafta
+kalırsa da KIRMIZI. Pozitif kontrol: eski blob derleyicisine karşı 9 sis alanı KIRMIZI. Öz sınama 5 vaka. Godray (G6)
+ve gün saati (G4) gerekçeli muaf; her koşumda sayılır.
+**Kural:** "editörde görünüyor" kaydedildiği anlamına gelmez, kaydedildiği de oyunda olduğu anlamına gelmez. Bir
+özelliğin önizlemesi oyunun kullandığı yoldan geçmiyorsa (burada: ortam ışığı karıştırması), önizleme bir yalandır.
+
+### 8fe. Malzeme kartı arazide "çalışıyordu" — oyun tür başına sabit malzeme çiziyordu, renk dosyaya bile yazılmıyordu
+**Belirti (2026-12-04, YAPILACAKLAR E13):** editörde arazi, voksel, su ve modelsiz çokgen varlığın rengi ve PBR
+değerleriyle çiziliyordu. Arazi oluşturulunca yeşil, su mavi geliyordu. Derlenmiş oyunda hepsi tür başına sabit
+malzemeyle çiziliyordu (arazi gri 0,7): malzeme kartının bu bileşenlerde oyunda hiçbir etkisi yoktu.
+**Kök sebep:** dört kat, her biri ötekini gizliyordu. (1) Blob yalnız model çizim kaydına (`SceneBlobDraw`) renk/PBR
+yazıyordu; yüzey bileşenleri için kayıt yoktu. (2) `.sahne` yazıcısı `tint`i yalnız `model` satırında yazıyordu: blob
+taşısa bile modelsiz arazinin rengi kaydet-aç'ta sessizce beyaza dönerdi. Blob testi `SceneDesc`'ten derlediği için bunu
+göremezdi; metin yolu ayrıca ölçülmeli. (3) Oyun ışıma rengini sRGB'de şiddetle çarpıp tek alana koyuyordu, editör
+doğrusal uzayda çarpıyordu: aynı değerler iki yerde farklı parlaklık veriyordu. (4) `hidden_` / `undrawn_` denetimi yalnız
+model dalındaydı: gizlenen arazi, voksel ve su oyunda çizilmeye devam ediyordu.
+**Düzeltme:** blob v18 `SceneBlobSurface` (varlık sırasında, düşmanca kayıt reddi: sonlu olmayan değer, sıra, ayrılmış
+alan); `scene_blob_has_surface` editör/derleyici/test için tek kural. `SceneRuntime` her yüzeye kendi malzemesini kurar
+(tür malzemesi yalnız yedek), ışıma rengi ve şiddeti ayrı. `.sahne`'ye `renk r g b` satırı (yalnız modelsiz yüzeyde ve
+beyaz değilse; modelli varlıkta ya da yüzeysiz varlıkta RED: iki renk kaynağı birbirini sessizce ezmesin). Editörün doku
+kuralı (`doku_uygulanir`) runtime'la aynı. Pozitif kontroller: sabit malzeme + eski ışıma kuralına dönünce 3 kontrol
+KIRMIZI (iki arazi de 168,168); yazıcıdan `renk` satırı kalkınca 3 kontrol KIRMIZI.
+**Kural:** editör bir alanı düzenletiyorsa üç yolu da ayrı ölç: metne yazılıyor mu (kaydet-aç), blob'a giriyor mu,
+oyun onu çiziyor mu. Biri eksikse kart bir yalandır (8fd'nin kardeşi: orada dünya alanları, burada varlık alanları).
+
+### 8ff. Muafiyet bayatladı, kapı susmaya devam etti
+**Belirti (2026-12-04, YAPILACAKLAR S1):** `audio_pitch` blob'a girdi ama `tools/scene_check.py` `BLOB_MUAF`'taki
+"mikserde perde yok" muafiyeti durmaya devam etti. Kapı yeşildi. Muafiyetin gerekçesi artık yanlıştı ve hiçbir şey
+bunu söylemiyordu.
+**Kök sebep:** varlık kapısı (`blob_carry_text`) blob'a giren alanı muafiyete bakmadan geçiyordu. Bayat muafiyet ancak
+alan bir gün yine düşerse fark edilirdi, o zaman da kapıyı susturmuş olurdu. Dünya kapısında (8fd) bu kural vardı,
+varlık kapısında yoktu.
+**Düzeltme:** taşınan alan `BLOB_MUAF`'ta kalırsa KIRMIZI ("bayat: muafiyeti sil"). Öz sınamaya vaka eklendi. Pozitif
+kontrol: gerçek depoda `audio_pitch` muafiyeti geri konunca kapı KIRMIZI (çıkış 1).
+**Kural:** bir muafiyet tablosu, muaf tutulan şey düzelince de kırmızı vermeli. Yoksa gerekçe yalana döner ve bir
+sonraki gerileme o muafiyetin arkasına saklanır.
+
+### 8fg. Geçmişe giren yuva yerinde değişiyordu — ve fırça kamerayı yontuyordu
+**Belirti (2026-12-04, YAPILACAKLAR E12):** arazi fırçası ve damgalar geri alınamıyordu. Ctrl+Z ya hiçbir şey
+yapmıyordu ya da ilk damgadan bu yana yapılan her şeyi birden siliyordu.
+**Kök sebep:** (1) geçmiş varlığın yontma yuvasının **indeksini** saklıyordu, yuvanın içeriğini değil. İlk darbe yeni
+yuva açıp geçmişe yazıyordu, sonraki darbeler ve damgalar aynı yuvayı yerinde değiştiriyordu: geçmişteki kayıt
+"önce/sonra" yerine aynı belleği gösteriyordu. (2) Ayrı ve daha eski bir hata: fırçanın ışın yürüyüşü `prev_diff = 0` ile
+başlıyordu. Kamera arazinin XZ dışındayken sınır içindeki ilk örnek "işaret değişti" sayılıyor, isabet ışının başlangıcı,
+yani **kameranın konumu** oluyordu. 16 m'lik arazide fırça hiç yontmuyordu. 12,5 m'lik sabit adım küçük araziyi
+tamamen atlayabiliyordu.
+**Düzeltme:** sürümler (`app/editor_sculpt.hpp`): her darbe / damga kaynağın kopyası olan yeni yuva açar; bir yuva
+açıldığı darbe bitince bir daha değişmez. Ölü yuva (sahne ve geçmiş dışında) yeniden kullanılır. Yer kalmazsa
+geçmişin en eskisi kırpılır ve konsola uyarı düşer. Işın arazinin XZ kutusuna kırpılır, yarım hücre adımla yürünür,
+ikiye bölünerek incelir. Pozitif kontroller: "yerinde yaz" mutasyonu 13 kontrol KIRMIZI; arayüz kapısında bir Ctrl+Z
+eksik → dosya farklı.
+**Kural:** geri al kaydı bir **tanıtıcı** (indeks, işaretçi) saklıyorsa, tanıttığı şey değişmez olmalı. Değişebiliyorsa
+kayıt bir şey saklamıyordur. Ve bir ışın yürüyüşünün "önceki" değeri ancak gerçek bir önceki örnekten gelebilir.
+
+### 8fh. Döndürülmüş dörtgen, eksen hizalı kutu varsayımıyla sıralanıyordu (önlendi)
+**Belirti (2026-12-04, YAPILACAKLAR F3, eklerken ölçüldü):** 2B çizici her dörtgeni `(x, y, w, h)` kutusu sayıyordu:
+opak öne alma, atlas gruplama, tam ekran denetimi ve kırpma. Döndürme eklenip bu kutu döndürülmemiş haliyle bırakılınca
+45 derecelik opak resim, kendisinden önce çizilen harmanlı dikdörtgenle "örtüşmüyor" sayıldı. Resim öne alındı ve
+dikdörtgen resmin üstüne bindi. Atlas gruplamada da aynısı oldu: sonra çizilen font dörtgeni resmin altına kaydı.
+Piksel ancak döndürülmüş şeklin köşesi komşuya değdiğinde değişir; düz testlerde görünmez.
+**Kök sebep:** örtüşme sorusu dörtgenin **ekranda kapladığı** yer hakkındadır, ama kod sakladığı **parametreyi** soruyordu.
+İkisi yalnız dönmeyen dörtgende aynıdır.
+**Düzeltme:** `ui_quad_bounds` (renderer.cpp) döndürülmüş şeklin sınır kutusunu verir. Öne alma, gruplama ve tam ekran
+denetimi onu kullanır. Kırpma döndürülmüş dörtgeni kesemez (kesit çokgen olur). Bu yüzden kutuyu kısmen aşan dörtgen
+kesilmeden çizilir ve `clip_rot_uncut` / `teng_ui_clip_stat(2)` ile sayılır; sessiz değildir. Pozitif kontroller
+(`bridge_ui_image_rotate_pivot_flip`): öne almada ya da gruplamada döndürülmemiş kutuya dönmek kırmızı verir.
+**Yanında bulunan:** köprü kapanışındaki resim raporu `if` ile iki `BINFO` arasında süslü parantezsizdi. Girinti ikisini
+korunuyor gösteriyordu, ama ikincisi resimsiz oyunda da basılıyordu.
+**Kural:** bir şekle yeni serbestlik derecesi (dönme, eğme, ölçek) eklenince, o şeklin kapsamını kendi alanlarından
+okuyan **her** yer listelenir. Kapsam tek bir yardımcıdan okunur.
+
+### 8fi. Sürücü güncellenince PSO önbellek kapısı "yüklenmedi" diye kırmızıya döndü (önlendi)
+**Belirti (2026-12-12, PR #197 CI Linux):** `rhi_first_pixel_offscreen_triangle` ve `rhi_pso_cache_warms_pipeline_creation`
+kırmızı çıktı: diskteki önbellek yüklenmiyordu. Kodda değişiklik yoktu, değişen runner'ın Mesa'sıydı: lavapipe
+26.2.4 (LLVM 22.1.2, sürücü 109060100). Sürücü `vkGetPipelineCacheData`'dan **20 B** döndürüyor, oysa
+`VkPipelineCacheHeaderVersionOne` tek başına 32 B. 2026-12-01'e kadarki CI Mesa'sı geçerli başlık ve boru hattı ikilisi
+yazıyordu. Ret sebebi `Vulkan onbellek basligi bozuk`.
+**Kök sebep:** yükleyici doğru davranıyordu, kırmızının sebebi başka. Test "sürücü geçerli önbellek verisi verir"
+varsayımını **iddia** ediyordu. Bu bir sürücü davranışıdır, ölçülmesi gerekirdi. SwiftShader'ın yalnız başlık yazması
+(CI windows-latest, 2026-10-05) aynı sınıftandı ve orada ATLANDI'ya bağlanmıştı; başlığı hiç vermeyen sürücü ise öngörülmemişti.
+**Düzeltme:** `pso_driver_header_invalid` (test_rhi.cpp) sürücünün yazdığı bozulmamış dosya **yalnız** Vulkan başlığı
+yüzünden reddediliyorsa bunu basar (yük boyu + ilk 32 bayt) ve kapıyı **görünür** atlar. Başka her ret yine kırmızıdır.
+Ret kontrollerinin pozitif kontrolü sürücüden bağımsız sentetik bir dosyayla yapılır (`pso_write_synthetic`: yük =
+yalnız geçerli başlık). Bozulmuş kopyalar da aynı kaynaktan üretilir. Taklit (yazıcı 20 B'a kesilerek, RTX 5080,
+2026-12-12): iki ATLANDI, 0 kırmızı, sentetik dosya KABUL. NVIDIA'da yol değişmedi (256 274 B yük, atlama yok).
+Atlama gerekçesinde "Vulkan" kelimesi bilerek yok: CI o kelimeyi "loader/ICD gelmedi" sayıp işi kırmızıya çevirir.
+**Kural:** bir kapı sürücünün çıktısının **biçimine** dayanıyorsa, o biçimin ölçüldüğü yer ve tarih yazılır. Biçim
+tutmayınca "bizim kod reddetti" ile "sürücü vermedi" ayrı mesajlarla basılır. Sürücü güncellemesi kırmızı değil,
+gerekçeli ATLANDI üretir.

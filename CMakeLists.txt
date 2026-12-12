@@ -408,7 +408,7 @@ add_dependencies(engine_renderer engine_layer_check engine_shader_check)
 add_library(engine_content STATIC content/gltf.cpp content/mesh_import.cpp content/model_import.cpp content/poly.cpp content/poly_bool.cpp content/usdc.cpp content/image.cpp content/meshopt.cpp content/ktx2.cpp content/font.cpp content/scene.cpp content/scene_blob.cpp content/scene_runtime.cpp content/scene_animators.cpp content/primitives.cpp content/prefab.cpp content/vendored_impl.c content/fbx.cpp third_party/ufbx/ufbx.c content/text_shape.cpp third_party/kb/kb_text_shape_impl.c
     # --- PR #322: yeni icerik modulleri (content/pack.cpp ALINMADI: main'in
     # .tpak'i mmap'li, belirlenimli ve kapili — PR'inki daha basit bir format)
-    content/voxel.cpp content/morph.cpp content/morph_pool.cpp content/retarget.cpp content/terrain.cpp content/lod_select.cpp content/water_wave.cpp content/wind.cpp content/occlusion.cpp content/clod_format.cpp content/device_tier.cpp content/dynamic_quality.cpp)
+    content/voxel.cpp content/morph.cpp content/morph_pool.cpp content/retarget.cpp content/terrain.cpp content/terrain_sculpt.cpp content/lod_select.cpp content/water_wave.cpp content/wind.cpp content/occlusion.cpp content/clod_format.cpp content/device_tier.cpp content/dynamic_quality.cpp)
 target_include_directories(engine_content PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/third_party/ufbx
     ${CMAKE_CURRENT_SOURCE_DIR}/third_party/cgltf
@@ -557,6 +557,8 @@ set(ENGINE_TEST_SOURCES
     tests/test_khronos_ornekleri.cpp
     tests/test_scene.cpp
     tests/test_scene_blob.cpp
+    tests/test_terrain_sculpt.cpp
+    tests/test_material_textures.cpp
     tests/test_render_graph.cpp
     tests/test_temporal.cpp
     tests/test_pack.cpp
@@ -576,6 +578,8 @@ set(ENGINE_TEST_SOURCES
     tests/test_terrain.cpp
     tests/test_lod_select.cpp
     tests/test_wind.cpp
+    tests/test_particle_script.cpp
+    tests/test_surface_material.cpp
     tests/test_occlusion.cpp
     tests/test_frame_pacer.cpp
     tests/test_job_graph.cpp
@@ -641,7 +645,7 @@ if(NOT ANDROID)
     # Prototip yok: Vulkan fonksiyonlari bizim dlopen'li yukleyiciden (ImGui_ImplVulkan_LoadFunctions).
     target_compile_definitions(engine_imgui PUBLIC IMGUI_IMPL_VULKAN_NO_PROTOTYPES IMGUI_DISABLE_OBSOLETE_FUNCTIONS)
     target_compile_options(engine_imgui PRIVATE -fno-exceptions -fno-rtti -w)
-    list(APPEND ENGINE_TEST_SOURCES tests/test_editor.cpp tests/editor_probe.cpp tests/test_editor_chrome.cpp tests/test_editor_widgets.cpp tests/test_editor_multiedit.cpp tests/test_editor_props.cpp tests/test_prefab.cpp tests/test_editor_overlay.cpp tests/test_editor_onizleme.cpp tests/test_editor_animator_grafik.cpp tests/test_editor_animator_metin.cpp tests/test_editor_camera.cpp tests/test_editor_console.cpp tests/test_editor_files.cpp app/editor_ui.cpp app/editor_viewport.cpp app/editor_commands.cpp app/editor_layout.cpp app/editor_chrome.cpp app/editor_widgets.cpp app/editor_multiedit.cpp app/editor_props.cpp app/editor_overlay.cpp app/editor_onizleme.cpp app/editor_camera.cpp app/editor_console.cpp app/editor_files.cpp app/editor_game.cpp app/editor_game_view.cpp app/editor_ux.cpp app/editor_fabrika.cpp app/editor_karsilama.cpp app/editor_tur.cpp app/editor_masaustu.cpp app/editor_yardim.cpp app/editor_surucu.cpp app/editor_betik.cpp app/editor_animator_grafik.cpp app/editor_animator_metin.cpp app/editor_kod_penceresi.cpp app/editor_gecmis.cpp app/editor_tercih.cpp app/editor_ilk_adim.cpp app/editor_dil.cpp tests/test_editor_dil.cpp tests/test_editor_betik.cpp tests/test_editor_surucu.cpp tests/test_editor_ux.cpp tests/test_editor_masaustu.cpp tests/test_editor_yardim.cpp tests/test_editor_fabrika.cpp tests/test_editor_game.cpp tests/test_bridge.cpp tests/test_bridge_rapor.cpp tests/test_bridge_net.cpp tests/test_bridge_para.cpp tests/test_bridge_log.cpp tests/test_game_channel.cpp)
+    list(APPEND ENGINE_TEST_SOURCES tests/test_editor.cpp tests/editor_probe.cpp tests/test_editor_chrome.cpp tests/test_editor_widgets.cpp tests/test_editor_multiedit.cpp tests/test_editor_props.cpp tests/test_prefab.cpp tests/test_editor_overlay.cpp tests/test_editor_onizleme.cpp tests/test_editor_animator_grafik.cpp tests/test_editor_animator_metin.cpp tests/test_editor_camera.cpp tests/test_editor_console.cpp tests/test_editor_files.cpp tests/test_editor_textures.cpp tests/test_editor_sculpt.cpp app/editor_ui.cpp app/editor_sculpt.cpp app/editor_viewport.cpp app/editor_commands.cpp app/editor_layout.cpp app/editor_chrome.cpp app/editor_widgets.cpp app/editor_multiedit.cpp app/editor_props.cpp app/editor_overlay.cpp app/editor_onizleme.cpp app/editor_camera.cpp app/editor_console.cpp app/editor_files.cpp app/editor_game.cpp app/editor_game_view.cpp app/editor_ux.cpp app/editor_fabrika.cpp app/editor_karsilama.cpp app/editor_tur.cpp app/editor_masaustu.cpp app/editor_yardim.cpp app/editor_surucu.cpp app/editor_betik.cpp app/editor_animator_grafik.cpp app/editor_animator_metin.cpp app/editor_kod_penceresi.cpp app/editor_gecmis.cpp app/editor_tercih.cpp app/editor_ilk_adim.cpp app/editor_dil.cpp tests/test_editor_dil.cpp tests/test_editor_betik.cpp tests/test_editor_surucu.cpp tests/test_editor_ux.cpp tests/test_editor_masaustu.cpp tests/test_editor_yardim.cpp tests/test_editor_fabrika.cpp tests/test_editor_game.cpp tests/test_bridge.cpp tests/test_bridge_rapor.cpp tests/test_bridge_net.cpp tests/test_bridge_para.cpp tests/test_bridge_log.cpp tests/test_game_channel.cpp)
     # Guncelleyici cekirdegi (app/updater): curl/tar alt surecleri + kurulum
     # agaci. Yalniz masaustu editorunde yasar; Android'de guncelleme magazadan.
     list(APPEND ENGINE_TEST_SOURCES tests/test_updater.cpp app/updater.cpp)
@@ -699,7 +703,7 @@ if(NOT ANDROID)
     # derleme bayraklari burada da uygulanabilir.
     target_compile_options(engine_clodbake PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${ENGINE_CXX_OPTS}>)
     # --- engine_editor: motor duzenleme kipinde (ImGui paneller + ImGuizmo), masaustu / headless
-    add_executable(engine_editor app/editor.cpp app/editor_app.cpp app/editor_ui.cpp app/editor_viewport.cpp app/editor_commands.cpp app/editor_layout.cpp app/editor_chrome.cpp app/editor_widgets.cpp app/editor_multiedit.cpp app/editor_props.cpp app/editor_overlay.cpp app/editor_onizleme.cpp app/editor_camera.cpp app/editor_console.cpp app/editor_files.cpp app/editor_game.cpp app/editor_game_view.cpp app/editor_ux.cpp app/editor_fabrika.cpp app/editor_karsilama.cpp app/editor_tur.cpp app/editor_masaustu.cpp app/editor_yardim.cpp app/editor_surucu.cpp app/editor_betik.cpp app/editor_animator_grafik.cpp app/editor_animator_metin.cpp app/editor_kod_penceresi.cpp app/editor_gecmis.cpp app/editor_tercih.cpp app/editor_ilk_adim.cpp app/editor_dil.cpp app/demo_scene.cpp app/updater.cpp)
+    add_executable(engine_editor app/editor.cpp app/editor_app.cpp app/editor_ui.cpp app/editor_sculpt.cpp app/editor_viewport.cpp app/editor_commands.cpp app/editor_layout.cpp app/editor_chrome.cpp app/editor_widgets.cpp app/editor_multiedit.cpp app/editor_props.cpp app/editor_overlay.cpp app/editor_onizleme.cpp app/editor_camera.cpp app/editor_console.cpp app/editor_files.cpp app/editor_game.cpp app/editor_game_view.cpp app/editor_ux.cpp app/editor_fabrika.cpp app/editor_karsilama.cpp app/editor_tur.cpp app/editor_masaustu.cpp app/editor_yardim.cpp app/editor_surucu.cpp app/editor_betik.cpp app/editor_animator_grafik.cpp app/editor_animator_metin.cpp app/editor_kod_penceresi.cpp app/editor_gecmis.cpp app/editor_tercih.cpp app/editor_ilk_adim.cpp app/editor_dil.cpp app/demo_scene.cpp app/updater.cpp)
     target_sources(engine_editor PRIVATE app/editor_update.cpp) # guncelleme arayuzu (Yardim menusu, rozet, --guncelleme)
     # Stats panelinin "Sicak Tahsis" satiri AllocGate'i okur: sayac ancak override bu ikilide
     # varsa sayar. Eskiden editorde yoktu ve satir sabit "0 Bayt" basiyordu (olculmuyordu).

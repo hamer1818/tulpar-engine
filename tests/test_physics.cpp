@@ -176,6 +176,80 @@ ENGINE_TEST(physics_raycast_hits_known_geometry) {
   ph.shutdown();
 }
 
+// F2 (2026-12-04): SUPURME. Isin ile ayni zemin: kure 0.5 asagi -> 4.5 (isin 5.0, KONTROL: fark yaricap). Iki sutun
+// arasindaki 1.0 m'lik aralik: isin ve 0.3'luk kure GECER, 0.7'lik kure sutun kosesine takilir (hesap: kose cizgisine
+// uzaklik 0.7 -> z = 4.5 - sqrt(0.49 - 0.25) = 4.0101). Kutu 0.48 x 0.3: duz GECER, 45 derece donunce kosegeni
+// (0.78/sqrt2 = 0.55 > 0.5) TAKILIR — donme gercekten uygulaniyor. ignore / sensor / baslangicta degme / gecersiz girdi;
+// 200 supurmede Jolt'a ayirma 0.
+ENGINE_TEST(physics_sphere_and_box_cast_sweep_known_geometry) {
+  static SystemArena rsys;
+  CHECK(rsys.reserve(16u << 20, "phys-supur"));
+  Physics ph;
+  PhysicsConfig cfg;
+  cfg.threads = 1;
+  CHECK(ph.init(rsys, cfg));
+  if (!ph.ok()) return;
+  const BodyId zemin = ph.add_box({10, 0.5f, 10}, {0, -0.5f, 0}, Quat::identity(), false);
+  const BodyId sol = ph.add_box({0.5f, 2, 0.5f}, {-1, 2, 5}, Quat::identity(), false);
+  const BodyId sag = ph.add_box({0.5f, 2, 0.5f}, {1, 2, 5}, Quat::identity(), false);
+  const BodyId tas = ph.add_box({0.5f, 0.5f, 0.5f}, {3, 0.5f, 0}, Quat::identity(), false);
+  const BodyId sensor = ph.add_sensor_box({1, 1, 1}, {-3, 1, 0}, Quat::identity());
+  CHECK(zemin.valid() && sol.valid() && sag.valid() && tas.valid() && sensor.valid());
+  ph.step(1.0f / 60.0f);
+  RayHit h, r;
+  // Zemine kure: 4.5; isin 5.0.
+  CHECK(ph.sphere_cast({0, 5, 0}, {0, -1, 0}, 0.5f, 20.0f, &h));
+  CHECK(ph.raycast({0, 5, 0}, {0, -1, 0}, 20.0f, &r));
+  std::printf("    [bilgi] kure asagi: %.4f (beklenen 4.5; isin %.4f), nokta y %.4f, normal y %.3f\n", h.distance, r.distance, h.point.y, h.normal.y);
+  CHECK(std::fabs(h.distance - 4.5f) < 0.01f && std::fabs(r.distance - 5.0f) < 0.01f);
+  CHECK(h.body.v == zemin.v && std::fabs(h.point.y) < 0.01f && h.normal.y > 0.99f);
+  // Aralik: isin ve ince kure gecer, kalin kure kose cizgisine takilir.
+  const bool isin_gecti = !ph.raycast({0, 2, 0}, {0, 0, 1}, 10.0f, &r);
+  const bool ince_gecti = !ph.sphere_cast({0, 2, 0}, {0, 0, 1}, 0.3f, 10.0f, &h);
+  RayHit k;
+  const bool kalin = ph.sphere_cast({0, 2, 0}, {0, 0, 1}, 0.7f, 10.0f, &k);
+  std::printf("    [bilgi] aralik 1.0 m: isin gecti %d, r0.3 gecti %d, r0.7 takildi %d mesafe %.4f (beklenen 4.0101) govde %s\n", isin_gecti, ince_gecti,
+              kalin, k.distance, k.body.v == sol.v ? "sol" : k.body.v == sag.v ? "sag" : "?");
+  CHECK(isin_gecti && ince_gecti && kalin);
+  CHECK(std::fabs(k.distance - 4.0101f) < 0.01f && (k.body.v == sol.v || k.body.v == sag.v) && k.normal.z < -0.5f);
+  // Kutu: duz gecer, 45 derece takilir.
+  const Quat q45 = Quat::axis_angle({0, 1, 0}, 0.78539816f);
+  const bool kutu_duz = !ph.box_cast({0, 2, 0}, {0, 0, 1}, {0.48f, 0.3f, 0.3f}, Quat::identity(), 10.0f, &h);
+  RayHit kb;
+  const bool kutu_don = ph.box_cast({0, 2, 0}, {0, 0, 1}, {0.48f, 0.3f, 0.3f}, q45, 10.0f, &kb);
+  std::printf("    [bilgi] kutu 0.48x0.3: duz gecti %d, 45 derece takildi %d (mesafe %.3f)\n", kutu_duz, kutu_don, kb.distance);
+  CHECK(kutu_duz && kutu_don && kb.distance > 3.5f && kb.distance < 4.5f);
+  // ignore: tas atlaninca zemine kadar iner (KONTROL: atlanmazsa tasin ustu).
+  RayHit t1, t2;
+  CHECK(ph.sphere_cast({3, 5, 0}, {0, -1, 0}, 0.25f, 20.0f, &t1) && ph.sphere_cast({3, 5, 0}, {0, -1, 0}, 0.25f, 20.0f, &t2, tas));
+  CHECK(t1.body.v == tas.v && std::fabs(t1.distance - 3.75f) < 0.01f);
+  CHECK(t2.body.v == zemin.v && std::fabs(t2.distance - 4.75f) < 0.01f);
+  // Sensor yok sayilir: zemin.
+  CHECK(ph.sphere_cast({-3, 5, 0}, {0, -1, 0}, 0.25f, 20.0f, &h) && h.body.v == zemin.v && std::fabs(h.distance - 4.75f) < 0.01f);
+  // Baslangicta zemine gomulu: 0 mesafe, normal yukari.
+  CHECK(ph.sphere_cast({0, 0.2f, 0}, {1, 0, 0}, 0.5f, 5.0f, &h));
+  std::printf("    [bilgi] gomulu baslangic: mesafe %.4f normal (%.2f %.2f %.2f)\n", h.distance, h.normal.x, h.normal.y, h.normal.z);
+  CHECK(h.distance == 0.0f && h.body.v == zemin.v && h.normal.y > 0.9f);
+  // Gecersiz girdi: false ve bos sonuc.
+  CHECK(!ph.sphere_cast({0, 5, 0}, {0, -1, 0}, 0.0f, 20.0f, &h) && !h.body.valid());
+  CHECK(!ph.sphere_cast({0, 5, 0}, {0, -1, 0}, std::nanf(""), 20.0f, &h));
+  CHECK(!ph.sphere_cast({0, 5, 0}, {0, 0, 0}, 0.5f, 20.0f, &h));
+  CHECK(!ph.sphere_cast({0, 5, 0}, {0, -1, 0}, 0.5f, 0.0f, &h));
+  CHECK(!ph.box_cast({0, 5, 0}, {0, -1, 0}, {0.5f, 0.0f, 0.5f}, Quat::identity(), 20.0f, &h));
+  CHECK(!ph.box_cast({0, 5, 0}, {0, -1, 0}, {0.5f, 0.5f, 0.5f}, Quat{0, 0, 0, 0}, 20.0f, &h));
+  // Menzil kisa: iska.
+  CHECK(!ph.sphere_cast({0, 5, 0}, {0, -1, 0}, 0.5f, 4.0f, &h));
+  // Ayirma: 200 supurme, Jolt ayirici sayaci degismez.
+  const uint64_t a0 = ph.stats().allocs_total;
+  for (int i = 0; i < 100; i++) {
+    ph.sphere_cast({0, 5, 0}, {0, -1, 0}, 0.5f, 20.0f, &h);
+    ph.box_cast({0, 2, 0}, {0, 0, 1}, {0.48f, 0.3f, 0.3f}, q45, 10.0f, &h);
+  }
+  const uint64_t a1 = ph.stats().allocs_total;
+  std::printf("    [bilgi] 200 supurmede Jolt ayirmasi: %llu\n", (unsigned long long)(a1 - a0));
+  CHECK(a1 == a0);
+}
+
 // TEMAS OLAYLARI — fizik adiminda olusan carpmalar kuyruga dusuyor mu.
 //
 // NEDEN: koprunun oyun tarafindaki en buyuk boslugu "neye carptim" idi. Bugunku

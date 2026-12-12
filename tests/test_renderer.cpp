@@ -1765,6 +1765,130 @@ ENGINE_TEST(renderer_emissive_texture_multiplies_factor) {
   CHECK(black_texture_extinguishes);
 }
 
+// --- SIS (G5, Tuzaklar 8fd) -------------------------------------------------
+// Iki kure: YAKIN (kameradan ~2.5 birim, solda) ve UZAK (~25-33 birim, sagda). Olculen sey mesh.frag'in apply_fog'u:
+//   KONTROL  kapali sis, parametreler ucuk (yogunluk 5, kirmizi): kare varsayilanla BIT-TAM ayni (kapali = dokunulmaz)
+//   URUN     dogrusal 10..40: yakin bolge bit-tam ayni (f = 0), uzak bolge sis rengine en az %35 yaklasir
+//   URUN     ustel 0.03: uzak bolgenin degisimi yakininkinin en az 3 kati
+//   URUN     yukseklik (taban 0): uzak bolge sislenir; KONTROL taban -50 (yogunluk y=0'da a*e^-25): kare sissizle ayni
+//   URUN     Mie: gunes uzak kureye bakarken sacilim 2 uzak bolgenin kirmizisini artirir (sicak renge kayar)
+// Bolgeler sissiz kareden cikar (siyah temizleme rengi disi + ekranin sol / sag yarisi): arka plan (post kapali yolda
+// cagiranin temizleme rengi) olcume girmez.
+namespace siskapi {
+struct Bolge {
+  double ort_fark = 0, sis_uzak = 0; // sissiz kareye ortalama kanal farki; sis rengine ortalama uzaklik
+  double kirmizi = 0;
+  int en_buyuk = 0;
+  uint32_t n = 0;
+};
+Bolge olc(const uint8_t *ref, const uint8_t *px, uint32_t W, uint32_t H, bool sag, const int fog[3]) {
+  Bolge b;
+  for (uint32_t y = 0; y < H; y++)
+    for (uint32_t x = 0; x < W; x++) {
+      const uint32_t i = (y * W + x) * 4;
+      if ((x >= W / 2) != sag) continue;
+      if (ref[i] == 0 && ref[i + 1] == 0 && ref[i + 2] == 0) continue; // arka plan
+      b.n++;
+      for (int c = 0; c < 3; c++) {
+        const int q = std::abs((int)px[i + c] - (int)ref[i + c]);
+        b.ort_fark += q;
+        if (q > b.en_buyuk) b.en_buyuk = q;
+        b.sis_uzak += std::abs((int)px[i + c] - fog[c]);
+      }
+      b.kirmizi += px[i];
+    }
+  if (b.n) { b.ort_fark /= 3.0 * b.n; b.sis_uzak /= 3.0 * b.n; b.kirmizi /= b.n; }
+  return b;
+}
+int srgb8(float l) {
+  const float s = l <= 0.0031308f ? l * 12.92f : 1.055f * std::pow(l, 1.0f / 2.4f) - 0.055f;
+  return (int)std::lround(std::fmin(std::fmax(s, 0.0f), 1.0f) * 255.0f);
+}
+} // namespace siskapi
+
+ENGINE_TEST(renderer_fog_fades_far_keeps_near) {
+  using namespace siskapi;
+  PbrOrtakGpu &g = pbr_ortak_gpu();
+  if (!g.ok) { skip("Vulkan cihazi yok (paylasilan PBR cihazi)"); return; }
+  Device &dev = g.dev;
+  static SystemArena sys;
+  if (!sys.reserve(192u << 20, "fog")) { CHECK(false); return; }
+  if (test::gpu_is_virtual(dev.caps().device_name)) { skip("sanal GPU (CI macOS): piksel kapisi gercek cihazda"); return; }
+  const uint32_t W = 192, H = 192;
+  static uint8_t ref[W * H * 4], kapali[W * H * 4], dog[W * H * 4], ust[W * H * 4], yuk[W * H * 4], yuk_dip[W * H * 4];
+  static uint8_t mie0[W * H * 4], mie2[W * H * 4];
+  const Vec3 fog_col{0.2f, 0.6f, 0.9f};
+  const Vec3 cam{0, 0, 3.2f};
+  const Vec3 uzak{12.0f, 0.0f, -26.0f};
+  using FP = renderer::Renderer::FogParams;
+  using FM = renderer::Renderer::FogMode;
+  bool ok = true;
+  {
+    PbrRig r;
+    ok = pbr_rig_init(r, dev, sys, W, H, renderer::NdfMode::Ggx);
+    if (ok) {
+      r.mat = r.ren.create_material(r.ren.default_texture(), {0.8f, 0.5f, 0.3f}, renderer::PbrParams{});
+      ok = r.mat.valid();
+      auto shot = [&](uint8_t *dst, const FP &f, Vec3 sun) {
+        r.ren.set_light(normalize(sun), {0.25f, 0.25f, 0.25f}, 0.8f);
+        r.ren.set_fog(f);
+        r.ren.set_camera(Mat4::look_at(cam, {0, 0, 0}, {0, 1, 0}), Mat4::perspective(1.0f, (float)W / (float)H, 0.1f, 100.0f));
+        r.ren.begin_frame(0);
+        r.ren.clear_point_lights();
+        r.ren.draw(r.sphere, r.mat, Mat4::translate({-0.9f, 0, 0}) * Mat4::scale({0.7f, 0.7f, 0.7f}), {1, 1, 1});
+        r.ren.draw(r.sphere, r.mat, Mat4::translate(uzak) * Mat4::scale({6, 6, 6}), {1, 1, 1});
+        rhi::OffscreenResult ores;
+        Rec rr{&r.ren};
+        if (!rhi::offscreen_render_custom(r.off, r.oc, rec_main, &rr, &ores, rec_shadow)) return false;
+        std::memcpy(dst, ores.pixels, (size_t)W * H * 4);
+        return true;
+      };
+      const Vec3 sun{0.35f, 0.45f, 1.0f};
+      FP off;
+      FP ucuk; // KONTROL: kapali ama parametreler ucuk
+      ucuk.density = 5.0f; ucuk.start = 0.0f; ucuk.end = 0.5f; ucuk.color = {1, 0, 0}; ucuk.scattering = 2.0f;
+      FP lin; lin.mode = FM::Linear; lin.start = 10.0f; lin.end = 40.0f; lin.color = fog_col;
+      FP ex; ex.mode = FM::Exp; ex.density = 0.03f; ex.color = fog_col;
+      FP hy; hy.mode = FM::Height; hy.density = 0.05f; hy.height_falloff = 0.5f; hy.base_height = 0.0f; hy.color = fog_col;
+      FP hyd = hy; hyd.base_height = -50.0f;
+      FP m0 = ex; m0.density = 0.04f;
+      FP m2 = m0; m2.scattering = 2.0f;
+      const Vec3 to_far = uzak - cam; // gunes uzak kurenin arkasinda: kameradan ona bakan isin gunese bakar
+      ok = ok && shot(ref, off, sun) && shot(kapali, ucuk, sun) && shot(dog, lin, sun) && shot(ust, ex, sun) &&
+           shot(yuk, hy, sun) && shot(yuk_dip, hyd, sun) && shot(mie0, m0, to_far) && shot(mie2, m2, to_far);
+      r.ren.set_fog(off);
+    }
+    pbr_rig_free(r);
+  }
+  // dev.shutdown() YOK: cihaz PAYLASILIYOR (Tuzaklar 8al) ve surec boyunca yasar.
+  CHECK(ok);
+  if (!ok) return;
+  const int fc[3] = {srgb8(fog_col.x), srgb8(fog_col.y), srgb8(fog_col.z)};
+  const Bolge yr = olc(ref, ref, W, H, false, fc), ur = olc(ref, ref, W, H, true, fc);
+  std::printf("    [bilgi] bolgeler: yakin %u piksel, uzak %u piksel; sis rengi sRGB (%d,%d,%d)\n", yr.n, ur.n, fc[0], fc[1], fc[2]);
+  CHECK(yr.n > 500 && ur.n > 500); // iki kure de gorunuyor: olcum bos degil
+  uint32_t dk = 0; int mk = 0; double ak = 0;
+  frame_diff(ref, kapali, W * H, &dk, &mk, &ak);
+  std::printf("    [bilgi] KONTROL kapali sis + ucuk parametre: %u piksel farkli (en buyuk %d)\n", dk, mk);
+  CHECK(dk == 0);
+  const Bolge dy = olc(ref, dog, W, H, false, fc), du = olc(ref, dog, W, H, true, fc);
+  std::printf("    [bilgi] URUN dogrusal 10..40: yakin en buyuk fark %d; uzak sis rengine uzaklik %.1f -> %.1f (%%%.0f yaklasti)\n",
+              dy.en_buyuk, ur.sis_uzak, du.sis_uzak, 100.0 * (1.0 - du.sis_uzak / ur.sis_uzak));
+  CHECK(dy.en_buyuk == 0);
+  CHECK(du.sis_uzak < ur.sis_uzak * 0.65);
+  const Bolge ey = olc(ref, ust, W, H, false, fc), eu = olc(ref, ust, W, H, true, fc);
+  std::printf("    [bilgi] URUN ustel 0.03: yakin ortalama fark %.2f, uzak %.2f (oran %.1f)\n", ey.ort_fark, eu.ort_fark,
+              ey.ort_fark > 0 ? eu.ort_fark / ey.ort_fark : 999.0);
+  CHECK(eu.ort_fark > 3.0 * ey.ort_fark && eu.sis_uzak < ur.sis_uzak);
+  const Bolge hu = olc(ref, yuk, W, H, true, fc), hdu = olc(ref, yuk_dip, W, H, true, fc);
+  std::printf("    [bilgi] URUN yukseklik taban 0: uzak ortalama fark %.2f; KONTROL taban -50: %.3f (en buyuk %d)\n", hu.ort_fark,
+              hdu.ort_fark, hdu.en_buyuk);
+  CHECK(hu.ort_fark > 10.0 && hdu.en_buyuk <= 1);
+  const Bolge mu0 = olc(ref, mie0, W, H, true, fc), mu2 = olc(ref, mie2, W, H, true, fc);
+  std::printf("    [bilgi] URUN Mie: uzak bolge ortalama kirmizi %.1f -> %.1f (sacilim 0 -> 2)\n", mu0.kirmizi, mu2.kirmizi);
+  CHECK(mu2.kirmizi > mu0.kirmizi + 5.0);
+}
+
 // --- RENK UZAYI, GPU TARAFI -------------------------------------------------
 // ORM dokusu DOGRUSAL (UNORM) yuklenmeli. sRGB yuklenirse donanim texel'i
 // cozer: 128/255 = 0.502 yerine shader 0.216 gorur — yani puruzluluk sessizce

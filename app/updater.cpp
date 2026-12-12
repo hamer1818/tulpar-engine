@@ -13,6 +13,11 @@
 //   install()  -> (senkron) yedege tasi, yeniyi yerine tasi, DOSYALAR.txt EN
 //                 SON; hata: gunluk TERS sirayla geri alinir -> Failed
 //
+// Android kiti (A7): tulpar-ext/android kuruluysa plan bittikten sonra
+//   -> [curl android-kit] -> Verifying (ozet) -> [tar] -> upd_android_kit_check -> Staged
+// ve install() kiti de (DOSYALAR.txt'den ONCE) degistirir. download_android_kit()
+// ayni zinciri yalniz kit icin, calisan surumun etiketiyle kosar.
+//
 // Alt surecler (curl/tar) HER ZAMAN `.guncelleme/is/` calisma dizininde ve
 // GORELI ASCII yollarla calisir: Windows'ta System32 curl/tar'in argv'si
 // sistem kod sayfasindan gecebilir, Turkce harfli bir kurulum yolu orada
@@ -560,10 +565,10 @@ void tail_line(const char *log, char *out, size_t cap) {
   say(out, cap, "%.*s", (int)len, log + s);
 }
 
-enum class ProcKind : uint8_t { None, Check, DlSums, DlArchive, Tar };
+enum class ProcKind : uint8_t { None, Check, DlSums, DlArchive, Tar, DlKitSums, DlKit, KitTar };
 enum class Work : uint8_t { None, Proc, HashArchive, Stage };
 
-enum JKind : uint8_t { JBakRemove, JBakReplace, JBakYeni, JPlace, JPlaceYeni, JMkDir, JBakMan, JPlaceMan };
+enum JKind : uint8_t { JBakRemove, JBakReplace, JBakYeni, JPlace, JPlaceYeni, JMkDir, JBakMan, JPlaceMan, JKitBak, JKitPlace };
 struct JEntry {
   uint8_t kind;
   uint16_t len; // JMkDir: yol onekinin uzunlugu
@@ -781,6 +786,55 @@ bool upd_surum_parse(const char *text, size_t len, char *version, size_t vcap, c
   return true;
 }
 
+namespace {
+// tulpar-ext.json link.android.libs ile AYNI sira (gen_engine_bindings.py SPEC'inden uretilir);
+// engine_tests `updater_android_kit_list_matches_manifest` bildirimle karsilastirir.
+constexpr const char *kKitAbis[kUpdAndroidKitAbiCount] = {"arm64-v8a", "x86_64"};
+constexpr const char *kKitLibs[kUpdAndroidKitLibCount] = {
+    "tulpar_engine_android", "engine_content", "engine_renderer", "engine_sim",  "engine_rhi",
+    "engine_audio",          "engine_core",    "engine_platform", "engine_mbedtls", "engine_jolt",
+    "engine_recast",         "engine_meshopt", "engine_astcenc"};
+} // namespace
+
+const char *upd_android_kit_abi(uint32_t i) { return i < kUpdAndroidKitAbiCount ? kKitAbis[i] : ""; }
+const char *upd_android_kit_lib(uint32_t i) { return i < kUpdAndroidKitLibCount ? kKitLibs[i] : ""; }
+
+bool upd_android_kit_check(const char *android_dir, const char *tag, char *err, size_t err_cap) {
+  if (err && err_cap) err[0] = 0;
+  if (!android_dir || !*android_dir || !tag || !*tag) { say(err, err_cap, "kit dizini ya da surum bos"); return false; }
+  char p[kFull], want[96], got[96];
+  // 1. SURUM: once surum — baska surumun kiti eksiksiz de olsa yanlis arsivlerdir.
+  if (!join(p, sizeof p, android_dir, "SURUM")) { say(err, err_cap, "yol cok uzun"); return false; }
+  bool trunc = false;
+  const int64_t n = platform::fs_read_all(p, got, sizeof got, &trunc);
+  if (n < 0) { say(err, err_cap, "kitte SURUM yok"); return false; }
+  const int wn = std::snprintf(want, sizeof want, "Tulpar Engine %s\n", tag);
+  if (trunc || wn <= 0 || (size_t)wn >= sizeof want || n != wn || std::memcmp(got, want, (size_t)n) != 0) {
+    for (char *c = got; *c; c++)
+      if (*c == '\n' || *c == '\r') *c = ' ';
+    say(err, err_cap, "kit surumu '%.60s' (beklenen 'Tulpar Engine %s')", got, tag);
+    return false;
+  }
+  // 2. Her ABI x her arsiv: var, bos degil, ar arsivi ("!<arch>\n"). Kirpik indirme / yanlis dosya
+  //    linkte degil burada dussun.
+  for (uint32_t a = 0; a < kUpdAndroidKitAbiCount; a++) {
+    for (uint32_t l = 0; l < kUpdAndroidKitLibCount; l++) {
+      const int pn = std::snprintf(p, sizeof p, "%s/%s/lib%s.a", android_dir, kKitAbis[a], kKitLibs[l]);
+      if (pn <= 0 || (size_t)pn >= sizeof p) { say(err, err_cap, "yol cok uzun"); return false; }
+      platform::FsFile f;
+      if (!platform::fs_open_read(f, p)) { say(err, err_cap, "kitte eksik: %s/lib%s.a", kKitAbis[a], kKitLibs[l]); return false; }
+      char mg[8];
+      const int64_t r = platform::fs_read(f, mg, sizeof mg);
+      platform::fs_close(f);
+      if (r != (int64_t)sizeof mg || std::memcmp(mg, "!<arch>\n", 8) != 0) {
+        say(err, err_cap, "kitte bozuk arsiv (ar degil): %s/lib%s.a", kKitAbis[a], kKitLibs[l]);
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 bool upd_curl_reason(int code, const char *stderr_text, char *out, size_t cap) {
   char tail[200];
   tail_line(stderr_text ? stderr_text : "", tail, sizeof tail);
@@ -889,6 +943,17 @@ struct Updater::Impl {
   bool tek = false;     // AppImage kipi: tek dosya indirilir, dogrulanir, calisan AppImage'in yerine konur
   char ai[kFull] = {0}; // calisan AppImage dosyasi (mutlak)
 
+  // Android kiti (A7)
+  bool kit_want = false;    // ana guncelleme: kurulu tulpar-ext/android de yenilenecek
+  bool kit_only = false;    // download_android_kit: yalniz kit
+  bool hashing_kit = false; // Verifying kiti ozetliyor (paketi degil)
+  char kit_tag[kUpdTagLen] = {0};
+  char kit_url[kUpdUrlLen] = {0};
+  char kit_sums_url[kUpdUrlLen] = {0};
+  char dl_base[kUpdUrlLen] = {0};
+  char ext_android[kFull] = {0}; // <inst>/tulpar-ext/android
+  char kit_root[kFull] = {0};    // <is>/kit/android
+
   char pa[kFull], pb[kFull]; // gecici yollar
 
   // --- yardimcilar ---
@@ -994,6 +1059,11 @@ struct Updater::Impl {
   void begin_stage();
   void stage_step();
   void finish_plan();
+  void start_kit_download();
+  void on_kit_sums_done(int code);
+  void on_kit_done(int code);
+  void on_kit_tar_done(int code);
+  bool run_install_kit(char *err, size_t cap);
   bool rel_path(JKind k, uint32_t idx, uint16_t len, char *from, char *to);
   bool do_move(JKind k, uint32_t idx, char *err, size_t cap);
   bool ensure_parents(uint32_t idx, char *err, size_t cap);
@@ -1105,10 +1175,20 @@ void Updater::Impl::hash_archive_step() {
         char a[65], b[65];
         sha256_to_hex(got, a);
         sha256_to_hex(want_sha, b);
-        fail("paket ozeti tutmuyor (bozuk ya da yarim indirme): %.16s... != %.16s...", a, b);
+        fail("%s ozeti tutmuyor (bozuk ya da yarim indirme): %.16s... != %.16s...", hashing_kit ? "Android kiti" : "paket", a, b);
         return;
       }
       prog = 1.0f;
+      if (hashing_kit) {
+        hashing_kit = false;
+        if (!join(pa, sizeof pa, work_dir, "kit") || !platform::fs_mkdir_p(pa)) { fail("kit acma dizini yaratilamadi"); return; }
+        if (!find_tool("tar")) return;
+        state = UpdState::Extracting;
+        prog = -1.0f;
+        const char *kit_argv[] = {tool, "-xzf", "android-kit.tar.gz", "-C", "kit", nullptr};
+        spawn(ProcKind::KitTar, kit_argv);
+        break;
+      }
       if (tek) {
         // AppImage: acilacak arsiv yok — dogrulanmis dosya kurulmaya hazir.
         plan = UpdPlanSummary{};
@@ -1328,9 +1408,97 @@ void Updater::Impl::finish_plan() {
     else if (e.inst == InstFile && std::memcmp(e.inst_sha, e.sha, 32) == 0) { e.act = ActRemove; plan.remove++; }
     else e.act = ActUserChanged;
   }
+  if (kit_want) { start_kit_download(); return; } // kit inmeden hicbir sey kurulmaz
   work = Work::None;
   state = UpdState::Staged;
   prog = 1.0f;
+}
+
+// --- Android kiti (A7) -------------------------------------------------------
+void Updater::Impl::start_kit_download() {
+  state = UpdState::Downloading;
+  prog = -1.0f; // boyutu bilinmiyor (Release JSON'u kitin boyunu soylemez; ozet yeter)
+  work = Work::None;
+  start_curl(ProcKind::DlKit, kit_url, "android-kit.tar.gz.kismi");
+}
+
+void Updater::Impl::on_kit_sums_done(int code) {
+  if (code != 0) {
+    char lg[2048], why[kUpdErrLen];
+    read_log(lg, sizeof lg);
+    upd_curl_reason(code, lg, why, sizeof why);
+    fail("ozet dosyasi indirilemedi: %s", why);
+    return;
+  }
+  start_kit_download();
+}
+
+void Updater::Impl::on_kit_done(int code) {
+  if (code != 0) {
+    char lg[2048], why[kUpdErrLen];
+    read_log(lg, sizeof lg);
+    upd_curl_reason(code, lg, why, sizeof why);
+    fail("Android kiti indirilemedi: %s", why);
+    return;
+  }
+  if (!join(pa, sizeof pa, work_dir, "android-kit.tar.gz.kismi") || !join(pb, sizeof pb, work_dir, "android-kit.tar.gz")) {
+    fail("yol cok uzun");
+    return;
+  }
+  if (!platform::fs_move(pa, pb)) { fail("indirilen kit adlandirilamadi (hata %d)", platform::fs_last_error()); return; }
+  uint64_t size = 0;
+  if (!platform::fs_size(pb, &size)) { fail("indirilen kit bulunamadi"); return; }
+  if (!join(pa, sizeof pa, work_dir, "SHA256SUMS.txt")) { fail("yol cok uzun"); return; }
+  bool trunc = false;
+  const int64_t n = platform::fs_read_all(pa, text, kUpdTextCap, &trunc);
+  if (n < 0 || trunc) { fail("ozet dosyasi okunamadi"); return; }
+  if (!upd_sums_find(text, (size_t)n, kUpdAndroidKitName, want_sha)) {
+    fail("ozet dosyasinda Android kiti yok (%s) — bu surum kit yayinlamamis", kUpdAndroidKitName);
+    return;
+  }
+  if (!platform::fs_open_read(hf, pb)) { fail("kit acilamadi (hata %d)", platform::fs_last_error()); return; }
+  hf_open = true;
+  hctx.init();
+  h_done = 0;
+  h_total = size;
+  hashing_kit = true;
+  state = UpdState::Verifying;
+  work = Work::HashArchive;
+  pk = ProcKind::None;
+  prog = 0.0f;
+}
+
+void Updater::Impl::on_kit_tar_done(int code) {
+  if (code != 0) {
+    char lg[2048], t[200];
+    read_log(lg, sizeof lg);
+    tail_line(lg, t, sizeof t);
+    fail("Android kiti acilamadi (tar cikis kodu %d): %s", code, t);
+    return;
+  }
+  char err[kUpdErrLen];
+  if (!upd_android_kit_check(kit_root, kit_tag, err, sizeof err)) {
+    fail("Android kiti reddedildi: %s — kurulu kit degismedi", err);
+    return;
+  }
+  if (kit_only) plan = UpdPlanSummary{};
+  plan.android_kit = true;
+  work = Work::None;
+  state = UpdState::Staged;
+  prog = 1.0f;
+}
+
+// Kurulu kit (varsa) yedege, acilan kit yerine. Iki tasima da gunluge girer: sonraki bir adim
+// duserse rollback() kiti de eski haline dondurur.
+bool Updater::Impl::run_install_kit(char *err, size_t cap) {
+  const platform::FsKind k = platform::fs_kind(ext_android);
+  if (k == platform::FsKind::Dir) {
+    if (!do_move(JKitBak, 0, err, cap)) return false;
+  } else if (k != platform::FsKind::None) {
+    say(err, cap, "tulpar-ext/android dizin degil: %s", ext_android);
+    return false;
+  }
+  return do_move(JKitPlace, 0, err, cap);
 }
 
 // Gunluk girdisinin iki ucu. Geri alma ayni fonksiyonla yolu yeniden kurar.
@@ -1343,6 +1511,8 @@ bool Updater::Impl::rel_path(JKind k, uint32_t i, uint16_t len, char *from, char
     case JPlaceYeni: return join(from, kFull, root, newm.path(i)) && join3(to, kFull, inst, newm.path(i), ".yeni");
     case JBakMan: return join(from, kFull, inst, kManifestName) && join(to, kFull, bak, kManifestName);
     case JPlaceMan: return join(from, kFull, root, kManifestName) && join(to, kFull, inst, kManifestName);
+    case JKitBak: say(from, kFull, "%s", ext_android); return join(to, kFull, bak, "tulpar-ext-android");
+    case JKitPlace: say(from, kFull, "%s", kit_root); say(to, kFull, "%s", ext_android); return true;
     case JMkDir: {
       to[0] = 0;
       const int n = std::snprintf(from, kFull, "%s/%.*s", inst, (int)len, newm.path(i));
@@ -1380,7 +1550,7 @@ bool Updater::Impl::do_move(JKind k, uint32_t i, char *err, size_t cap) {
   }
   char from[kFull], to[kFull];
   if (!rel_path(k, i, 0, from, to)) { say(err, cap, "yol cok uzun"); return false; }
-  if (k == JBakRemove || k == JBakReplace || k == JBakYeni || k == JBakMan) {
+  if (k == JBakRemove || k == JBakReplace || k == JBakYeni || k == JBakMan || k == JKitBak) {
     // Yedek agacinin ust dizinleri: .guncelleme icinde, gunluge girmez.
     char parent[kFull];
     std::snprintf(parent, sizeof parent, "%s", to);
@@ -1415,6 +1585,9 @@ bool Updater::Impl::run_install(char *err, size_t cap) {
     if ((a == ActAdd || a == ActReplace) && !do_move(JPlace, i, err, cap)) return false;
     if (a == ActKept && !do_move(JPlaceYeni, i, err, cap)) return false;
   }
+  // 3b. Android kiti (kuruluysa yenisi dogrulanip acildi): manifestten ONCE — kit tasinamazsa
+  //     paket de geri alinir, yeni motor eski kitle kalmaz.
+  if (plan.android_kit && !run_install_kit(err, cap)) return false;
   // 4. ISLEME NOKTASI: DOSYALAR.txt en son. Bundan once kesilen bir kurulum
   //    eski manifestle kalir (bkz. docs/GUNCELLEME.md, "Bilinen sinirlar").
   if (!do_move(JBakMan, 0, err, cap)) return false;
@@ -1514,6 +1687,8 @@ bool Updater::init(Arena &a, const UpdaterConfig &c, char *err, size_t err_cap) 
     join(m.work_dir, sizeof m.work_dir, m.gdir, "is");
     join(m.log, sizeof m.log, m.work_dir, "alt.log");
     say(m.bak, sizeof m.bak, "%s/yedek-%s", m.gdir, m.cur_tag);
+    join(m.ext_android, sizeof m.ext_android, m.inst, "tulpar-ext/android");
+    join(m.kit_root, sizeof m.kit_root, m.work_dir, "kit/android");
     join(m.pa, sizeof m.pa, m.inst, kManifestName);
     if (platform::fs_kind(m.pa) != platform::FsKind::File) {
       m.set_reason("kurulum dizininde %s yok — paket kurulumu de\xC4\x9Fil (%s)", kManifestName, m.inst);
@@ -1622,6 +1797,19 @@ bool Updater::init(Arena &a, const UpdaterConfig &c, char *err, size_t err_cap) 
   }
   if (std::strlen(url) >= sizeof m.api_url) { m.set_reason("g\xC3\xBCncelleme adresi \xC3\xA7ok uzun"); return true; }
   say(m.api_url, sizeof m.api_url, "%s", url);
+  const char *base = c.download_base;
+  if (!base || !*base) {
+    const char *env = std::getenv("TULPAR_GUNCELLEME_INDIRME");
+    if (env && *env) {
+      base = env;
+      m.allow_file = true;
+    } else {
+      base = kUpdDefaultDownloadBase;
+    }
+  }
+  if (std::strlen(base) >= sizeof m.dl_base - 128) { m.set_reason("indirme adresi \xC3\xA7ok uzun"); return true; }
+  say(m.dl_base, sizeof m.dl_base, "%s", base);
+  for (size_t l = std::strlen(m.dl_base); l && m.dl_base[l - 1] == '/'; l--) m.dl_base[l - 1] = 0;
   say(m.user_agent, sizeof m.user_agent, "tulpar-engine/%s", m.cur_tag);
   m.hash_budget = c.hash_budget_bytes ? c.hash_budget_bytes : kUpdHashBudget;
   m.state = UpdState::Idle;
@@ -1638,6 +1826,7 @@ void Updater::check() {
     return;
   m.reason[0] = 0;
   m.rel_valid = false;
+  m.kit_only = false;
   m.prog = -1.0f;
   m.state = UpdState::Checking;
   if (!m.prepare_work()) return;
@@ -1653,10 +1842,54 @@ void Updater::download() {
     return;
   }
   m.reason[0] = 0;
+  m.kit_only = false;
+  m.hashing_kit = false;
+  // Kurulu Android kiti varsa yenisi de iner: adresi Release'in ozet dosyasinin yaninda.
+  m.kit_want = !m.tek && platform::fs_is_dir(m.ext_android);
+  if (m.kit_want) {
+    const char *sl = std::strrchr(m.rel.sums_url, '/');
+    const int n = sl ? std::snprintf(m.kit_url, sizeof m.kit_url, "%.*s/%s", (int)(sl - m.rel.sums_url), m.rel.sums_url, kUpdAndroidKitName) : -1;
+    if (n <= 0 || (size_t)n >= sizeof m.kit_url || !m.url_ok(m.kit_url)) {
+      m.fail("Android kiti adresi kurulamadi: %.120s", m.rel.sums_url);
+      return;
+    }
+    say(m.kit_tag, sizeof m.kit_tag, "%s", m.rel.tag);
+  }
   m.state = UpdState::Downloading;
   m.prog = 0.0f;
   if (!m.prepare_work()) return;
   m.start_curl(ProcKind::DlSums, m.rel.sums_url, "SHA256SUMS.txt");
+}
+
+void Updater::download_android_kit() {
+  if (!m_) return;
+  Impl &m = *m_;
+  if (m.broken) return;
+  if (m.state != UpdState::Idle && m.state != UpdState::UpToDate && m.state != UpdState::Available &&
+      m.state != UpdState::Failed)
+    return;
+  m.reason[0] = 0;
+  m.kit_only = true;
+  m.kit_want = false;
+  m.hashing_kit = false;
+  if (m.tek) {
+    m.fail("AppImage kipinde Android kiti kurulamaz (paket salt okunur) — tar.gz paketini kullanin ya da kaynaktan "
+           "tools/build_bridge_android.sh");
+    return;
+  }
+  if (!join(m.pa, sizeof m.pa, m.inst, "tulpar-ext/tulpar-ext.json") || !platform::fs_exists(m.pa)) {
+    m.fail("kurulumda tulpar-ext yok (%s) — kit eklenti paketinin android/ dizinine kurulur", m.pa);
+    return;
+  }
+  say(m.kit_tag, sizeof m.kit_tag, "%s", m.cur_tag);
+  const int a = std::snprintf(m.kit_url, sizeof m.kit_url, "%s/%s/%s", m.dl_base, m.cur_tag, kUpdAndroidKitName);
+  const int b = std::snprintf(m.kit_sums_url, sizeof m.kit_sums_url, "%s/%s/tulpar-engine-%s-SHA256SUMS.txt", m.dl_base, m.cur_tag, m.cur_tag);
+  if (a <= 0 || (size_t)a >= sizeof m.kit_url || b <= 0 || (size_t)b >= sizeof m.kit_sums_url) { m.fail("kit adresi cok uzun"); return; }
+  if (!m.url_ok(m.kit_url)) { m.fail("kit adresi reddedildi (yalniz https://github.com/): %.120s", m.kit_url); return; }
+  m.state = UpdState::Downloading;
+  m.prog = -1.0f;
+  if (!m.prepare_work()) return;
+  m.start_curl(ProcKind::DlKitSums, m.kit_sums_url, "SHA256SUMS.txt");
 }
 
 bool Updater::install(char *err, size_t err_cap) {
@@ -1710,7 +1943,7 @@ bool Updater::install(char *err, size_t err_cap) {
   m.moves = 0;
   char why[kUpdErrLen];
   why[0] = 0;
-  if (!m.run_install(why, sizeof why)) {
+  if (!(m.kit_only ? m.run_install_kit(why, sizeof why) : m.run_install(why, sizeof why))) {
     const uint32_t moved = m.moves;
     const uint32_t bad = m.rollback();
     if (bad) {
@@ -1732,7 +1965,14 @@ bool Updater::install(char *err, size_t err_cap) {
   }
   m.state = UpdState::Installed;
   m.prog = 1.0f;
-  platform::fs_remove_tree(m.work_dir); // acilan paketin geri kalani; yedek KALIR (cleanup)
+  if (m.kit_only) {
+    // Yalniz kit: calisan surec eski arsivleri acik tutmaz (onlari tulpar build okur), yedegin
+    // yeniden baslatmayi beklemesi gerekmez — ~200 MB hemen geri verilir.
+    platform::fs_remove_tree(m.bak);
+    m.drop_work();
+  } else {
+    platform::fs_remove_tree(m.work_dir); // acilan paketin geri kalani; yedek KALIR (cleanup)
+  }
   if (err && err_cap) err[0] = 0;
   return true;
 }
@@ -1788,6 +2028,9 @@ void Updater::poll() {
     case ProcKind::DlSums: m.on_sums_done(code); break;
     case ProcKind::DlArchive: m.on_archive_done(code); break;
     case ProcKind::Tar: m.on_tar_done(code); break;
+    case ProcKind::DlKitSums: m.on_kit_sums_done(code); break;
+    case ProcKind::DlKit: m.on_kit_done(code); break;
+    case ProcKind::KitTar: m.on_kit_tar_done(code); break;
     case ProcKind::None: break;
   }
 }
@@ -1848,5 +2091,6 @@ void Updater::cleanup(const char *install_dir) {
 }
 
 const char *Updater::appimage() const { return (m_ && m_->tek) ? m_->ai : ""; }
+bool Updater::android_kit_only() const { return m_ && m_->kit_only; }
 
 } // namespace tulpar::engine::app

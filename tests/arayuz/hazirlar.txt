@@ -1,6 +1,8 @@
 # U10 B4b (tools/arayuz_kapi.sh): "Döndür" ve "Yukarı-aşağı salla" hazırları iki sabit duvara eklenir, sahne
 # kaydedilir. Kapı sonra oyunu koşturur: dönen duvarın eski ucu boşalmalı, sallanan duvar yerinden oynamalı;
 # hız/yükseklik 0 yapılınca (pozitif kontrol) ikisi de yerinde kalmalı.
+# G3: üçüncü duvara "Çarpınca parçacık patlat": editör Parçacık kartını kendisi ekler (yoğunluk 0); kapı çarpmayı
+# sondayla çağırır, patlayan parçacıkları sayar; eşik yükseltilince (kontrol) hiç patlamaz.
 tikla "duvar_guney"
 bekle 2
 # (Davranis ekle dugmesi artik panelin EN USTUNDE: kaydirmaya gerek yok, 2026-11-13)
@@ -27,6 +29,16 @@ dogrula_metin "dosya: betikler/salla_kapi.tpr"
 tikla "Oluştur ve duvar_kuzey nesnesine ekle"
 bekle 4
 dogrula_yok "###yeni_betik"
+tikla "duvar_dogu" pencere=Sahne
+bekle 2
+tikla "Davranış ekle (betik)"
+bekle_oge "Oluştur ve duvar_dogu nesnesine ekle"
+tikla "Çarpınca parçacık patlat##sablon7"
+dogrula_metin "dosya: betikler/patlat.tpr"
+tikla "Oluştur ve duvar_dogu nesnesine ekle"
+bekle 4
+dogrula_yok "###yeni_betik"
+dogrula_metin "Parçacık kartı eklendi"
 tikla "Kaydet" pencere=tulpar_toolbar
 bekle 3
 dogrula_metin "kaydedildi: assets/"

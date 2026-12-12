@@ -1,6 +1,6 @@
-// kaynak-ozet: 82d27cdf3cd8  (engine/rhi/shaders/mesh.vert)
-// kaynak-ozet: f6fc1b17d6b1  (engine/rhi/shaders/mesh_skin.vert)
-// kaynak-ozet: c077a1446cbe  (engine/rhi/shaders/mesh_cull.vert)
+// kaynak-ozet: 1d1ee6e5f03d  (engine/rhi/shaders/mesh.vert)
+// kaynak-ozet: ad7fefdbf440  (engine/rhi/shaders/mesh_skin.vert)
+// kaynak-ozet: f6131eb836f4  (engine/rhi/shaders/mesh_cull.vert)
 // Forward mesh vertex AILESI (Faz 8.5). Uc elle yazilmis shader'in ORTAK kaynagi; her varyantin
 // SPIR-V'si kendi GLSL'iyle bayt aynidir (tpr_shader.py --check).
 //   mesh       : temel; pozisyon + normal, push sabiti (model, renk)
@@ -29,6 +29,9 @@ struct Frame {
   vec4 cluster_params;
   uvec4 cluster_grid;
   vec4 cascade_params;
+  vec4 fog_params;
+  vec4 fog_color;
+  vec4 fog_height;
 }
 Frame u = tekduze(0, 0);
 

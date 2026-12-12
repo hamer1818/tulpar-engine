@@ -995,7 +995,7 @@ ENGINE_TEST(scene_blob_rejects_older_version) {
   if (!bad) return;
   std::memcpy(bad, good, n);
   auto *h = reinterpret_cast<SceneBlobHeader *>(bad);
-  CHECK(h->version == kSceneBlobVersion && kSceneBlobVersion == 14);
+  CHECK(h->version == kSceneBlobVersion && kSceneBlobVersion == 19);
   // Her ESKI surum ayni anlamli hatayla reddedilmeli: 1 (Faz 6 oncesi),
   // 2 (yerlesik kume + navmesh, kume DAG YOK), 3 (GI sonda bolumu YOK),
   // 4 (SceneBlobDraw 24 bayt: ilkel + malzeme alanlari YOK), 5 (v6 bilesen
@@ -1008,6 +1008,8 @@ ENGINE_TEST(scene_blob_rejects_older_version) {
   // (SceneBlobAnim 16 bayt: calma kipi YOK; v10 blobu okunsaydi animasyon tablosunun adimi 16 sanilip kayitlar kayardi).
   // 11 (cokgen tablosu YOK) ve 12 (A8: SceneBlobAnim 20 bayt, animator yolu YOK: adim 28 sanilip kayitlar kayardi) ve 13
   // (P2 duzenleme: SceneBlobPoly 272 bayt, delik/kose yuksekligi YOK: adim 544 sanilip cokgen kayitlari kayardi).
+  // 16 (G5: sis alanlari YOK; v16 basligi 48 bayt kisa, header_size reddeder).
+  // 17 (E13: yuzey tablosu YOK; v17 basligi 16 bayt kisa, header_size reddeder).
   // Dongu kSceneBlobVersion'a kadar gittigi icin yeni surumler
   // kendiliginden kapsanir; yalniz yukaridaki sabit guncellenir.
   SceneBlobView v;
@@ -1026,6 +1028,61 @@ ENGINE_TEST(scene_blob_rejects_older_version) {
   // Pozitif kontrol: dogru surum hala acilir.
   std::memcpy(bad, good, n);
   CHECK(scene_blob_open(bad, n, &v, &err));
+}
+
+// G5 (Tuzaklar 8fd): dunya SIS alanlari blob'a girip bit-tam geri geliyor mu; editorun 16 turu cizim modeline DORT
+// modelle eslesiyor mu (scene_world_fog: editor onizlemesi ve oyun ayni fonksiyon). KONTROL: kapali sis Off verir,
+// tanimsiz sis bayragi blob'u REDDETTIRIR.
+ENGINE_TEST(scene_blob_carries_world_fog) {
+  static SceneDesc d;
+  fill(d);
+  d.fog_enabled = true;
+  d.fog_type = 7;
+  d.fog_density = 0.0375f;
+  d.fog_start = 3.5f;
+  d.fog_end = 77.0f;
+  d.fog_height_falloff = 0.125f;
+  d.fog_base_height = -2.5f;
+  d.fog_color = {0.25f, 0.5f, 0.75f};
+  d.fog_scattering = 1.25f;
+  size_t n = 0;
+  void *buf = compile_to(d, &n);
+  CHECK(buf && n);
+  if (!buf) return;
+  SceneBlobView v;
+  SceneError err{};
+  CHECK(scene_blob_open(buf, n, &v, &err));
+  const SceneWorld w = v.world();
+  CHECK(w.fog_enabled && w.fog_type == 7 && feq(w.fog_density, 0.0375f) && feq(w.fog_start, 3.5f) &&
+        feq(w.fog_end, 77.0f) && feq(w.fog_height_falloff, 0.125f) && feq(w.fog_base_height, -2.5f) &&
+        feq(w.fog_color.x, 0.25f) && feq(w.fog_color.y, 0.5f) && feq(w.fog_color.z, 0.75f) && feq(w.fog_scattering, 1.25f));
+  // Esleme: 0/1/2 kendi modeli, 3..15 yukseklik; parametreler aynen.
+  using FM = renderer::Renderer::FogMode;
+  renderer::Renderer::FogParams f = scene_world_fog(w);
+  CHECK(f.mode == FM::Height && feq(f.density, 0.0375f) && feq(f.base_height, -2.5f) && feq(f.scattering, 1.25f));
+  SceneWorld t = w;
+  t.fog_type = 0; CHECK(scene_world_fog(t).mode == FM::Linear);
+  t.fog_type = 1; CHECK(scene_world_fog(t).mode == FM::Exp);
+  t.fog_type = 2; CHECK(scene_world_fog(t).mode == FM::Exp2);
+  t.fog_type = 3; CHECK(scene_world_fog(t).mode == FM::Height);
+  t.fog_type = 15; CHECK(scene_world_fog(t).mode == FM::Height);
+  // KONTROL: kapali sis -> Off (tur ne olursa olsun); sissiz blob da kapali okunur.
+  t.fog_enabled = false; CHECK(scene_world_fog(t).mode == FM::Off);
+  static SceneDesc d2;
+  fill(d2);
+  size_t n2 = 0;
+  void *buf2 = compile_to(d2, &n2);
+  SceneBlobView v2;
+  CHECK(buf2 && scene_blob_open(buf2, n2, &v2, &err) && !v2.world().fog_enabled && scene_world_fog(v2.world()).mode == FM::Off);
+  // KONTROL: tanimsiz sis bayragi -> REDDEDILIR (ozet yeniden hesaplanir: red bayraktan, ozetten degil).
+  auto *h = reinterpret_cast<SceneBlobHeader *>(buf);
+  h->fog_flags |= 4u;
+  const size_t from = offsetof(SceneBlobHeader, header_size);
+  const uint64_t hv = scene_blob_fnv1a(static_cast<uint8_t *>(buf) + from, n - from);
+  h->hash_lo = (uint32_t)(hv & 0xFFFFFFFFu);
+  h->hash_hi = (uint32_t)(hv >> 32);
+  CHECK(!scene_blob_open(buf, n, &v, &err) && std::strstr(err.msg, "sis"));
+  std::printf("    [bilgi] tanimsiz sis bayragi reddi: %s\n", err.msg);
 }
 
 // Faz 9 — KUME (cluster) DAG blob'a bake ediliyor mu: derleyici tarafinda
@@ -2238,6 +2295,7 @@ ENGINE_TEST(scene_blob_v10_camera_and_audio) {
   a.components = kSceneAudio;
   std::snprintf(a.audio_clip, sizeof a.audio_clip, "sesler/selale_dongu.wav");
   a.audio_volume = 0.4f; a.audio_loop = true; a.audio_spatial = true;
+  a.audio_pitch = 1.5f; // v19 (S1): perde blob'a girer
   CHECK(d.insert_entity(1, a));
   SceneEntity b2{};
   std::snprintf(b2.name, sizeof b2.name, "zil");
@@ -2260,6 +2318,7 @@ ENGINE_TEST(scene_blob_v10_camera_and_audio) {
   CHECK(v.audios[0].entity == 1 && std::strcmp(v.audio_clip(0), "sesler/selale_dongu.wav") == 0 && v.audios[0].volume == 0.4f &&
         v.audios[0].flags == (kSceneBlobAudioLoop | kSceneBlobAudioSpatial));
   CHECK(v.audios[1].entity == 2 && std::strcmp(v.audio_clip(1), "zil.wav") == 0 && v.audios[1].flags == 0u);
+  CHECK(v.audios[0].pitch == 1.5f && v.audios[1].pitch == 1.0f); // v19 perde (varsayilan 1)
   // Komsu metinler saglam (klip intern'i muhasebeye girmeseydi ad/klip kayardi).
   CHECK(std::strcmp(v.entity_name(1), "selale_sesi_uzun_adli") == 0 && std::strcmp(v.entity_name(3), "bos") == 0);
   // Bozuk kayitlar: her biri ayri kopyada, ozet yeniden hesaplanir (ozet kapisi degil ALAN kapisi olculsun).
@@ -2276,6 +2335,9 @@ ENGINE_TEST(scene_blob_v10_camera_and_audio) {
     if (tur == 2) cam[0].zfar = cam[0].znear;
     if (tur == 3) aud[0].reserved1 = 1;
     if (tur == 4) aud[0].clip = h->string_size;
+    if (tur == 5) aud[0].pitch = std::nanf("");
+    if (tur == 6) aud[0].pitch = 0.0f; // v18'in ayrilmis alani: sifir perde gecersiz
+    if (tur == 7) aud[0].pitch = 5.0f;
     const size_t from = offsetof(SceneBlobHeader, header_size);
     const uint64_t hv = scene_blob_fnv1a(bad + from, n - from);
     h->hash_lo = (uint32_t)(hv & 0xFFFFFFFFu);
@@ -2286,5 +2348,29 @@ ENGINE_TEST(scene_blob_v10_camera_and_audio) {
     std::printf("    [bilgi] bozuk v10 kaydi %d: %s\n", tur, acildi ? "ACILDI (HATA)" : be.msg);
     return !acildi;
   };
-  for (int t = 0; t < 5; t++) CHECK(boz(t));
+  for (int t = 0; t < 8; t++) CHECK(boz(t));
+  // KONTROL: sinirdaki perdeler (0,1 ve 4) acilir — red araligi olcuyor, her degeri degil.
+  for (float p : {kSceneAudioPitchMin, kSceneAudioPitchMax}) {
+    std::memcpy(bad, buf, n);
+    auto *h = reinterpret_cast<SceneBlobHeader *>(bad);
+    reinterpret_cast<SceneBlobAudio *>(bad + h->audio_offset)[0].pitch = p;
+    const size_t from = offsetof(SceneBlobHeader, header_size);
+    const uint64_t hv = scene_blob_fnv1a(bad + from, n - from);
+    h->hash_lo = (uint32_t)(hv & 0xFFFFFFFFu);
+    h->hash_hi = (uint32_t)(hv >> 32);
+    SceneBlobView bv;
+    SceneError be{};
+    CHECK(scene_blob_open(bad, n, &bv, &be));
+  }
+  // .sahne: perde kaydet-ac'ta korunur, aralik disi satir numarasiyla reddedilir.
+  static char metin[1 << 14];
+  static SceneDesc geri;
+  const size_t mn = scene_write(d, metin, sizeof metin);
+  CHECK(mn > 0 && scene_parse(metin, mn, &geri, &err) && geri.entities[1].audio_pitch == 1.5f);
+  static const char kYuksek[] = "tulpar-sahne 1\nnesne \"s\"\n  ses \"a.wav\" 1 5 tek 2b\nson\n";
+  CHECK(!scene_parse(kYuksek, sizeof kYuksek - 1, &geri, &err) && std::strstr(err.msg, "perde"));
+  static const char kSifir[] = "tulpar-sahne 1\nnesne \"s\"\n  ses \"a.wav\" 1 0 tek 2b\nson\n";
+  CHECK(!scene_parse(kSifir, sizeof kSifir - 1, &geri, &err) && std::strstr(err.msg, "perde"));
+  static const char kSinir[] = "tulpar-sahne 1\nnesne \"s\"\n  ses \"a.wav\" 1 0.1 tek 2b\nson\n";
+  CHECK(scene_parse(kSinir, sizeof kSinir - 1, &geri, &err) && geri.entities[0].audio_pitch == kSceneAudioPitchMin); // kontrol
 }

@@ -219,6 +219,15 @@ public:
   // kopru skip_id'yi her turde bununla atliyor (eski yaklasik yol ve neden
   // kaldirildigi: bridge/engine_api.cpp teng_raycast).
   bool raycast(Vec3 origin, Vec3 dir, float max_distance, RayHit *hit = nullptr, BodyId ignore = BodyId{}) const;
+  // F2 SUPURME (Jolt CastShape): sekil `origin`den (merkez) `dir` yonunde `max_distance` boyunca kaydirilir, ILK dokunus
+  // doner. Isin "nokta kacti mi" der, supurme "bu kalinliktaki sey gecer mi": dar aralikta isin gecer, kure takilir;
+  // kilic savurma, mermi kalinligi, kameranin duvara girmemesi. RayHit: distance = merkezin dokunana kadar aldigi yol
+  // (baslangicta zaten degiyorsa 0), point = dokunma noktasi (carpilan yuzeyde), normal = carpilan yuzeyin sekle
+  // bakan normali. Sensorler ve `ignore` yok sayilir; raycast gibi en az bir step() sonrasi gecerli, salt okunur.
+  // Sekil yiginda kurulur (Jolt'a ayirma yok — stats().allocs_total degismez). Gecersiz boyut/yon/mesafe: false.
+  bool sphere_cast(Vec3 origin, Vec3 dir, float radius, float max_distance, RayHit *hit = nullptr, BodyId ignore = BodyId{}) const;
+  bool box_cast(Vec3 origin, Vec3 dir, Vec3 half_extent, Quat rot, float max_distance, RayHit *hit = nullptr,
+                BodyId ignore = BodyId{}) const;
 
   // --- Karakter ------------------------------------------------------
   // Gecersiz yapilandirmada (height <= 2*radius, radius <= 0, havuz dolu)

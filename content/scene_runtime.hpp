@@ -23,6 +23,11 @@
 
 namespace tulpar::engine::content {
 
+// G5: sahnenin sis alanlari -> cizim modeli. Editorun 16 turu DORT modelle cizilir: 0 dogrusal, 1 ustel, 2 ustel kare,
+// 3..15 yukseklik sisi (3'ten sonraki adlar renk/yogunluk hazirligidir, modelleri ayni). Kapali sis -> Off. Editor
+// onizlemesi ve oyun (SceneRuntime::apply_world) AYNI fonksiyonu kullanir: ikisi ayrisamaz.
+renderer::Renderer::FogParams scene_world_fog(const SceneWorld &w);
+
 // --- Prosedurel mesh ureticileri (v6) ---------------------------------------
 // SceneRuntime yukleme aninda, EDITOR ise varlik duzenlenince cagirir. ORTAK
 // olmalari sart: editor canli SceneDesc'ten, runtime derlenmis blobtan cizer;
@@ -82,6 +87,8 @@ struct SceneRuntimeStats {
   // CIZMEZ (serit cizicisi yok) -- sessiz kayip olmasin diye sayilir, kopru
   // sahne yuklerken uyarir.
   uint32_t particle_ribbons = 0;
+  // G3: betikten patlatilan parcacik / havuz dolu oldugu icin DOGMAYAN (istenen - doğan; sessiz degil).
+  uint32_t particles_burst = 0, particles_burst_dropped = 0;
   // Malzeme havuzu (Tuzaklar 8dc): bu yuklemede yeni kurulan / onceki sahneden
   // yeniden kullanilan / kurulamayan (renderer malzeme havuzu dolu -> varlik
   // CIZILMEZ; kopru HATA basar) malzeme sayisi.
@@ -93,6 +100,13 @@ struct SceneRuntimeStats {
   uint32_t animators = 0, animators_failed = 0;
   uint32_t root_motion_steps = 0;   // kok hareketiyle varligin tasindigi adim sayisi (sahne varligi, `durum ... kok`)
   char animator_error[192] = {0};
+  // H4 malzeme dokulari (v16): GPU'ya kurulan / onceki yuklemeden (ayni icerik) yeniden kullanilan / kurulamayan (dosya yok,
+  // bozuk, renderer doku havuzu ya da onbellek dolu -> o yuva VARSAYILAN dokuyla cizilir, kopru HATA basar) + son hatanin metni.
+  // H5: sahnenin ruzgari: parcaciklari surukleyen bilesen sayisi / tavani (kWindSetMax) asan ya da gecersiz (sifir yon,
+  // siddet <= 0) oldugu icin ETKISIZ kalan (kopru uyarir).
+  uint32_t winds = 0, winds_ignored = 0;
+  uint32_t textures_loaded = 0, textures_reused = 0, textures_failed = 0;
+  char texture_error[192] = {0};
 };
 
 class SceneRuntime {
@@ -104,8 +118,11 @@ public:
   // duz SceneWorld.ambient yerine sahne sinirlarinin ORTASINDA orneklenen
   // probe degeri kullanilir (kaba -- kare basina TEK ornek, per-pixel DEGIL;
   // bkz. gi.hpp'nin runtime sorgu sozlesmesi). Bake yoksa davranis eskisiyle
-  // BIT-TAM ayni (pozitif kontrol: gi_.ok() false doner).
+  // BIT-TAM ayni (pozitif kontrol: gi_.ok() false doner). Sis (G5) da buradan: sissiz sahne onceki
+  // sahnenin sisini KAPATIR (bolum gecisi).
   void apply_world(renderer::Renderer &r) const;
+  // Varligin cizim malzemesi (model kaydi ya da v18 yuzey kaydindan); yoksa gecersiz. Testler renderer::material_pbr ile okur.
+  renderer::MaterialHandle entity_material(uint32_t i) const { return i < kSceneMaxEntities ? entity_mats_[i] : renderer::MaterialHandle{}; }
   // Govdeler fizige (bir kez). Donus: eklenen govde.
   uint32_t spawn(sim::Physics &ph);
   void despawn(sim::Physics &ph);
@@ -125,6 +142,18 @@ public:
   // Canli parcaciklar (salt okunur): kapilar rengin/yercekiminin blob'dan
   // GERCEKTEN geldigini cizmeden olcer.
   const ParticleSystem &particles() const { return particles_; }
+  // G3 BETIKTEN PARCACIK: yayicinin GORUNUSU editorde tasarlanir (renk, omur, hiz, alt yayici — sahnedeki parcacik
+  // bileseni), betik yalniz NE ZAMAN / NEREDE / NE KADAR der. emitter_of: varligin yayici tablosundaki yeri (-1 yok).
+  // burst: varligin yayicisindan `count` parcacigi BIR ANDA dogurur, `at` verilirse orada (yoksa varligin su anki
+  // konumunda); gercekten doganlarin sayisini dondurur (havuz dolunca az, stats'ta sayilir). Uretec sahneninkiyle ayni:
+  // belirlenimli. set_emit_rate: surekli yaymanin hizini ezer (0 = sustur, <0 = sahnedeki degere don; NaN / yayicisiz
+  // varlik false). Yogunluk 0 kaydedilen yayici kendiliginden hic yaymaz: yalniz betikten patlatilir.
+  int32_t emitter_of(uint32_t entity) const;
+  uint32_t burst(uint32_t entity, uint32_t count, const Vec3 *at, const sim::Physics *ph);
+  bool set_emit_rate(uint32_t entity, float rate);
+  float emit_rate(uint32_t entity) const; // gecerli hiz (ezme ya da sahne); yayicisiz 0
+  // H5: sahne ruzgari (x,z) dunya noktasinda, parcaciklarin gordugu AYNI anda. false = sahnede ruzgar yok (vektor 0).
+  bool wind_at(float x, float z, Vec2 *out) const;
   const Model *model(uint32_t asset) const { return asset < view_.h->asset_count && have_[asset] ? &models_[asset] : nullptr; }
   const UploadedModel *uploaded(uint32_t asset) const { return asset < view_.h->asset_count && have_[asset] ? &ups_[asset] : nullptr; }
   // Varligin bu karedeki dunya matrisi (sim'de ise oradan).
@@ -193,9 +222,12 @@ private:
   // KURUCUSU calismak zorunda; alloc_array_zeroed ile ayrilirsa id 0 olur ve
   // valid() yanlislikla true doner (Tuzaklar 8u).
   ParticleSystem particles_;
+  WindSet wind_; // H5: init'te blob'dan (parcaciklar isaretciyle okur)
   static constexpr uint32_t kParticleSeed = 0x2545F491u;
   Rng particle_rng_{kParticleSeed}; // deterministik yayma: tek kalici uretec (init sifirlar)
   ParticleEmitterConfig *particle_sub_cfg_ = nullptr; // [particle_count] alt yayici ayari (v9)
+  float *particle_rate_ = nullptr;                    // [particle_count] G3 betik hiz ezmesi (-1 = sahnedeki)
+  ParticleEmitterConfig emitter_config(uint32_t i, Vec3 at); // yayici i'nin ayari `at`ta (alt yayici dahil)
   renderer::MeshHandle prims_[kPrimitiveSlotCount] = {};
   renderer::MeshHandle terrain_meshes_[kSceneMaxEntities] = {};
   renderer::MeshHandle voxel_meshes_[kSceneMaxEntities] = {};
@@ -211,8 +243,7 @@ private:
   // Cizim kaydi basina PBR malzemesi (ilkel yolunda). YUKLEME aninda kurulur:
   // kare icinde create_material cagirmak ayirma demek olurdu.
   renderer::MaterialHandle entity_mats_[kSceneMaxEntities] = {};
-  // Arazi / voksel / su tek renk kullaniyor, o yuzden varlik basina degil
-  // TURU basina tek malzeme yetiyor.
+  // Tur basina YEDEK malzeme (v18'den beri varliklar entity_mats_'ta kendi malzemesiyle; yedek yalniz havuz dolunca).
   renderer::MaterialHandle terrain_mat_{}, voxel_mat_{}, water_mat_{};
   // SAHNELER ARASI KALICI malzeme havuzu (Tuzaklar 8dc, 2026-10-09): renderer'da
   // malzeme silme yok; her yukleme cizim kaydi basina yeni malzeme kurunca savas
@@ -223,6 +254,17 @@ private:
   renderer::MaterialHandle mat_pool_[kSceneMaxEntities] = {};
   uint32_t mat_pool_n_ = 0;
   renderer::MaterialHandle terrain_pool_{}, voxel_pool_{}, water_pool_{};
+  // H4: malzeme dokusu onbellegi, SAHNELER ARASI KALICI (8dc'nin doku karsiligi: renderer'da doku silme yok). Anahtar YOL degil
+  // ICERIK (FNV-1a + boyut + sRGB): ayni dosya bolum gecisinde yeni doku kurmaz, diskte degisen dosya ise yeni ozetle yenilenir.
+  static constexpr uint32_t kTexCacheMax = 128;
+  struct TexCacheEntry {
+    uint64_t hash = 0;
+    uint32_t w = 0, h = 0;
+    bool srgb = false;
+    renderer::TextureHandle tex{};
+  };
+  TexCacheEntry tex_cache_[kTexCacheMax] = {};
+  uint32_t tex_cache_n_ = 0;
   bool hidden_[kSceneMaxEntities] = {};
   bool undrawn_[kSceneMaxEntities] = {};
   bool posed_[kSceneMaxEntities] = {};

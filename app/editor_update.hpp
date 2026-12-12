@@ -235,7 +235,7 @@ void update_ui_test_clear(UpdateUi &u);
 // --- Komut satiri (pencere/Vulkan ACILMADAN) --------------------------------
 // --surum: "<surum|kaynak derlemesi> <platform>"; donus 0.
 int update_cli_version();
-// --guncelleme denetle|kur. Cikis kodlari: 0 guncel (kur: kuruldu ya da zaten
+// --guncelleme denetle|kur|android (android: calisan surumun Android kiti, A7). Cikis kodlari: 0 guncel (kur: kuruldu ya da zaten
 // guncel), 10 yeni surum var (yalniz denetle), 1 hata, 2 bilinmeyen fiil.
 constexpr int kUpdCliUpToDate = 0, kUpdCliAvailable = 10, kUpdCliError = 1, kUpdCliUsage = 2;
 int update_cli(const char *verb);

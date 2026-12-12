@@ -28,6 +28,7 @@
 #include "core/memory/alloc_gate.hpp"
 #include "core/memory/arena.hpp"
 #include "platform/fs_ops.hpp"
+#include "platform/paths.hpp"
 #include "platform/process.hpp"
 #include "platform/thread.hpp"
 #include "platform/time.hpp"
@@ -1498,3 +1499,332 @@ ENGINE_TEST(updater_appimage_bozuk_ozet_ve_geri_alma) {
   CHECK(platform::fs_remove_tree(t.kok));
 }
 #endif
+
+// ============================================================================
+// ANDROID KITI (A7, 2026-12-12): kurulu motor APK uretebilsin diye her Release
+// `tulpar-engine-android-kit.tar.gz` yayinliyor; guncelleyici onu tulpar-ext/android'e
+// kurar. Iddia: (1) tam ve dogru surumlu kit kurulur, eskisinin yerine gecer; (2) EKSIK
+// dosyali ya da BASKA surumlu kit REDDEDILIR ve eski kit YERINDE kalir. (2) olmadan (1)
+// bir sey olcmezdi: her seyi kuran bir yol da (1)'den gecer. Pozitif kontrol (elle olculdu,
+// 2026-12-12): upd_android_kit_check'in surum ve dosya denetimleri kapatilinca
+// `updater_android_kit_check_rules` ve `updater_android_kit_install_and_reject`'in ret
+// maddeleri KIRMIZI (docs/GUNCELLEME.md "Android kiti").
+
+namespace {
+
+// Kit agaci: <dir>/android/{SURUM, <abi>/lib<ad>.a}. Arsiv icerigi "!<arch>\n" + etiket (hangi kitin
+// kurulu oldugu dosyadan okunur). atla: bu goreli yol yazilmaz; surum: SURUM'daki etiket.
+bool kit_tree(const char *dir, const char *surum, const char *etiket, const char *atla = nullptr) {
+  char android[1024];
+  if (!path_join(android, sizeof android, dir, "android")) return false;
+  char s[96];
+  std::snprintf(s, sizeof s, "Tulpar Engine %s\n", surum);
+  if (!write_str(android, "SURUM", s)) return false;
+  for (uint32_t a = 0; a < kUpdAndroidKitAbiCount; a++)
+    for (uint32_t l = 0; l < kUpdAndroidKitLibCount; l++) {
+      char rel[256], body[160];
+      std::snprintf(rel, sizeof rel, "%s/lib%s.a", upd_android_kit_abi(a), upd_android_kit_lib(l));
+      if (atla && streq(rel, atla)) continue;
+      std::snprintf(body, sizeof body, "!<arch>\n%s %s\n", etiket, rel);
+      if (!write_str(android, rel, body)) return false;
+    }
+  return true;
+}
+
+// <src> altindaki android/'i <out_dir>/<ad> (tar.gz) yapar ve ozetini <sums>'a EKLER.
+bool kit_archive(const char *src, const char *out_dir, const char *sums_path, bool ozet_boz = false) {
+  char tar_path[1024], err[256], arc[1024];
+  if (!platform::fs_system_tool("tar", tar_path, sizeof tar_path)) return false;
+  if (!path_join(arc, sizeof arc, out_dir, kUpdAndroidKitName)) return false;
+  const char *argv[] = {tar_path, "-czf", arc, "android", nullptr};
+  if (run_wait(argv, src, err, sizeof err) != 0) return false;
+  uint8_t d[32];
+  if (!file_sha(arc, d)) return false;
+  char h[65];
+  sha256_to_hex(d, h);
+  if (ozet_boz) h[0] = h[0] == '0' ? '1' : '0';
+  static char sums[4096];
+  bool trunc = false;
+  int64_t n = platform::fs_read_all(sums_path, sums, sizeof sums, &trunc);
+  if (n < 0) n = 0;
+  if (trunc) return false;
+  const int w = std::snprintf(sums + n, sizeof sums - (size_t)n, "%s  %s\n", h, kUpdAndroidKitName);
+  return w > 0 && (size_t)w < sizeof sums - (size_t)n && platform::fs_write_all(sums_path, sums, (size_t)n + (size_t)w);
+}
+
+// Kurulu kitin hangi kit oldugu: android/x86_64/libengine_core.a'nin etiketi.
+bool kit_is(const char *inst, const char *etiket) {
+  char want[160];
+  std::snprintf(want, sizeof want, "!<arch>\n%s x86_64/libengine_core.a\n", etiket);
+  return file_is(inst, "tulpar-ext/android/x86_64/libengine_core.a", want);
+}
+
+// Yalniz kit fiksturu: <kok>/kurulum-Cagri (build_install + tulpar-ext/tulpar-ext.json [+ eski kit]) ve
+// <kok>/indir/<etiket>/{kit, SHA256SUMS}. download_base = file://<kok>/indir.
+struct KitFix {
+  char base[1024], inst[1024], dl[1024], dl_url[1400], skip[256];
+};
+bool kitfix_make(KitFix &k, bool eski_kit) {
+  std::memset(&k, 0, sizeof k);
+  char tool[1024];
+  if (!platform::fs_system_tool("curl", tool, sizeof tool) || !platform::fs_system_tool("tar", tool, sizeof tool)) {
+    std::snprintf(k.skip, sizeof k.skip, "curl/tar bulunamadi — Android kiti kurulum kapisi olculemedi");
+    return false;
+  }
+  if (!test::tmp_mkdir(k.base, sizeof k.base, "upd_kit")) return false;
+  path_join(k.inst, sizeof k.inst, k.base, kInstName);
+  path_join(k.dl, sizeof k.dl, k.base, "indir");
+  if (!build_install(k.inst) || !write_str(k.inst, "tulpar-ext/tulpar-ext.json", "{\"tulpar_ext\":1}\n")) return false;
+  char ext[1024];
+  path_join(ext, sizeof ext, k.inst, "tulpar-ext");
+  if (eski_kit && !kit_tree(ext, "v0.0.9", "eski")) return false;
+  return platform::fs_mkdir_p(k.dl) && file_url(k.dl_url, sizeof k.dl_url, k.dl);
+}
+// indir/<tag>/ altina yeni bir kit yayinlar (oncekini siler).
+bool kitfix_publish(KitFix &k, const char *tag, const char *surum, const char *etiket, const char *atla = nullptr,
+                    bool ozet_boz = false) {
+  char d[1024], src[1024], sums[1024], ad[160];
+  std::snprintf(d, sizeof d, "%s/%s", k.dl, tag);
+  path_join(src, sizeof src, k.base, "kit-kaynak");
+  platform::fs_remove_tree(d);
+  platform::fs_remove_tree(src);
+  if (!platform::fs_mkdir_p(d) || !kit_tree(src, surum, etiket, atla)) return false;
+  std::snprintf(ad, sizeof ad, "tulpar-engine-%s-SHA256SUMS.txt", tag);
+  path_join(sums, sizeof sums, d, ad);
+  return kit_archive(src, d, sums, ozet_boz);
+}
+struct KitRun {
+  SystemArena arena;
+  Updater u;
+  char err[256];
+  bool init(const KitFix &k, const char *version = "v0.1.0") {
+    if (!arena.reserve(Updater::arena_bytes(), "upd_kit")) return false;
+    UpdaterConfig c;
+    c.current_version = version;
+    c.platform = kPlat;
+    c.api_url = "file:///yok/latest.json"; // kit yolu denetim istemez
+    c.install_dir = k.inst;
+    c.download_base = k.dl_url;
+    c.allow_file_urls = true;
+    c.hash_budget_bytes = 4096;
+    return u.init(arena, c, err, sizeof err);
+  }
+  UpdState kit() {
+    u.download_android_kit();
+    drive(u);
+    return u.state();
+  }
+};
+
+} // namespace
+
+// Kit listesi bildirimle AYNI: tulpar build --target=android tulpar-ext.json link.android.libs'i
+// linkler; guncelleyici baska bir liste denetlerse eksik kit "tam" sayilirdi (ya da tam kit reddedilirdi).
+ENGINE_TEST(updater_android_kit_list_matches_manifest) {
+  char p[1024];
+  CHECK(platform::asset_path(p, sizeof p, "tulpar/generated/tulpar-ext.json"));
+  static char js[256 * 1024];
+  bool trunc = false;
+  const int64_t n = platform::fs_read_all(p, js, sizeof js - 1, &trunc);
+  CHECK(n > 0 && !trunc);
+  if (n <= 0) return;
+  js[n] = 0;
+  const char *link = std::strstr(js, "\"link\"");
+  const char *andr = link ? std::strstr(link, "\"android\"") : nullptr;
+  const char *libs = andr ? std::strstr(andr, "\"libs\"") : nullptr;
+  const char *lb = libs ? std::strchr(libs, '[') : nullptr;
+  const char *le = lb ? std::strchr(lb, ']') : nullptr;
+  CHECK(lb && le);
+  if (!lb || !le) return;
+  uint32_t i = 0;
+  bool ayni = true;
+  for (const char *c = lb; c < le; c++) {
+    if (*c != '"') continue;
+    const char *e = std::strchr(c + 1, '"');
+    if (!e || e > le) break;
+    const size_t len = (size_t)(e - c - 1);
+    const char *want = upd_android_kit_lib(i);
+    if (std::strlen(want) != len || std::memcmp(want, c + 1, len) != 0) {
+      std::printf("    %u. arsiv: bildirim '%.*s', guncelleyici '%s'\n", i, (int)len, c + 1, want);
+      ayni = false;
+    }
+    i++;
+    c = e;
+  }
+  CHECK(ayni);
+  CHECK(i == kUpdAndroidKitLibCount);
+  CHECK(std::strstr(andr, "android/{abi}") != nullptr && std::strstr(andr, "android/{abi}") < le);
+  CHECK(streq(upd_android_kit_abi(0), "arm64-v8a") && streq(upd_android_kit_abi(1), "x86_64") && streq(upd_android_kit_abi(2), ""));
+}
+
+// upd_android_kit_check: tam kit gecer; her ihlal tek basina reddedilir ve sebep ihlali adlandirir.
+ENGINE_TEST(updater_android_kit_check_rules) {
+  char base[1024], d[1024], err[256];
+  CHECK(test::tmp_mkdir(base, sizeof base, "upd_kit_kural"));
+  path_join(d, sizeof d, base, "android");
+  CHECK(kit_tree(base, "v1.2.3", "tam"));
+  const bool tam = upd_android_kit_check(d, "v1.2.3", err, sizeof err);
+  if (!tam) std::printf("    tam kit: %s\n", err);
+  CHECK(tam && err[0] == 0);
+  // Baska surum (eksiksiz olsa da).
+  CHECK(!upd_android_kit_check(d, "v1.2.4", err, sizeof err) && contains(err, "v1.2.3") && contains(err, "v1.2.4"));
+  // SURUM'da CR / fazla satir / onek eksik.
+  CHECK(write_str(d, "SURUM", "Tulpar Engine v1.2.3\r\n") && !upd_android_kit_check(d, "v1.2.3", err, sizeof err));
+  CHECK(write_str(d, "SURUM", "v1.2.3\n") && !upd_android_kit_check(d, "v1.2.3", err, sizeof err));
+  CHECK(write_str(d, "SURUM", "Tulpar Engine v1.2.3\nfazla\n") && !upd_android_kit_check(d, "v1.2.3", err, sizeof err));
+  CHECK(write_str(d, "SURUM", "Tulpar Engine v1.2.3\n") && upd_android_kit_check(d, "v1.2.3", err, sizeof err));
+  // SURUM yok.
+  char p[1024];
+  path_join(p, sizeof p, d, "SURUM");
+  CHECK(platform::fs_remove_file(p) && !upd_android_kit_check(d, "v1.2.3", err, sizeof err) && contains(err, "SURUM"));
+  CHECK(write_str(d, "SURUM", "Tulpar Engine v1.2.3\n"));
+  // Her ABI'nin ilk ve son arsivi eksik: sebep dosyayi adlandirir.
+  const char *eksikler[] = {"arm64-v8a/libtulpar_engine_android.a", "x86_64/libengine_astcenc.a"};
+  for (const char *e : eksikler) {
+    path_join(p, sizeof p, d, e);
+    CHECK(platform::fs_remove_file(p));
+    const bool red = !upd_android_kit_check(d, "v1.2.3", err, sizeof err);
+    if (!red || !contains(err, e)) std::printf("    eksik %s: red %d sebep '%s'\n", e, red, err);
+    CHECK(red && contains(err, e));
+    CHECK(write_str(d, e, "!<arch>\ngeri\n"));
+  }
+  // Bos ve ar olmayan arsiv.
+  CHECK(write_str(d, "x86_64/libengine_rhi.a", "") && !upd_android_kit_check(d, "v1.2.3", err, sizeof err) && contains(err, "libengine_rhi.a"));
+  CHECK(write_str(d, "x86_64/libengine_rhi.a", "<html>404</html>\n") && !upd_android_kit_check(d, "v1.2.3", err, sizeof err) && contains(err, "ar degil"));
+  CHECK(write_str(d, "x86_64/libengine_rhi.a", "!<arch>\nrhi\n") && upd_android_kit_check(d, "v1.2.3", err, sizeof err));
+  CHECK(platform::fs_remove_tree(base));
+}
+
+// download_android_kit uctan uca (file://, gercek tar.gz + SHA256SUMS): (1) tam kit eski kitin yerine
+// gecer, yedek ve calisma alani kalmaz; (2) eksik / baska surumlu / ozeti tutmayan kit REDDEDILIR, kurulum
+// agaci BAYT BAYT ayni; kit tasimasinda yapay hata eski kiti geri koyar.
+ENGINE_TEST(updater_android_kit_install_and_reject) {
+  KitFix k;
+  if (!kitfix_make(k, true)) {
+    if (k.skip[0]) { test::skip(k.skip); return; }
+    CHECK(!"kit fiksturu kurulamadi");
+    return;
+  }
+  char g[1024];
+  path_join(g, sizeof g, k.inst, ".guncelleme");
+  CHECK(kit_is(k.inst, "eski"));
+  // (2) Reddedilenler: once, kurulu (eski) kit uzerinde.
+  struct Red {
+    const char *ad, *surum, *atla, *sebep;
+    bool ozet_boz;
+  } redler[] = {
+      {"eksik", "v0.1.0", "arm64-v8a/libengine_jolt.a", "libengine_jolt.a", false},
+      {"baska surum", "v0.1.1", nullptr, "v0.1.1", false},
+      {"ozet tutmuyor", "v0.1.0", nullptr, "ozeti tutmuyor", true},
+  };
+  for (const Red &r : redler) {
+    CHECK(kitfix_publish(k, "v0.1.0", r.surum, "yeni", r.atla, r.ozet_boz));
+    const Snap once = snapshot(k.inst);
+    KitRun kr;
+    CHECK(kr.init(k));
+    const UpdState s = kr.kit();
+    const bool red = s == UpdState::Failed && contains(kr.u.reason(), r.sebep);
+    std::printf("    %s: %s / %s\n", r.ad, upd_state_name(s), kr.u.reason());
+    CHECK(red);
+    CHECK(snap_eq(once, snapshot(k.inst)));
+    CHECK(kit_is(k.inst, "eski") && !platform::fs_exists(g));
+  }
+  // Kit tasimasinda yapay hata (0: eski kit yedege, 1: yenisi yerine) -> eski kit geri.
+  CHECK(kitfix_publish(k, "v0.1.0", "v0.1.0", "yeni"));
+  for (int32_t fa = 0; fa <= 1; fa++) {
+    const Snap once = snapshot(k.inst);
+    KitRun kr;
+    CHECK(kr.init(k));
+    CHECK(kr.kit() == UpdState::Staged && kr.u.android_kit_only() && kr.u.plan_summary().android_kit);
+    kr.u.test_fail_after(fa);
+    char err[256];
+    CHECK(!kr.u.install(err, sizeof err) && kr.u.state() == UpdState::Failed);
+    CHECK(snap_eq(once, snapshot(k.inst)));
+    CHECK(kit_is(k.inst, "eski"));
+  }
+  // (1) Tam kit: eskisinin yerine gecer; yedek + calisma alani hemen silinir (yalniz kit).
+  {
+    KitRun kr;
+    CHECK(kr.init(k));
+    const UpdState s = kr.kit();
+    if (s != UpdState::Staged) std::printf("    tam kit: %s / %s\n", upd_state_name(s), kr.u.reason());
+    CHECK(s == UpdState::Staged);
+    const UpdPlanSummary p = kr.u.plan_summary();
+    CHECK(p.android_kit && p.add + p.replace + p.remove + p.same + p.kept_user == 0);
+    char err[256];
+    CHECK(kr.u.install(err, sizeof err) && kr.u.state() == UpdState::Installed);
+    CHECK(kit_is(k.inst, "yeni") && file_is(k.inst, "tulpar-ext/android/SURUM", "Tulpar Engine v0.1.0\n"));
+    CHECK(!platform::fs_exists(g));
+    CHECK(file_is(k.inst, "OKUBENI.md", kOldReadme)); // paket dosyalari degismedi
+  }
+  // Kit hic yokken de kurulur (ilk kurulum).
+  {
+    char ka[1024];
+    path_join(ka, sizeof ka, k.inst, "tulpar-ext/android");
+    CHECK(platform::fs_remove_tree(ka));
+    KitRun kr;
+    CHECK(kr.init(k));
+    CHECK(kr.kit() == UpdState::Staged);
+    char err[256];
+    CHECK(kr.u.install(err, sizeof err) && kit_is(k.inst, "yeni"));
+  }
+  // Release kit yayinlamamissa (A7'den onceki surum: ozet var, kit yok) sebep bunu soyler; kit bu
+  // kez ozette de yoksa ayni.
+  {
+    char d[1024], arc[1024];
+    std::snprintf(d, sizeof d, "%s/v0.1.0", k.dl);
+    path_join(arc, sizeof arc, d, kUpdAndroidKitName);
+    CHECK(platform::fs_remove_file(arc));
+    KitRun kr;
+    CHECK(kr.init(k));
+    const UpdState s = kr.kit();
+    std::printf("    kitsiz surum: %s / %s\n", upd_state_name(s), kr.u.reason());
+    CHECK(s == UpdState::Failed && contains(kr.u.reason(), "Android kiti indirilemedi"));
+    CHECK(write_str(d, "tulpar-engine-v0.1.0-SHA256SUMS.txt", "0000000000000000000000000000000000000000000000000000000000000000  x.tar.gz\n"));
+    CHECK(write_str(d, kUpdAndroidKitName, "kit"));
+    KitRun kr2;
+    CHECK(kr2.init(k));
+    CHECK(kr2.kit() == UpdState::Failed && contains(kr2.u.reason(), "ozet dosyasinda Android kiti yok"));
+    CHECK(kit_is(k.inst, "yeni"));
+  }
+  CHECK(platform::fs_remove_tree(k.base));
+}
+
+// Surum guncellemesi KURULU kiti de yeniler (motor yeni, kit eski kalmasin): kit inmeden / dogrulanmadan
+// hicbir dosya degismez. Kit kurulu degilse kit istenmez (mevcut uctan uca kapisi bunu kitsiz olcuyor).
+ENGINE_TEST(updater_android_kit_refreshed_with_update) {
+  for (int boz = 0; boz <= 1; boz++) {
+    Fix f;
+    FixOpt o;
+    if (skip_if_no_tools(f, fix_make(f, o))) return;
+    char ext[1024], src[1024], sums[1024];
+    path_join(ext, sizeof ext, f.inst, "tulpar-ext");
+    CHECK(kit_tree(ext, "v0.1.0", "eski"));
+    path_join(src, sizeof src, f.base, "kit-kaynak");
+    // boz=1: Release'in kiti BASKA surumun (v0.1.0) kiti -> ret, kurulum agaci ayni.
+    CHECK(kit_tree(src, boz ? "v0.1.0" : "v0.2.0", "yeni"));
+    path_join(sums, sizeof sums, f.rel, "tulpar-engine-v0.2.0-SHA256SUMS.txt");
+    CHECK(kit_archive(src, f.rel, sums));
+    const Snap once = snapshot(f.inst);
+    Run r;
+    CHECK(r.init(f));
+    const UpdState s = r.to_staged();
+    if (boz) {
+      std::printf("    baska surumlu kit: %s / %s\n", upd_state_name(s), r.u.reason());
+      CHECK(s == UpdState::Failed && contains(r.u.reason(), "Android kiti reddedildi"));
+      CHECK(snap_eq(once, snapshot(f.inst)));
+      CHECK(kit_is(f.inst, "eski"));
+    } else {
+      if (s != UpdState::Staged) std::printf("    durum: %s / %s\n", upd_state_name(s), r.u.reason());
+      CHECK(s == UpdState::Staged && r.u.plan_summary().android_kit && !r.u.android_kit_only());
+      char err[256];
+      CHECK(r.u.install(err, sizeof err));
+      CHECK(kit_is(f.inst, "yeni") && file_is(f.inst, "tulpar-ext/android/SURUM", "Tulpar Engine v0.2.0\n"));
+      CHECK(file_is(f.inst, "OKUBENI.md", kNewReadme));
+      char bak[1024];
+      path_join(bak, sizeof bak, f.inst, ".guncelleme/yedek-v0.1.0/tulpar-ext-android");
+      CHECK(file_is(bak, "SURUM", "Tulpar Engine v0.1.0\n")); // eski kit yedekte (cleanup siler)
+    }
+    CHECK(platform::fs_remove_tree(f.base));
+  }
+}

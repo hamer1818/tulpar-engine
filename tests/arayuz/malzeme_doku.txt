@@ -1,0 +1,16 @@
+# H4 (tools/arayuz_kapi.sh, --size 1600x900): kupun Albedo Dokusu secicisinden deneme dokusu (Dama) sec, Ctrl+S. Kabuk
+# denetler: sahnede `doku "dokular/dama.png"` + `malzeme_doku 0 ...`, PNG projede, engine_sahnec dokuyu okuyup gomuyor;
+# malzeme_doku_yeniden.txt ile acilip kaydedilince sahne BAYT-ESIT. Eskiden doku secimi yalniz editor bellegindeydi.
+tikla "kup" pencere=Sahne
+kaydir 1400 600 -10
+bekle 3
+dogrula_metin "Albedo Dokusu"
+# Secicinin kutusu (Albedo Dokusu satiri, 1600x900 duzeninde).
+tikla 1490 560
+bekle 3
+tikla "Deneme: Dama Tahtası"
+bekle 3
+dogrula_metin "dokular/dama.png"
+tus Ctrl+S
+dogrula_metin "kaydedildi: a.sahne"
+cik

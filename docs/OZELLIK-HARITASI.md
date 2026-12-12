@@ -3,7 +3,7 @@
 
 Bu sayfa motorun **bütün özelliklerinin** aranabilir haritasıdır: bir şey nerede, hangi köprü fonksiyonu, hangi editör komutu, hangi test, hangi belge. Kaynaktan üretilir (eskirse `tools/ozellik_haritasi.py --denetle` kırmızı döner). Hızlı arama: `python3 tools/ozellik_haritasi.py --ara <kelime>` ya da bu dosyada grep.
 
-**Sayılar:** köprü 455 fonksiyon · 925 `ENGINE_TEST` · ~32 editör komutu.
+**Sayılar:** köprü 470 fonksiyon · 962 `ENGINE_TEST` · ~32 editör komutu.
 
 ## 0. Zihin haritası (üst düzey)
 
@@ -49,7 +49,7 @@ mindmap
       prefab
     Köprü L6
       TulparLang C ABI
-      455 fonksiyon
+      470 fonksiyon
       Android / masaüstü host
     Editör
       panel + gizmo
@@ -151,7 +151,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `core/profiler/profiler.hpp` — Profiler (Faz 0'da yazilir, sonra degil: "olcemedigin seyi
 - `core/reflect/reflect.hpp` — Core reflection interface placeholder - see content/reflect.hpp for SceneEntity reflection
 
-### rhi — L2 (17 dosya, 4094 satır)
+### rhi — L2 (17 dosya, 4099 satır)
 
 - `rhi/command_pools.cpp` — 
 - `rhi/command_pools.hpp` — thread basina komut havuzu (plan L2: "command buffer'lar paralel
@@ -171,7 +171,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `rhi/vk_api.cpp` — 
 - `rhi/vk_api.hpp` — Vulkan yukleyici. Loader (libvulkan) DLOPEN ile: link zamani
 
-### renderer — L3 (36 dosya, 10391 satır)
+### renderer — L3 (36 dosya, 10542 satır)
 
 - `renderer/cluster.cpp` — 
 - `renderer/cluster.hpp` — kumelenmis (clustered) isik atamasi, CPU tarafinda.
@@ -210,7 +210,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `renderer/vt_cache.hpp` — SANAL DOKU (VT) SAYFA ONBELLEGI (Faz 6 "Acik: virtual texture", ilk dilim: 2026-11-23).
 - `renderer/wboit_pass.hpp` — WBOIT (Weighted Blended Order-Independent Transparency) & Hareket Vektorleri.
 
-### audio — L3 (12 dosya, 2161 satır)
+### audio — L3 (12 dosya, 2253 satır)
 
 - `audio/clip.cpp` — 
 - `audio/clip.hpp` — klip yukleme: WAV/FLAC/MP3 (miniaudio decoder) -> PCM float Arena'da,
@@ -225,7 +225,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `audio/particle_audio.hpp` — Fiziksel Partikul Sonifikasyonu (Kinetic Particle Sonification).
 - `audio/spatial.hpp` — uzamsal ses: dinleyici bazi, mesafe sonumu, sabit-guc panlama ve
 
-### sim — L4 (55 dosya, 7141 satır)
+### sim — L4 (55 dosya, 7203 satır)
 
 - `sim/ability_system.cpp` — 
 - `sim/ability_system.hpp` — 
@@ -283,7 +283,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `sim/timers.hpp` — Zamanlayici: "N tick sonra su islevi cagir" (tek atislik
 - `sim/voxel_smoke.hpp` — CS2 Tarzi Duyarli Voksel Dumani (Responsive Eulerian-Lagrangian Voxel Smoke).
 
-### content — L6 (76 dosya, 18977 satır)
+### content — L6 (78 dosya, 19947 satır)
 
 - `content/clod_format.cpp` — 
 - `content/clod_format.hpp` — .clod dosya formati: CEVRIMDISI firinlanmis surekli LOD verisi.
@@ -349,6 +349,8 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `content/scene_runtime.hpp` — Derlenmis sahnenin (SceneBlobView) runtime tuketicisi:
 - `content/terrain.cpp` — 
 - `content/terrain.hpp` — Prosedurel terrain: yukseklik haritasi uretimi + orneklemesi
+- `content/terrain_sculpt.cpp` — 
+- `content/terrain_sculpt.hpp` — Arazi yontma yan dosyasi (`<sahne>.yontma`, YAPILACAKLAR H3, Tuzaklar 8fa).
 - `content/text_shape.cpp` — 
 - `content/text_shape.hpp` — METIN SHAPING (2026-11-23): UTF-8 -> GORSEL SIRADA glif dizisi (kb_text_shape, OpenType GSUB/GPOS +
 - `content/usdc.cpp` — İkili USD (crate) -> USDA metni. Biçim ve gerekçe: content/usdc.hpp.
@@ -362,7 +364,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `content/wind.cpp` — 
 - `content/wind.hpp` — Prosedurel ruzgar alani (500 madde listesi #472 "Wind
 
-### app — L6 (79 dosya, 39618 satır)
+### app — L6 (81 dosya, 40695 satır)
 
 - `app/android_main.cpp` — Android NativeActivity host (native_app_glue). Iki kip, sistem
 - `app/baslatici_win.cpp` — Windows baslaticisi "Tulpar Editor.exe" (docs/EDITOR-UYGULAMA-PLANI.md U7b).
@@ -421,6 +423,8 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `app/editor_props.cpp` — 
 - `app/editor_props.hpp` — editor_props: nesne OZELLIKLERI denetcisi (E5).
 - `app/editor_rewind.hpp` — editorde oynatmayi GERI SARMA (DURUM §6.1 madde 2, 2026-11-04).
+- `app/editor_sculpt.cpp` — 
+- `app/editor_sculpt.hpp` — Arazi yontmasinin SURUM havuzu (E12, 2026-12-04). Eskiden firca darbeleri ve damgalar varligin yontma yuvasini
 - `app/editor_surucu.cpp` — Arayuz surucusu (editor_surucu.hpp, docs/ARAYUZ-SURUCUSU.md).
 - `app/editor_surucu.hpp` — Arayuz surucusu (tam otomasyon arayuz testi): penceresiz editoru bir betikle ya da
 - `app/editor_tercih.cpp` — Tercihler penceresi (editor_tercih.hpp).
@@ -444,7 +448,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `app/virtual_stick.cpp` — 
 - `app/virtual_stick.hpp` — sanal joystick: ekranin sol yarisi hareket cubugu (dokunulan
 
-### bridge — L6 (11 dosya, 11019 satır)
+### bridge — L6 (11 dosya, 11375 satır)
 
 - `bridge/android_host.cpp` — Android NativeActivity host: Tulpar oyununun (libtulpargame.so)
 - `bridge/android_lifecycle.hpp` — Android yasam dongusu: native_app_glue komutlarinin adlari.
@@ -458,13 +462,15 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `bridge/tulpar_kopru.cpp` — TulparLang yerel eklenti yapistiricisi (bkz. tulpar_kopru.h).
 - `bridge/tulpar_kopru.h` — TulparLang yerel eklenti yapistiricisi (K303, 2026-10-02).
 
-### tools — L7 (75 dosya, 17639 satır)
+### tools — L7 (77 dosya, 18157 satır)
 
 - `tools/android_adb_hazir.sh` — Tulpar Engine — adb cihazi HAZIR mi? (tools/android_*.sh kaynak olarak okur: `. android_adb_hazir.sh`)
 - `tools/android_google.py` — Tulpar Engine — Android yerli "Google ile giris" paketi (KOPRU §16) + motorun Java bilesenleri.
 - `tools/android_iki_oturum.sh` — Android: AYNI SURECTE ikinci (ve N.) motor oturumu (Tuzaklar 8ct).
 - `tools/android_kanca_olcumu.sh` — Android: betik kancasi dagitiminin CIHAZDAKI maliyeti (Geri bildirim #14).
 - `tools/android_kayit_dis.sh` — Android: kayit dosyasi adb ile okunup yazilabiliyor mu (Geri bildirim #19).
+- `tools/android_kiti_link_kapisi.sh` — Android kiti LINK KAPISI (A7, 2026-12-12): yayinlanacak kit kurulu bir motorda gercekten APK
+- `tools/android_kiti_paketle.sh` — Android kiti paketleyici: tulpar-engine-android-kit.tar.gz (surum varligi, A7, 2026-12-12).
 - `tools/android_run.sh` — Tulpar Engine — telefonda kosum (adb). NDK ile derler, NativeActivity APK'sini
 - `tools/android_yasam_dongusu.sh` — Android yasam dongusu kapisi (Geri bildirim #18, #8, #9, #17). Fiziksel cihazda / emulatorde.
 - `tools/arayuz.py` — Arayuz surucusu istemcisi (docs/ARAYUZ-SURUCUSU.md): penceresiz editoru CANLI surer.
@@ -538,7 +544,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 
 ## 2. Köprü API (TulparLang ↔ motor)
 
-Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x` önüne `t` konmuş hali, Tulpar yüzü Türkçe `motor_ac`... + İngilizce ikiz). Tek kaynak: `tools/gen_engine_bindings.py` `SPEC`. Toplam **447** fonksiyon. Sözleşme: `docs/KOPRU.md`.
+Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x` önüne `t` konmuş hali, Tulpar yüzü Türkçe `motor_ac`... + İngilizce ikiz). Tek kaynak: `tools/gen_engine_bindings.py` `SPEC`. Toplam **462** fonksiyon. Sözleşme: `docs/KOPRU.md`.
 
 ### yasam dongusu (37)
 
@@ -580,7 +586,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `eng_warning_count()` → int — UYARI sayisi (pencere yok -> headless, font bulunamadi...).
 - `eng_log_truncated()` → int — 1024 bayti asip kesilen log satiri sayisi (satir \" ...[kesildi +N bayt]\" ile biter). 0…
 
-### dunya / kamera (30)
+### dunya / kamera (37)
 
 - `eng_bloom(enable:flag, threshold:num, intensity:num)` → void — Parlama (bloom): eng_init'ten ONCE acilir (ic HDR hedefi kurulur). Esik DOGRUSAL parlakli…
 - `eng_scene_dim(f:num)` → void — Sahne karartma 0..1 (1 normal): 3B sahne koyulur, arayuz karartilmaz. Parlama aciksa birl…
@@ -601,6 +607,13 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `eng_camera_fov_get()` → float — Dikey gorus acisi (derece).
 - `eng_camera_mirror(on:flag)` → bool — Yatay kamera aynasi: 3B sahne ekranda soldan saga cevrilir (HUD/metin cevrilmez); ekran i…
 - `eng_camera_mirror_get()` → bool — Kamera aynasi acik mi.
+- `eng_wind(x:num, z:num)` → bool — Sahnenin ruzgarini (x,z) dunya noktasinda hesaplar (parcaciklari surukleyen alanin aynisi…
+- `eng_wind_x()` → float — Son eng_wind sonucunun x bileseni (m/s).
+- `eng_wind_z()` → float — Son eng_wind sonucunun z bileseni (m/s).
+- `eng_particle_burst(i:int, count:int)` → int — Sahne varliginin parcacik yayicisindan count (1..havuz) parcacigi BIR ANDA dogurur (varli…
+- `eng_particle_burst_at(i:int, count:int, x:num, y:num, z:num)` → int — eng_particle_burst gibi, ama (x,y,z) dunya noktasinda (vurulan yer, patlama noktasi).
+- `eng_particle_rate(i:int, rate:num)` → bool — Yayicinin surekli yayma hizini (parcacik/sn) ezer: 0 sustur, <0 sahnedeki degere don. Sah…
+- `eng_particle_alive()` → int — Canli parcacik sayisi (sahne + betik, tek havuz).
 - `eng_screen_ray(sx:num, sy:num)` → bool — Ekran noktasindan (eng_width/eng_height pikseli = dokunma/fare koordinati, sol ust 0,0) d…
 - `eng_screen_ray_ox()` → float — Son ekran isininin baslangici x (kamera gozu).
 - `eng_screen_ray_oy()` → float — Son ekran isininin baslangici y.
@@ -623,7 +636,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `eng_scene_z(i:int)` → float — Sahne varliginin z'si.
 - `eng_scene_name(i:int)` → str — Sahne varliginin adi.
 
-### nesne ozellikleri (E4): editorde varliga verilen, betigin v… (34)
+### nesne ozellikleri (E4): editorde varliga verilen, betigin v… (36)
 
 - `eng_scene_prop_px()` → float — Son eng_scene_prop_point sonucunun x'i (dunya).
 - `eng_scene_prop_py()` → float — Son eng_scene_prop_point sonucunun y'si (dunya).
@@ -636,6 +649,8 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `eng_scene_is_dynamic(i:int)` → bool — Sahne varliginin govdesi dinamik mi (kuvvet uygulanabilir mi).
 - `eng_scene_set_visible(i:int, visible:flag)` → bool — Sahne varligini gizle/goster: gizli varlik cizilmez, isigi eklenmez, govdesi fizik dunyas…
 - `eng_scene_visible(i:int)` → bool — Sahne varligi gorunur mu.
+- `eng_scene_set_drawn(i:int, drawn:flag)` → bool — Yalniz cizimi ac/kapa: cizilmeyen varligin govdesi fizikte KALIR (carpisir, isin gorur),…
+- `eng_scene_drawn(i:int)` → bool — Sahne varligi ciziliyor mu (eng_scene_set_drawn).
 - `eng_scene_animator_trigger(i:int, name:str)` → bool — Sahne varliginin animatorune (.sahne `animator`, editorde Animasyon karti) TETIK gonderir…
 - `eng_scene_animator_param(i:int, name:str, v:num)` → bool — Sahne varliginin animator SAYI parametresini ayarlar. hiz/dikey hareketten her adim yenid…
 - `eng_scene_animator_state(i:int)` → str — Sahne varliginin animatorunun gecerli durum adi (\"\" = animator yok).
@@ -670,7 +685,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `eng_kinematic_move(id:int, x:num, y:num, z:num)` → void — Kinematik govdeyi hedefe surur: bu karenin sim adimlarinda varir, hiz turetilir (itme dog…
 - `eng_is_kinematic(id:int)` → bool — Varlik kinematik govde mi.
 
-### Carpisma gruplari (Geri bildirim #25): takim mermisi kendi… (54)
+### Carpisma gruplari (Geri bildirim #25): takim mermisi kendi… (55)
 
 - `eng_collision_group(id:int, group:int)` → bool — Govdeyi carpisma grubuna (0..15) alir; grup 0 varsayilan (grup atanmamis her sey: sahne,…
 - `eng_collision_group_of(id:int)` → int — Varligin carpisma grubu (0 varsayilan).
@@ -719,6 +734,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `eng_set_color(id:int, color:color)` → void — Varlik rengi.
 - `eng_set_scale(id:int, scale:num)` → void — Gorsel olcek (fizik govdesi degismez).
 - `eng_set_yaw(id:int, yaw_deg:num)` → void — Y ekseni donusu (derece); dinamik govdede sim ezer.
+- `eng_set_mirror(id:int, on:flag)` → void — Gorsel yatay ayna: model kendi X ekseninde cevrik cizilir (yan bakista yuz kameraya donuk…
 - `eng_vx(id:int)` → float — Hiz x.
 - `eng_vy(id:int)` → float — Hiz y.
 - `eng_vz(id:int)` → float — Hiz z.
@@ -784,7 +800,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `eng_mouse_y()` → float — Fare y (masaustu).
 - `eng_mouse_down(button:int)` → bool — Fare tusu basili mi (0 sol, 1 sag, 2 orta).
 
-### HUD (35)
+### HUD (37)
 
 - `eng_text(s:str, x:num, y:num, scale:num, color:color)` → void — Ekrana metin (kare icinde cagir; font yoksa sessizce atlanir, logda uyari).
 - `eng_rect(x:num, y:num, w:num, h:num, color:color)` → void — Ekrana duz dikdortgen (kare icinde cagir).
@@ -797,6 +813,8 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `eng_image_grid(img:int, cell_w:int, cell_h:int, pad:int)` → int — ATLAS: resmi cell_w x cell_h piksellik hucrelere boler (numara soldan saga, yukaridan asa…
 - `eng_image_dither(img:int, on:flag)` → bool — Resmin HARMANLI cizimlerinde alfa titretmesi (+-0.5/255, ekran pikseline bagli gurultu):…
 - `eng_image_cell(img:int, index:int, x:num, y:num, w:num, h:num, color:color)` → void — ATLAS hucresini (eng_image_grid) kutuya cizer. Izgara yoksa ya da numara disariysa HATA,…
+- `eng_image_rot(img:int, x:num, y:num, w:num, h:num, angle_deg:num, pivot_u:num, pivot_v:num, flip:int, color:color)` → void — Resmi DONDUREREK / AYNALAYARAK cizer: aci derece (ekranda saat yonu), pivot kutuya goreli…
+- `eng_image_cell_rot(img:int, index:int, x:num, y:num, w:num, h:num, angle_deg:num, pivot_u:num, pivot_v:num, flip:int, color:color)` → void — ATLAS hucresini donme / pivot / ayna ile cizer (eng_image_rot kurallari; sola yuruyen kar…
 - `eng_ui_clip(x:num, y:num, w:num, h:num)` → void — KIRPMA ac: sonraki HUD cizimleri (dikdortgen, yazi, resim, 9 dilim, widget) bu kutuya kes…
 - `eng_ui_clip_end()` → void — KIRPMA kapat (son acilan). Acik kirpma yokken HATA.
 - `eng_ui_clip_stat(which:int)` → int — Son karenin kirpma sayaci: 0 tamamen kirpilip uretilmeyen dortgen, 1 kesilerek kuculen do…
@@ -822,7 +840,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `eng_text_table_load()` → bool — Eklenen metinlerin gliflerinden SHAPING'LI fontu kurar (OpenType bitisik bicimler, sagdan…
 - `eng_text_shaped_stat(which:int)` → int — Shaping sayaci: 0 shaping'le cizilen metin, 1 tablo yuklu iken eski fonta dusen metin, 2…
 
-### ses (15)
+### ses (16)
 
 - `eng_audio_open(rate:int, channels:int)` → bool — Ses cihazini acar (0,0 = varsayilan 48 kHz stereo). Acilamazsa false: oyun sessiz devam e…
 - `eng_audio_close()` → void — Ses cihazini kapatir (calan sesler durur).
@@ -839,6 +857,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `eng_music_slot_load(slot:int, path:str)` → int — Muzik YUVASINA (varsayilan 0..1; ses acilirken 2 x 64 s sabit tampon, sayi/sure eng_music…
 - `eng_music_slot_clip(slot:int)` → int — Muzik yuvasinin SABIT klip tutamaci (eng_audio_play / eng_audio_gain ile kullanilir); yuv…
 - `eng_audio_gain(voice:int, gain:num)` → void — Calan TEK sesin seviyesi (0..4, ana seviyeyle carpilir); karistirici blok boyunca rampala…
+- `eng_audio_pitch(voice:int, pitch:num)` → void — Calan TEK sesin perdesi (calma hizi orani): 2 bir oktav ince ve iki kat kisa, 0.5 kalin v…
 
 ### 3B ses (2026-11-04): karistiricinin uzamsal yolu koprude. D… (9)
 
@@ -852,7 +871,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `eng_audio_clipped()` → int — Ses cihazi acildigindan beri karistiricinin +-1'de SERT kestigi ornek sayisi (0 olmali; d…
 - `eng_audio_peak_max()` → float — Acilistan beri kirpmadan ONCEKI en buyuk ornek (birikimli tepe).
 
-### sorgular: isin testi + yakinlik (savas/yapay zeka; callback… (13)
+### sorgular: isin testi + yakinlik (savas/yapay zeka; callback… (15)
 
 - `eng_raycast(ox:num, oy:num, oz:num, dx:num, dy:num, dz:num, max_dist:num, skip_id:int)` → float — Isin testi: (ox,oy,oz)'dan (dx,dy,dz) yonune en cok max_dist. Donus: carpma mesafesi, -1…
 - `eng_ray_x()` → float — Son isin testinin carpma noktasi x.
@@ -863,6 +882,8 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `eng_ray_nz()` → float — Son carpmanin yuzey normali z.
 - `eng_ray_id()` → int — Son isinin carptigi KOPRU varliginin id'si (0 = kopru varligi degil).
 - `eng_ray_scene()` → int — Son isinin carptigi SAHNE varliginin dizini (-1 = sahne govdesi degil).
+- `eng_sphere_cast(ox:num, oy:num, oz:num, dx:num, dy:num, dz:num, radius:num, max_dist:num, skip_id:int)` → float — SUPURME: radius yaricapli kure (ox,oy,oz)'dan (dx,dy,dz) yonune en cok max_dist kayar. Do…
+- `eng_box_cast(ox:num, oy:num, oz:num, dx:num, dy:num, dz:num, hx:num, hy:num, hz:num, yaw_deg:num, max_dist:num, skip_id:int)` → float — SUPURME: yari kenarlari (hx,hy,hz), Y ekseninde yaw_deg donuk kutu (ox,oy,oz)'dan (dx,dy,…
 - `eng_overlap(x:num, y:num, z:num, radius:num, skip_id:int)` → int — Kure sorgusu: merkeze radius icindeki kopru varliklari, YAKINDAN UZAGA sirali. Donus: son…
 - `eng_overlap_id(i:int)` → int — Son kure sorgusunun i. sonucunun varlik id'si.
 - `eng_overlap_dist(i:int)` → float — Son kure sorgusunun i. sonucunun merkeze uzakligi.
@@ -1127,6 +1148,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `app/editor_onizleme.cpp` — 
 - `app/editor_overlay.cpp` — 
 - `app/editor_props.cpp` — 
+- `app/editor_sculpt.cpp` — 
 - `app/editor_surucu.cpp` — Arayuz surucusu (editor_surucu.hpp, docs/ARAYUZ-SURUCUSU.md).
 - `app/editor_tercih.cpp` — Tercihler penceresi (editor_tercih.hpp).
 - `app/editor_tur.cpp` — Ilk acilis turu (editor_tur.hpp).
@@ -1139,24 +1161,24 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 
 ## 4. Testler ve kapılar
 
-`./yapi/engine_tests [alt dize]` — adın ALT DİZE eşleşmesi. Toplam **925** `ENGINE_TEST` (koşan sayı için özet satırı: `M atlandi`'yı oku). Yeni test dosyası `CMakeLists.txt` `ENGINE_TEST_SOURCES`'a ELLE eklenir.
+`./yapi/engine_tests [alt dize]` — adın ALT DİZE eşleşmesi. Toplam **962** `ENGINE_TEST` (koşan sayı için özet satırı: `M atlandi`'yı oku). Yeni test dosyası `CMakeLists.txt` `ENGINE_TEST_SOURCES`'a ELLE eklenir.
 
 ### Ad önekine göre (öne göre süz: `engine_tests <önek>`)
 
-- `editor` — 140
-- `bridge` — 73
-- `scene` — 48
-- `renderer` — 41
+- `editor` — 146
+- `bridge` — 77
+- `scene` — 61
+- `renderer` — 42
 - `content` — 31
-- `updater` — 20
+- `updater` — 24
+- `audio` — 19
 - `render` — 18
-- `audio` — 16
+- `physics` — 17
 - `cluster` — 16
-- `physics` — 16
 - `math` — 14
 - `model` — 14
+- `particles` — 14
 - `fixed` — 13
-- `particles` — 13
 - `vsm` — 12
 - `import` — 11
 - `animator` — 10
@@ -1173,6 +1195,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `behavior` — 7
 - `device` — 7
 - `frame` — 7
+- `prefab` — 7
 - `shaping` — 7
 - `timer` — 7
 - `anim` — 6
@@ -1181,7 +1204,6 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `gi` — 6
 - `meshlet` — 6
 - `morph` — 6
-- `prefab` — 6
 - `rng` — 6
 - `spatial` — 6
 - `value` — 6
@@ -1214,6 +1236,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `rollback` — 4
 - `sph` — 4
 - `voxel` — 4
+- `wind` — 4
 - `crash` — 3
 - `debug` — 3
 - `dense` — 3
@@ -1230,7 +1253,6 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `splat` — 3
 - `surucu` — 3
 - `vk` — 3
-- `wind` — 3
 - `alloc` — 2
 - `build` — 2
 - `dithered` — 2
@@ -1244,6 +1266,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `particle` — 2
 - `perf` — 2
 - `sim` — 2
+- `terrain` — 2
 - `thermal` — 2
 - `usd` — 2
 - `yardim` — 2
@@ -1279,10 +1302,10 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `tests/test_animation.cpp` — 6 test
 - `tests/test_animator.cpp` — 8 test
 - `tests/test_anticheat.cpp` — 4 test
-- `tests/test_audio.cpp` — 15 test
+- `tests/test_audio.cpp` — 18 test
 - `tests/test_behavior_tree.cpp` — 7 test
 - `tests/test_boids.cpp` — 1 test
-- `tests/test_bridge.cpp` — 52 test
+- `tests/test_bridge.cpp` — 56 test
 - `tests/test_bridge_log.cpp` — 1 test
 - `tests/test_bridge_net.cpp` — 11 test
 - `tests/test_bridge_para.cpp` — 3 test
@@ -1313,17 +1336,19 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `tests/test_editor_console.cpp` — 8 test
 - `tests/test_editor_dil.cpp` — 4 test
 - `tests/test_editor_fabrika.cpp` — 5 test
-- `tests/test_editor_files.cpp` — 13 test
+- `tests/test_editor_files.cpp` — 14 test
 - `tests/test_editor_game.cpp` — 7 test
 - `tests/test_editor_masaustu.cpp` — 2 test
 - `tests/test_editor_multiedit.cpp` — 9 test
 - `tests/test_editor_onizleme.cpp` — 4 test
 - `tests/test_editor_overlay.cpp` — 12 test
 - `tests/test_editor_props.cpp` — 12 test
+- `tests/test_editor_sculpt.cpp` — 2 test
 - `tests/test_editor_surucu.cpp` — 3 test
+- `tests/test_editor_textures.cpp` — 2 test
 - `tests/test_editor_update.cpp` — 9 test
 - `tests/test_editor_ux.cpp` — 6 test
-- `tests/test_editor_widgets.cpp` — 17 test
+- `tests/test_editor_widgets.cpp` — 18 test
 - `tests/test_editor_yardim.cpp` — 4 test
 - `tests/test_event_bus.cpp` — 1 test
 - `tests/test_fiber.cpp` — 1 test
@@ -1349,6 +1374,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `tests/test_lighting_pipeline.cpp` — 5 test
 - `tests/test_lockstep.cpp` — 3 test
 - `tests/test_lod_select.cpp` — 3 test
+- `tests/test_material_textures.cpp` — 5 test
 - `tests/test_math.cpp` — 14 test
 - `tests/test_memory.cpp` — 6 test
 - `tests/test_mesh_import.cpp` — 10 test
@@ -1364,9 +1390,10 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `tests/test_npc_motivation.cpp` — 1 test
 - `tests/test_occlusion.cpp` — 4 test
 - `tests/test_pack.cpp` — 6 test
+- `tests/test_particle_script.cpp` — 2 test
 - `tests/test_particles.cpp` — 25 test
 - `tests/test_perf_hint.cpp` — 2 test
-- `tests/test_physics.cpp` — 17 test
+- `tests/test_physics.cpp` — 18 test
 - `tests/test_poly.cpp` — 9 test
 - `tests/test_prefab.cpp` — 6 test
 - `tests/test_process.cpp` — 8 test
@@ -1375,30 +1402,32 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `tests/test_random.cpp` — 6 test
 - `tests/test_reflect.cpp` — 4 test
 - `tests/test_render_graph.cpp` — 23 test
-- `tests/test_renderer.cpp` — 28 test
+- `tests/test_renderer.cpp` — 29 test
 - `tests/test_replay.cpp` — 5 test
 - `tests/test_rhi.cpp` — 9 test
 - `tests/test_rollback.cpp` — 4 test
 - `tests/test_scene.cpp` — 25 test
 - `tests/test_scene_animators.cpp` — 18 test
-- `tests/test_scene_blob.cpp` — 29 test
+- `tests/test_scene_blob.cpp` — 30 test
 - `tests/test_scene_faz2.cpp` — 1 test
 - `tests/test_sha256.cpp` — 5 test
 - `tests/test_sim.cpp` — 6 test
 - `tests/test_spatial_hash.cpp` — 6 test
 - `tests/test_state_machine.cpp` — 1 test
+- `tests/test_surface_material.cpp` — 3 test
 - `tests/test_temporal.cpp` — 5 test
 - `tests/test_terrain.cpp` — 5 test
+- `tests/test_terrain_sculpt.cpp` — 4 test
 - `tests/test_text_shape.cpp` — 8 test
 - `tests/test_thermal.cpp` — 2 test
 - `tests/test_timers.cpp` — 13 test
-- `tests/test_updater.cpp` — 20 test
+- `tests/test_updater.cpp` — 24 test
 - `tests/test_vk_steady.cpp` — 4 test
 - `tests/test_voxel.cpp` — 4 test
 - `tests/test_vsm.cpp` — 12 test
 - `tests/test_vt.cpp` — 6 test
 - `tests/test_water_wave.cpp` — 4 test
-- `tests/test_wind.cpp` — 3 test
+- `tests/test_wind.cpp` — 6 test
 
 ## 5. Araçlar ve kapılar (`tools/`)
 
@@ -1407,6 +1436,8 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `tools/android_iki_oturum.sh` — Android: AYNI SURECTE ikinci (ve N.) motor oturumu (Tuzaklar 8ct).
 - `tools/android_kanca_olcumu.sh` — Android: betik kancasi dagitiminin CIHAZDAKI maliyeti (Geri bildirim #14).
 - `tools/android_kayit_dis.sh` — Android: kayit dosyasi adb ile okunup yazilabiliyor mu (Geri bildirim #19).
+- `tools/android_kiti_link_kapisi.sh` — Android kiti LINK KAPISI (A7, 2026-12-12): yayinlanacak kit kurulu bir motorda gercekten APK
+- `tools/android_kiti_paketle.sh` — Android kiti paketleyici: tulpar-engine-android-kit.tar.gz (surum varligi, A7, 2026-12-12).
 - `tools/android_run.sh` — Tulpar Engine — telefonda kosum (adb). NDK ile derler, NativeActivity APK'sini
 - `tools/android_yasam_dongusu.sh` — Android yasam dongusu kapisi (Geri bildirim #18, #8, #9, #17). Fiziksel cihazda / emulatorde.
 - `tools/arayuz.py` — Arayuz surucusu istemcisi (docs/ARAYUZ-SURUCUSU.md): penceresiz editoru CANLI surer.
@@ -1505,6 +1536,7 @@ Kurulum/paketleme: `tools/kurulum/*` (AppImage, Inno Setup), ortak oyun kiti: `t
 - `docs/MINDMAP.md` — Tulpar Engine — Yeni Motor Çekirdeği (2026-09-14 →)
 - `docs/MODEL-ANIMASYON-PLANI.md` — Model, poligon ve animasyon planı
 - `docs/MODEL-REHBERI.md` — Model rehberi — dışarıdan karakter ve eşya getirmek
+- `docs/MOTOR_DURUM_VE_BOSLUK_ANALIZI.md` — Tulpar Engine — mevcut durum ve mobil oyun motoru boşluk analizi
 - `docs/OYUN_GERI_BILDIRIM.md` — Oyun geri bildirimi — "Küpler ile Kürelerin Savaşı"
 - `docs/PARTIKUL_VE_VFX_MIMARISI.md` — TULPARENGINE — PARTİKÜL VE VFX SİSTEMİ MİMARİSİ
 - `docs/PLAN.md` — Tulpar Engine — Mimari ve Teknoloji Planı
@@ -1513,6 +1545,7 @@ Kurulum/paketleme: `tools/kurulum/*` (AppImage, Inno Setup), ortak oyun kiti: `t
 - `docs/TUZAKLAR.md` — Tuzaklar — Tulpar Engine
 - `docs/USTA-PLAN-BOSLUK.md` — Usta Plan — boşluk taraması
 - `docs/VIZYON.md` — Tulpar Engine — Vizyon: AAA Seviye Mobil Motor (2026 durumuna göre)
+- `docs/YAPILACAKLAR.md` — Yapılacaklar — tek liste
 
 ## 7. Tuzaklar dizini (`docs/TUZAKLAR.md`)
 
@@ -1672,6 +1705,16 @@ Kaynak yorumları buraya "Tuzaklar 8l" diye atıf yapar. Bir şey kırıldığı
 - **8ev** — Sabit `/tmp` ve kayıp cihazdan sonra devam eden ölçüm — iki ayrı "koşmuş gibi görünme"
 - **8ew** — Testin kendi sunucusu SIGPIPE ile bütün koşumu öldürür — özet satırı hiç basılmaz
 - **8ex** — `alloc_array_zeroed` kurucu çalıştırmaz — üye varsayılanı (`= ~0u`) sessizce 0 olur
+- **8ey** — Atlama gerekçesi ortam gibi görünen kod hatası — Windows'ta hiçbir ses arka ucu derlenmiyordu
+- **8ez** — Kaydedilen ama oyunda olmayan bileşen — editör söylemiyordu, kapı bilerek saymıyordu
+- **8fa** — Varlık indeksine bağlı editör verisi — arazi yontması kaydedilmiyor, başka araziye geçiyordu
+- **8fb** — Editör önizlemesi "kayıt" gibi görünüyordu — malzeme dokuları sahneye hiç girmiyordu
+- **8fc** — Kapı birleşmemiş bir daldan derlenmiş ikiliyle "iyileşme" ölçtü — boşluk kapandı sanıldı
+- **8fd** — Dünya ayarları kapının dışındaydı — sis editörde "vardı", oyunda hiç yoktu
+- **8fe** — Malzeme kartı arazide "çalışıyordu" — oyun tür başına sabit malzeme çiziyordu, renk dosyaya bile yazılmıyordu
+- **8ff** — Muafiyet bayatladı, kapı susmaya devam etti
+- **8fg** — Geçmişe giren yuva yerinde değişiyordu — ve fırça kamerayı yontuyordu
+- **8fh** — Döndürülmüş dörtgen, eksen hizalı kutu varsayımıyla sıralanıyordu (önlendi)
 
 ## 8. Ortam değişkenleri (`TULPAR_*`)
 
@@ -1739,6 +1782,7 @@ Hangi dizinde geçtiği yanında; anlamı için ilgili dosyada/`CLAUDE.md`'de ar
 - `TULPAR_ENGINE_RAPOR` — bridge, tools
 - `TULPAR_ENGINE_SAVE` — bridge, tools
 - `TULPAR_ENGINE_SCENE` — app
+- `TULPAR_ENGINE_SDF_TEXT` — bridge, tests
 - `TULPAR_ENGINE_TEST_AUDIBLE` — tests
 - `TULPAR_ENGINE_VK_VALIDATION` — app, bridge
 - `TULPAR_ENGINE_VRS` — bridge
@@ -1747,6 +1791,7 @@ Hangi dizinde geçtiği yanında; anlamı için ilgili dosyada/`CLAUDE.md`'de ar
 - `TULPAR_GIZMO_SONDA` — app
 - `TULPAR_GUNCELLEME` — app
 - `TULPAR_GUNCELLEME_DIZIN` — app, tests
+- `TULPAR_GUNCELLEME_INDIRME` — app
 - `TULPAR_GUNCELLEME_SURUM` — app, tests
 - `TULPAR_GUNCELLEME_URL` — app, tests
 - `TULPAR_HTTPS_ONLINE` — tests
@@ -1819,10 +1864,12 @@ Kapasiteler init'te alınır; dolunca geçersiz handle döner ve SAYILIR (sessiz
 - `content/particle_meshlet.hpp`: `kParticleMeshletSize`=64
 - `content/poly.hpp`: `kPolyMaxPoints`=32, `kPolyMaxHolePoints`=16, `kPolyMaxHoles`=4, `kPolyMaxTris`=4, `kPolyMaxPartVerts`=3
 - `content/primitives.hpp`: `kPrimitiveSlotCount`=25
-- `content/scene.hpp`: `kSceneMaxEntities`=256, `kSceneMaxAssets`=64, `kSceneNameLen`=32, `kScenePathLen`=128, `kSceneScriptLen`=128, `kSceneMaxDepth`=16, `kSceneMaxProps`=16, `kScenePolyMaxPoints`=32, `kScenePropNameLen`=24
+- `content/scene.hpp`: `kSceneMaxEntities`=256, `kSceneMaxAssets`=64, `kSceneNameLen`=32, `kScenePathLen`=128, `kSceneMaxTextures`=32, `kSceneMaxTerrainSculpts`=256, `kSceneScriptLen`=128, `kSceneMaxDepth`=16, `kSceneMaxProps`=16, `kScenePolyMaxPoints`=32, `kScenePropNameLen`=24
 - `content/scene_animators.hpp`: `kSceneAnimMaxClips`=64
 - `content/scene_blob.hpp`: `kGiBlobMaxProbes`=32768, `kSceneBlobParticleMaxSub`=64
 - `content/scene_compile.hpp`: `kSceneDagMaxMeshes`=64
+- `content/terrain_sculpt.hpp`: `kSculptMaxSide`=512
+- `content/wind.hpp`: `kWindSetMax`=8
 - `sim/ability_system.hpp`: `kMaxInventorySlots`=16
 - `sim/animator.hpp`: `kAnimMaxStates`=16, `kAnimClipNameLen`=64, `kAnimMaxEntries`=4, `kAnimMaxEvents`=16
 - `sim/behavior_tree.hpp`: `kBtMaxNodes`=64, `kBtMaxChildren`=8
@@ -1841,6 +1888,7 @@ Kapasiteler init'te alınır; dolunca geçersiz handle döner ve SAYILIR (sessiz
 - `renderer/particle_gpu_indirect.hpp`: `kTbdrTileSize`=16
 - `renderer/vsm_pages.hpp`: `kVsmKeyLevelMax`=14
 - `rhi/tile_budget.hpp`: `kTileMaxAttachments`=8, `kTileMaxColorBits`=128
+- `audio/device.hpp`: `kMaxPlatformBackends`=4
 - `audio/hrtf_kemar.h`: `kMaxDelay`=32
 - `app/editor_console.hpp`: `kConsoleCapacity`=512, `kConsoleMsgLen`=256, `kConsoleTagLen`=16, `kConsoleAliasCount`=2
 - `app/editor_files.hpp`: `kFilePathLen`=1024, `kFileNameLen`=128, `kFileListMax`=512, `kFileCrumbMax`=32, `kFileTreeMaxDepth`=8, `kFileTreeMaxDirs`=128, `kRecentMax`=10
@@ -1849,4 +1897,4 @@ Kapasiteler init'te alınır; dolunca geçersiz handle döner ve SAYILIR (sessiz
 - `app/editor_palette.hpp`: `kMaxPaletteResults`=48, `kPaletteQueryLen`=64
 - `app/editor_props.hpp`: `kPropDeclMax`=32, `kPropCacheMax`=8, `kPropScanTextMax`=256
 - `app/editor_update.hpp`: `kUpdPathCap`=1024, `kUpdTestKeptMax`=8
-- `app/updater.hpp`: `kUpdTagLen`=48, `kUpdUrlLen`=512, `kUpdNotesLen`=16384, `kUpdErrLen`=256, `kUpdPathLen`=256, `kUpdMaxFiles`=2048, `kUpdTextCap`=256
+- `app/updater.hpp`: `kUpdTagLen`=48, `kUpdUrlLen`=512, `kUpdNotesLen`=16384, `kUpdErrLen`=256, `kUpdPathLen`=256, `kUpdMaxFiles`=2048, `kUpdTextCap`=256, `kUpdAndroidKitAbiCount`=2, `kUpdAndroidKitLibCount`=13

@@ -191,6 +191,8 @@ public:
   uint32_t undo_size();
   uint32_t redo_size();
   void clear() { count_ = cursor_ = 0; }
+  // SceneHistory::drop_oldest ile ayni adim: yinele kuyrugu varsa onu, yoksa en eski grubun bir islemini dusurur.
+  void drop_oldest_op();
   uint32_t depth() const { return cursor_; }
   // Salt okunur (gecmis paneli): undo_size()/redo_size() imleci OYNATIR, bunlar oynatmaz.
   uint32_t count() const { return count_; }
@@ -217,6 +219,20 @@ struct AssetFile {
 // dir icindeki *.gltf / *.glb dosyalari, ada gore sirali (belirlenimli: readdir
 // sirasi dosya sistemine bagli). Donus: bulunan sayi (cap ile sinirli).
 uint32_t editor_scan_assets(const char *dir, const content::SceneDesc &d, AssetFile *out, uint32_t cap);
+
+// --- Malzeme dokulari (H4) -------------------------------------------------
+// Doku olarak baglanabilecek proje goruntuleri: sahne dizini ve onun `dokular/` alt dizini (PNG/JPG), sahne dizinine GORELI
+// ("tas.png", "dokular/dama.png"). Sahne dizini blogu once, dokular/ blogu sonra; her blok ada gore sirali (belirlenimli).
+uint32_t editor_scan_images(const char *scene_dir, char (*out)[content::kScenePathLen], uint32_t cap);
+// Varligin doku yuvasina (content::kMatTex*) `rel`i baglar; rel nullptr/"" = yuvayi bosalt. Doku tabloda yoksa GUNLUGE eklenir
+// (SceneHistory::add_texture, geri alinabilir), sonra varlik set_entity ile guncellenir. Donus: gunluge yazilan islem sayisi
+// (cagiran tek grup yapar); 0 = degisiklik yok ya da tablo dolu (out_full).
+uint32_t editor_set_entity_texture(content::SceneDesc &d, content::SceneHistory &h, uint32_t ent, uint32_t slot, const char *rel,
+                                   bool *out_full = nullptr);
+// Editorun deneme dokusunu (RGBA8) projeye PNG yazar: `<scene_dir>/<rel>`. Dosya ZATEN VARSA dokunmaz (kullanici duzenlemis
+// olabilir) ve true doner. Oyun yalniz bu dosyayi bilir: deneme dokusu secmek = projeye gercek bir goruntu koymak.
+bool editor_write_sample_texture(const char *scene_dir, const char *rel, const uint8_t *rgba, uint32_t w, uint32_t h, char *err,
+                                 uint32_t err_cap);
 
 // --- Tulpar betikleri (.tpr) ------------------------------------------------
 // AYRI fonksiyon, editor_scan_assets'i genisletmek DEGIL. Iki sebep:

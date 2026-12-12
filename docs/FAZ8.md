@@ -417,7 +417,8 @@ taşınması için nasıl olsa yapılacak. Faz 8, o alt kümenin **üstüne** ge
 (bayt kapısı, `faz8_shader_audit.py`, `--spv` aynı yoldan geçer). Kapsam: skaler/vektör/matris/ornekleyici/struct/dizi,
 GLSL 4.50 örtük dönüşümleri (int→uint, int/uint→float), işleç kuralları, swizzle, kurucular, alt kümenin 60+ yerleşiği,
 kullanıcı fonksiyonu ve demet tipleri, salt okunur hedefe (girdi/tekduze/itme/depo/ornek/ozel/const) yazma. T3 `uint`
-burada **tip** (`1u` literali dahil); Tulpar derleyicisinde hâlâ sıradan ad.
+burada **tip** (`1u` literali dahil); Tulpar derleyicisinde hâlâ sıradan ad. Sonekler (`1u`, `2f`) Tulpar sözcükleyicisinde hâlâ açık hata. K047 yalnız yerel bir TulparLang dalında,
+`--tulpar-parse` bu dosyaları soneksiz kopyalarıyla denetler (Tuzaklar 8fc, 2026-12-04).
 
 **Kapı** `python3 tools/tpr_shader.py --tip-kontrol` (yerel CI + 2026-11-23'ten beri GitHub Linux işi, `glslc` apt'ten):
 

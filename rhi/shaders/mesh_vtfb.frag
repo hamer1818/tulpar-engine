@@ -14,6 +14,9 @@ layout(set = 0, binding = 0) uniform Frame {
   vec4 cluster_params; // x: dilim olcegi, y: dilim sapmasi, z: tile genisligi px, w: tile yuksekligi px
   uvec4 cluster_grid;  // x, y, z, isik sayisi
   vec4 cascade_params; // x: kademe sayisi, y: 1/kademe, z: atlas texel x, w: atlas texel y
+  vec4 fog_params; // G5 sis: x model (0 kapali, 1 dogrusal, 2 ustel, 3 ustel kare, 4 yukseklik), y yogunluk, z baslangic, w bitis
+  vec4 fog_color;  // rgb DOGRUSAL sis rengi, a gunes sacilimi (Mie)
+  vec4 fog_height; // x yukseklik dusus katsayisi, y taban kotu (dunya y)
 } u;
 layout(set = 0, binding = 1) uniform sampler2DShadow u_shadow;
 layout(set = 1, binding = 0) uniform sampler2D u_albedo; // malzeme (klasik set, bindless yok)
@@ -415,6 +418,40 @@ float shadow_visibility(float nl, vec3 n) {
   }
   return 1.0; // hicbir kademe kapsamiyor: isikli (golge hacmi sahneyi kapsamali)
 }
+// G5: mesafe sisi (sahne "sis" satiri, SceneWorld::fog_*). Isimadan SONRA, sRGB kodlamasindan ONCE, DOGRUSAL
+// renkte. Model kare basina tekduze (dalga icinde ayrisma yok). Kapaliyken (x = 0) `c` HIC degismeden doner:
+// sissiz sahnenin karesi bit-tam eskisidir. Yukseklik sisi Inigo Quilez'in analitik integrali: yogunluk
+// a * exp(-b * (y - taban)), kameradan parcaya isin boyunca kapali bicimde toplanir; isin yataya yakinken
+// (k ~ 0) integralin limiti d'dir (0/0 bolmesi yok). Gunese bakan isinlar sicak renge kayar (Mie, ucuz yaklasim).
+vec3 apply_fog(vec3 c) {
+  float mode = u.fog_params.x;
+  if (mode < 0.5) return c;
+  vec3 cam = camera_world();
+  vec3 ray = v_world - cam;
+  float d = length(ray);
+  vec3 rd = ray / max(d, 1e-4);
+  float f = 0.0;
+  if (mode < 1.5) {
+    f = (d - u.fog_params.z) / max(u.fog_params.w - u.fog_params.z, 1e-4);
+  } else if (mode < 2.5) {
+    f = 1.0 - exp(-u.fog_params.y * d);
+  } else if (mode < 3.5) {
+    float k = u.fog_params.y * d;
+    f = 1.0 - exp(-k * k);
+  } else {
+    float b = max(u.fog_height.x, 1e-4);
+    float k = rd.y * d * b;
+    float span = d;
+    if (abs(k) > 1e-4) {
+      span = (1.0 - exp(-k)) / (rd.y * b);
+    }
+    float base = exp(min(-(cam.y - u.fog_height.y) * b, 60.0));
+    f = 1.0 - exp(-u.fog_params.y * base * span);
+  }
+  float sun = pow(max(dot(rd, normalize(u.light_dir.xyz)), 0.0), 8.0);
+  vec3 fc = mix(u.fog_color.rgb, vec3(1.0, 0.9, 0.7), clamp(u.fog_color.a * sun, 0.0, 1.0));
+  return mix(c, fc, clamp(f, 0.0, 1.0));
+}
 // SANAL DOKU GERI BILDIRIMI VARYANTI (mesh_vtfb, Faz 8.5 mesh.frag ailesi; 2026-11-23). mesh.frag + VT malzemesinin
 // gorunur (doku, mip, sayfa) anahtarlari 1/16 piksel deseninde renderer/gpu_request tablosuna (binding 10/11). Fragment'ta
 // SSBO yazdigi icin cihazda fragmentStoresAndAtomics ister; temel mesh.frag bu gereksinimi TASIMAZ. VT_FB = 0 iken
@@ -558,6 +595,7 @@ void main() {
   if (u_mat.pbr.w < 0.5) c = albedo * (u.ambient.rgb + nl * vis * u.ambient.a + point_lights(n));
   else c = shade_pbr(n, albedo, nl, vis);
   c += emissive_term(); // ISIMA: iki dal icin de, tonemap/sRGB'den ONCE
+  c = apply_fog(c);      // G5: sis, isimadan sonra (uzaktaki isiyan nesne de sislenir)
   if (u.light_dir.w > 0.5) c = linear_to_srgb(c);
   o_color = vec4(c, 1.0);
 }

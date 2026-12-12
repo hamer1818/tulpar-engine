@@ -359,6 +359,7 @@ struct HudCmd {
   uint32_t rgba;
   uint32_t text_off;
   float u0 = 0, v0 = 0, u1 = 1, v1 = 1;
+  float rot = 0, px = 0, py = 0; // F3 (yalniz resim): radyan, saat yonu; donme merkezi ekran pikseli
 };
 // Arayuz RESMI (M1, 2026-10-09): PNG/JPG -> sRGB doku (mip yok) + malzeme; HUD'da
 // HudCmd tur 2 olarak kuyruklanir, flush'ta ui_set_atlas(malzeme) + ui_quad. Renderer
@@ -478,6 +479,16 @@ struct Bridge {
   content::Font font;
   bool font_ok = false;
   char font_path[512] = {};
+  // G8 SDF METIN: buyutulmus HUD metni (olcek >= kSdfTextMinScale: baslik, skor) bitmap atlasin buyutulmesiyle
+  // BULANIK cizilirdi. Ayni yazi tipinin SDF atlasi init'te kurulur, o metinler SDF boru hattiyla cizilir
+  // (content_sdf_atlas_is_sharper_when_magnified: 8x'te kenar 0,12 px / bitmap 1,91 px). Normal boy bitmap'te kalir.
+  // TULPAR_ENGINE_SDF_TEXT=0 kapatir (pozitif kontrol).
+  content::Font font_sdf;
+  bool font_sdf_ok = false;
+  bool sdf_reason_warned = false;
+  uint64_t sdf_text_draws = 0;
+  float sdf_build_ms = 0;
+  content::SdfCacheResult sdf_cache = content::SdfCacheResult::Off;
   // SHAPING'LI FONT (2026-11-25, KOPRU §metin): oyunun ceviri tablosu teng_text_table_add ile toplanir,
   // teng_text_table_load o metinlerin gliflerinden ShapedFont kurar (Arapca bitisik bicim, sagdan sola sira). HUD
   // metninin BUTUN glifleri bu atlastaysa shaping'le cizilir, degilse kod noktasi fontuna (font) duser.
@@ -677,7 +688,7 @@ struct Bridge {
     char path[128] = {0};
   };
   MusicSlot music[kMusicSlotsMax];
-  struct VoiceSlot { uint32_t id = 0; float gain = 1.0f; int clip = -1; }; // clip: muzik yuvasi yazilmadan once calanlari bulmak icin (M3b)
+  struct VoiceSlot { uint32_t id = 0; float gain = 1.0f; int clip = -1; float pitch = 1.0f; }; // pitch: son istenen perde (S1; teng_debug_audio_pitch) // clip: muzik yuvasi yazilmadan once calanlari bulmak icin (M3b)
   VoiceSlot voices[kMaxVoices];
   // varliklar
   Ent ents[kMaxEntities];
@@ -714,6 +725,8 @@ struct Bridge {
   int32_t scene_voice[content::kSceneMaxEntities] = {};
   bool cam_mirror = false; // teng_camera_mirror: sahne yatay aynali (renderer view'a S(-1,1,1)); ekran isini / dunya->ekran ayni aynada
   Vec3 sray_o{0, 0, 0}, sray_d{0, 0, -1}; // son teng_screen_ray (hesapla-sonra-oku)
+  Vec2 wind_v{0, 0};                       // son teng_wind (H5)
+  bool particle_full_warned = false;       // G3: havuz dolu uyarisi sahne basina bir kez
   float scr_x = 0, scr_y = 0;             // son teng_world_to_screen
   Vec3 sun_dir{0.5f, 1.0f, 0.35f}, ambient{0.16f, 0.17f, 0.2f};
   float sun_diffuse = 0.85f;
@@ -796,6 +809,8 @@ struct Bridge {
   uint32_t image_count = 0, image_rejected = 0;
   // WoE (2026-11-08): kirpma (teng_ui_clip) sayaclari — son karede tamamen kirpilan / kesilen dortgen
   uint32_t clip_last_clipped = 0, clip_last_cut = 0, clip_open = 0;
+  uint32_t clip_last_rot_uncut = 0; // F3: son karede kirpma kutusunu kismen asip KESILMEDEN cizilen donmus resim
+  bool clip_rot_uncut_logged = false;
   // Kare hizi siniri (teng_frame_cap): 0 kapali. Pencerede uyunur; penceresizde yalniz SAYILIR (kapi olcer).
   int frame_cap = 0;
   // Metin girisi (WoE M3): acikken yazilanlar UTF-8 olarak birikir, teng_text_input_take bosaltir.
@@ -807,6 +822,7 @@ struct Bridge {
   uint64_t cap_last_ns = 0, cap_sleeps = 0, cap_sleep_us_total = 0;
   uint64_t image_draws = 0, image_opaque_draws = 0;
   uint64_t image_nine_calls = 0, image_cell_calls = 0; // tek FFI cagrisi -> 9 / 1 HUD komutu
+  uint64_t image_rot_draws = 0, image_flip_draws = 0;   // F3: donmus / aynalanmis resim cizimi
   // Sahne karartma (Geri bildirim #16): duraklat/ayar ekraninda 3B sahneyi
   // koyultmak icin oyun tam ekran YARI SAYDAM dortgen ciziyordu; Mali'de (TBDR)
   // bu +2.57 ms/kare (P20 Pro, 2159x1080, parlama acik, 2026-10-08; compose
@@ -826,6 +842,7 @@ struct Bridge {
   float ray_dist = -1;
   Vec3 ray_point{0, 0, 0}, ray_normal{0, 0, 0};
   int ray_id = 0, ray_scene = -1;
+  uint64_t sweep_calls = 0, sweep_hits = 0; // F2: kure/kutu supurme sorgulari (kapanista)
   uint32_t trigger_warn_frame = 0xFFFFFFFFu;
   uint32_t collision_warn_frame = 0xFFFFFFFFu; // tasma uyarisi kare basina bir kez
   struct OverlapHit { int id; float dist; };
@@ -853,6 +870,18 @@ struct Bridge {
   uint32_t last_draws = 0, last_lights = 0;
 };
 Bridge *g = nullptr; // teng_init'te statik depodan kurulur (buyuk nesne; yigina sigmaz)
+
+// G8 SDF metin. 32 px atlas + 8 px pay: 1,5x'ten itibaren bitmap buyutmesi gozle bulaniklasiyor, SDF kenari 8x'te bile
+// ~0,1 px (content_sdf_atlas_is_sharper_when_magnified). Esik altinda bitmap: 1x'te SDF'in kazanci yok, ince glifte
+// kenar hafif kalinlasir.
+constexpr float kSdfTextPx = 32.0f;
+constexpr uint32_t kSdfTextPad = 8;
+constexpr float kSdfTextMinScale = 1.5f;
+static bool hud_text_sdf(const Bridge &b, float scale) { return b.font_sdf_ok && scale >= kSdfTextMinScale; }
+static uint32_t font_missing(const Bridge &b) { return b.font.missing_count() + (b.font_sdf_ok ? b.font_sdf.missing_count() : 0u); }
+static uint32_t font_first_missing(const Bridge &b) {
+  return b.font.missing_count() ? b.font.first_missing() : (b.font_sdf_ok ? b.font_sdf.first_missing() : 0u);
+}
 alignas(16) unsigned char g_storage[sizeof(Bridge)];
 // Son kapanista cihaz yikilmadan HEMEN once canli havuzsuz Vulkan nesnesi
 // (teng_vk_live). Bridge'in DISINDA: kapanis Bridge'i sifirliyor (Tuzaklar 8ct).
@@ -1508,7 +1537,11 @@ void render_frame() {
       // harmanlamasiz yola (TBDR'de tam ekran panel bedava; Geri bildirim #16).
       const Bridge::ImageSlot &im = b.images[c.text_off];
       b.ren.ui_set_atlas(im.mat);
-      if (im.opaque) { b.ren.ui_quad_opaque(c.x, c.y, c.w, c.h, c.u0, c.v0, c.u1, c.v1, c.rgba); if ((c.rgba >> 24) == 255u) b.image_opaque_draws++; }
+      if (c.rot != 0.0f) { // F3: donmus resim (aci 0 asagidaki eski yoldan, bayt bayt ayni)
+        b.ren.ui_quad_rot(c.x, c.y, c.w, c.h, c.u0, c.v0, c.u1, c.v1, c.rgba, c.rot, c.px, c.py, im.opaque);
+        if (im.opaque && (c.rgba >> 24) == 255u) b.image_opaque_draws++;
+        b.image_rot_draws++;
+      } else if (im.opaque) { b.ren.ui_quad_opaque(c.x, c.y, c.w, c.h, c.u0, c.v0, c.u1, c.v1, c.rgba); if ((c.rgba >> 24) == 255u) b.image_opaque_draws++; }
       else b.ren.ui_quad(c.x, c.y, c.w, c.h, c.u0, c.v0, c.u1, c.v1, c.rgba);
       b.image_draws++;
       b.ren.ui_set_atlas(b.font_ok ? b.font.atlas() : renderer::MaterialHandle{});
@@ -1517,7 +1550,14 @@ void render_frame() {
       b.ren.ui_set_atlas(b.font_ok ? b.font.atlas() : renderer::MaterialHandle{}); // ui_rect fontun beyaz texel'ini ister
     } else if (b.font_ok) {
       if (b.shaped_ok) b.shaped_fallbacks++;
-      b.font.draw(b.ren, c.x, c.y, b.hud_text + c.text_off, c.rgba, c.scale);
+      if (hud_text_sdf(b, c.scale)) {
+        b.ren.ui_set_atlas(b.font_sdf.atlas());
+        b.ren.ui_set_sdf(true);
+        b.font_sdf.draw(b.ren, c.x, c.y, b.hud_text + c.text_off, c.rgba, c.scale * b.font.height() / b.font_sdf.height());
+        b.ren.ui_set_sdf(false);
+        b.ren.ui_set_atlas(b.font.atlas());
+        b.sdf_text_draws++;
+      } else b.font.draw(b.ren, c.x, c.y, b.hud_text + c.text_off, c.rgba, c.scale);
     }
   }
   if (clip_n > 0) { BERR("teng_ui_clip: kare sonunda %u kirpma acik kaldi (teng_ui_clip_end eksik)", clip_n); }
@@ -1525,6 +1565,12 @@ void render_frame() {
   b.clip_open = 0;
   b.clip_last_clipped = b.ren.ui_stats().clipped;
   b.clip_last_cut = b.ren.ui_stats().clip_cut;
+  b.clip_last_rot_uncut = b.ren.ui_stats().clip_rot_uncut;
+  if (b.clip_last_rot_uncut && !b.clip_rot_uncut_logged) { // oturumda bir kez: her kare yazmak gunlugu bogardi; sayac teng_ui_clip_stat(2)
+    BINFO("teng_image_rot: dondurulmus resim kirpma kutusunu (teng_ui_clip) kismen asiyor — kesilemez, kesilmeden cizildi "
+          "(%u dortgen; tamamen disaridaki cizilmez). Sayac: teng_ui_clip_stat(2)", b.clip_last_rot_uncut);
+    b.clip_rot_uncut_logged = true;
+  }
   b.hud_n = 0; b.hud_text_n = 0;
   {
     const uint32_t f = b.ren.ui_stats().fullscreen_blended, oyun = f > own_fsb ? f - own_fsb : 0;
@@ -1539,13 +1585,36 @@ void render_frame() {
       }
     }
   }
-  // Fontta olmayan kod noktasi '?' cizildi (Geri bildirim #20): ILK seferde UYARI.
-  if (b.font_ok && b.font.missing_count() && !b.font_missing_warned) {
+  // Fontta olmayan kod noktasi '?' cizildi (Geri bildirim #20): ILK seferde UYARI. Iki atlas (bitmap + SDF) TEK sayac.
+  if (b.font_ok && font_missing(b) && !b.font_missing_warned) {
     b.font_missing_warned = true;
-    blog(1, "UYARI font: U+%04X fontta yok, '?' cizildi (kapsam: ASCII, Latin-1, Turkce, U+2010..U+2026; content/font.hpp)", b.font.first_missing());
+    blog(1, "UYARI font: U+%04X fontta yok, '?' cizildi (kapsam: ASCII, Latin-1, Turkce, U+2010..U+2026; content/font.hpp)", font_first_missing(b));
+    g_log.warnings++;
+  }
+  // SDF istendi ama boru hatti kurulamadi: metin bitmap boru hattiyla SDF atlasini ornekler (sisman). Bir kez soyle.
+  if (b.font_sdf_ok && !b.sdf_reason_warned && b.ren.ui_stats().sdf_reason[0]) {
+    b.sdf_reason_warned = true;
+    blog(1, "UYARI font SDF: %s — buyuk metin dogru cizilmiyor", b.ren.ui_stats().sdf_reason);
     g_log.warnings++;
   }
   b.last_draws = drawn; b.last_lights = lights + b.srt.stats().lights;
+  // G5: sis acikken arka plan sis rengi (editorle ayni kural). Post yolunda (parlama acik) renderer HDR hedefini
+  // kendisi boyar; burada cagiranin gecisi: pencerede swapchain, penceresizde offscreen temizligi.
+  {
+    const renderer::Renderer::FogParams &fg = b.ren.fog();
+    const bool sis = fg.mode != renderer::Renderer::FogMode::Off;
+    if (b.headless) {
+      const rhi::OffscreenConfig kOc{};
+      for (int k = 0; k < 3; k++) {
+        const float c = (&fg.color.x)[k];
+        b.oc.clear[k] = sis ? (uint8_t)std::lround(std::fmin(std::fmax(c, 0.0f), 1.0f) * 255.0f) : kOc.clear[k];
+      }
+    } else if (sis) {
+      b.swap.set_clear_color(fg.color.x, fg.color.y, fg.color.z);
+    } else {
+      b.swap.set_clear_color(rhi::Swapchain::kDefaultClear[0], rhi::Swapchain::kDefaultClear[1], rhi::Swapchain::kDefaultClear[2]);
+    }
+  }
   RecordCtx rc{&b.ren};
   const GpuScope gs; // kayit + gonderim + sunum / offscreen okuma (surucu)
   if (b.headless) {
@@ -1955,6 +2024,36 @@ int teng_init(const char *title, int width, int height) {
       BDBG("font adayi %u/%u: %s -> %s", i + 1, nc, cands[i], b.font_ok ? "YUKLENDI" : "yok");
     }
     if (b.font_ok) BINFO("font: %.0f px (HUD metni acik)", b.font.height());
+    // G8: SDF atlasi INIT'TE (kare icinde arenadan ayirmak yasak; teng_text_table_load ile ayni kural).
+    if (b.font_ok) {
+      const char *se = std::getenv("TULPAR_ENGINE_SDF_TEXT");
+      if (se && se[0] == '0') BINFO("font SDF: KAPALI (TULPAR_ENGINE_SDF_TEXT=0) — buyuk metin bitmap'ten buyutulur");
+      else {
+        // Onbellek PSO onbelleginin dizininde (ayni kok: $XDG_CACHE_HOME / ~/.cache / Android TMPDIR); PSO onbellegi
+        // kapaliysa atlas her acilista kurulur.
+        char sdf_dir[1024] = {0};
+        if (const char *pp = b.dev.pso_cache_path(); pp && *pp) {
+          std::snprintf(sdf_dir, sizeof sdf_dir, "%s", pp);
+          char *bol = std::strrchr(sdf_dir, '/');
+          if (char *ters = std::strrchr(sdf_dir, '\\'); ters && (!bol || ters > bol)) bol = ters; // Windows yolu
+          if (bol) *bol = 0; else sdf_dir[0] = 0;
+        }
+        const uint64_t t0 = platform::now_ns();
+        b.font_sdf_ok = b.font_sdf.load_sdf(b.sys, b.ren, b.font_path, kSdfTextPx, 1024, kSdfTextPad, sdf_dir, &b.sdf_cache);
+        b.sdf_build_ms = (float)((double)(platform::now_ns() - t0) / 1e6);
+        if (!b.font_sdf_ok) {
+          blog(1, "UYARI font SDF atlasi kurulamadi (%s): buyuk metin bitmap'ten buyutulur (bulanik)", b.font_path);
+          g_log.warnings++;
+        } else {
+          BINFO("font SDF: %.0f px atlas %.1f ms (%s; olcek >= %.1f metin SDF'le)", b.font_sdf.height(), b.sdf_build_ms,
+                content::sdf_cache_result_name(b.sdf_cache), kSdfTextMinScale);
+          if (b.sdf_cache == content::SdfCacheResult::NotSaved) {
+            blog(1, "UYARI font SDF: atlas onbellege yazilamadi (%s) — her acilista yeniden kurulur", sdf_dir);
+            g_log.warnings++;
+          }
+        }
+      }
+    }
     else { blog(1, "UYARI font bulunamadi (%u aday denendi): eng_text cizmez, eng_rect calisir (TULPAR_ENGINE_FONT ile yol ver)", nc); g_log.warnings++; }
   }
   b.cam_eye = {0, 8, 14}; b.cam_target = {0, 0, 0};
@@ -2930,6 +3029,7 @@ void teng_shutdown(void) {
           (unsigned long long)(b.model_tmp_bytes / 1024), (unsigned long long)(b.model_tmp.stats().peak / 1024), b.model_tmp_fallback);
   }
   if (b.phys_resets) BINFO("kapanis (fizik): %u sifirlama (teng_physics_reset)", b.phys_resets);
+  if (b.sweep_calls) BINFO("kapanis (sorgu): %llu supurme (kure/kutu), %llu isabet", (unsigned long long)b.sweep_calls, (unsigned long long)b.sweep_hits);
   if (b.clock.ticks || b.clock.dropped)
     BINFO("kapanis (tek biriktirici): %llu tik, %llu atilan (%u karede tavan; teng_sim_fixed)", (unsigned long long)b.clock.ticks,
           (unsigned long long)b.clock.dropped, b.clock.drop_frames);
@@ -2953,8 +3053,9 @@ void teng_shutdown(void) {
   if (b.fsb_frames || b.dim_frames_compose || b.dim_frames_quad)
     BINFO("kapanis (arayuz katmani): %u karede tam ekran YARI SAYDAM katman (en cok %u/kare); sahne karartma %u kare compose'da (bedava), %u kare yedek dortgenle",
           b.fsb_frames, b.fsb_max, b.dim_frames_compose, b.dim_frames_quad);
-  if (b.font_ok && b.font.missing_count())
-    BINFO("kapanis (font): %u kod noktasi fontta yoktu ve '?' cizildi (ilki U+%04X)", b.font.missing_count(), b.font.first_missing());
+  if (b.font_ok && font_missing(b))
+    BINFO("kapanis (font): %u kod noktasi fontta yoktu ve '?' cizildi (ilki U+%04X)", font_missing(b), font_first_missing(b));
+  if (b.font_sdf_ok) BINFO("kapanis (font SDF): %llu buyuk metin SDF'le cizildi (atlas %.1f ms)", (unsigned long long)b.sdf_text_draws, b.sdf_build_ms);
   BINFO("kapanis (ek): sahne yukleme %u, ses %s (%u cal, %u klip, %u yok sayilan cagri)", b.scene_loads,
         b.audio_ok ? b.audio_desc : "KAPALI", b.audio_plays, b.clip_count, b.audio_off_reports);
   if (b.audio_plays_3d) {
@@ -2965,11 +3066,13 @@ void teng_shutdown(void) {
   if (b.scene_loads)
     BINFO("kapanis (sahne malzemesi): %u kuruldu, %u yeniden kullanildi (havuz sahneler arasi kalici, Tuzaklar 8dc)", b.scene_mats_created,
           b.scene_mats_reused);
-  if (b.image_count || b.image_rejected)
-    BINFO("kapanis (resim): 9 dilim %llu cagri, atlas hucresi %llu cagri",
-          (unsigned long long)b.image_nine_calls, (unsigned long long)b.image_cell_calls);
+  if (b.image_count || b.image_rejected) { // eskiden yalniz ilk satiri koruyordu (girinti yaniltici): resimsiz oyun da ikinciyi basardi
+    BINFO("kapanis (resim): 9 dilim %llu cagri, atlas hucresi %llu cagri, donmus %llu, aynali %llu cizim",
+          (unsigned long long)b.image_nine_calls, (unsigned long long)b.image_cell_calls, (unsigned long long)b.image_rot_draws,
+          (unsigned long long)b.image_flip_draws);
     BINFO("kapanis (resim): %u/%u resim, %llu cizim (%llu opak yoldan), tavan reddi %u", b.image_count, kMaxImages,
           (unsigned long long)b.image_draws, (unsigned long long)b.image_opaque_draws, b.image_rejected);
+  }
   if (b.music[0].buf || b.music[1].buf)
     BINFO("kapanis (muzik yuvasi): %u yuva x %u s (%u MB %s), yukleme %u/%u, uzun red %u/%u, bekleme %u/%u (zaman asimi %u)",
           b.music_slots, b.music_slot_sec,
@@ -3333,11 +3436,17 @@ int scene_sound_start(Bridge &b, uint32_t k) {
   const int clip = scene_clip_of(b, k);
   if (clip < 0) return 0;
   const int loop = (a.flags & content::kSceneBlobAudioLoop) ? 1 : 0;
+  int id = 0;
   if (a.flags & content::kSceneBlobAudioSpatial) {
     const Mat4 m = b.srt.entity_matrix(a.entity, &b.phys);
-    return teng_audio_play_3d(clip, m.m[3][0], m.m[3][1], m.m[3][2], a.volume, loop);
+    id = teng_audio_play_3d(clip, m.m[3][0], m.m[3][1], m.m[3][2], a.volume, loop);
+  } else {
+    id = teng_audio_play(clip, a.volume, loop);
   }
-  return teng_audio_play(clip, a.volume, loop);
+  // S1: sahnedeki perde. Komut cal komutundan HEMEN sonra kuyruga girer, yani ilk render blogu zaten bu perdede
+  // calar (karistirici komutlari sirayla, blok basinda tuketir). Perde 1'de komut gonderilmez.
+  if (id > 0 && a.pitch != 1.0f) teng_audio_pitch(id, a.pitch);
+  return id;
 }
 } // namespace
 
@@ -3418,11 +3527,17 @@ int teng_scene_load(const char *path) {
   }
   if (b.srt.stats().animators_failed)   // A8: baglanamayan animator varlik klibine duser — sessiz degil
     BERR("sahne: %u animator baglanamadi, son hata: %s", b.srt.stats().animators_failed, b.srt.stats().animator_error);
+  if (b.srt.stats().winds_ignored)       // H5: sifir yon / siddet <= 0 / tavan asimi — ruzgar bileseni var ama etkisiz
+    BERR("sahne: %u ruzgar bileseni etkisiz (sifir yon, siddet <= 0 ya da %u'ten fazla ruzgar)", b.srt.stats().winds_ignored,
+         content::kWindSetMax);
+  if (b.srt.stats().textures_failed)     // H4: kurulamayan malzeme dokusu varsayilan dokuyla cizilir — sessiz degil
+    BERR("sahne: %u malzeme dokusu yuklenemedi, son hata: %s", b.srt.stats().textures_failed, b.srt.stats().texture_error);
   if (b.srt.stats().materials_failed)
     BERR("sahne: %u cizim kaydinin malzemesi KURULAMADI (renderer malzeme havuzu dolu?) — o varliklar CIZILMEZ (Tuzaklar 8dc)",
          b.srt.stats().materials_failed);
   b.scene_mats_created += b.srt.stats().materials_created;
   b.scene_mats_reused += b.srt.stats().materials_reused;
+  b.particle_full_warned = false;
   if (v.h->particle_count) BINFO("sahne parcaciklari: %u yayici (havuz %u parcacik, sim adimiyla)", v.h->particle_count, b.srt.particles().capacity());
   if (b.srt.stats().particle_ribbons) {
     blog(1, "UYARI sahne: %u parcacik yayicisi serit (ribbon) istiyor; editor ciziyor ama derlenmis oyunda serit cizicisi YOK (parcaciklar kup)",
@@ -4010,6 +4125,55 @@ double teng_scene_home_x(int i) { return scene_idx_ok(i, "teng_scene_home_x") ? 
 double teng_scene_home_y(int i) { return scene_idx_ok(i, "teng_scene_home_y") ? g->srt.view().entities[i].pos[1] : 0; }
 double teng_scene_home_z(int i) { return scene_idx_ok(i, "teng_scene_home_z") ? g->srt.view().entities[i].pos[2] : 0; }
 int teng_scene_loaded(void) { return g && g->scene_ok ? 1 : 0; }
+// H5: sahne ruzgari (hesapla sonra oku). Parcaciklarin gordugu ayni an ve ayni alan (SceneRuntime::wind_at).
+int teng_wind(double x, double z) {
+  if (!ready("teng_wind")) return 0;
+  g->wind_v = Vec2{0.0f, 0.0f};
+  if (!g->scene_ok) return 0; // sahne yok: ruzgar yok (hata degil; oyun sahnesiz de calisir)
+  return g->srt.wind_at((float)x, (float)z, &g->wind_v) ? 1 : 0;
+}
+double teng_wind_x(void) { return g ? (double)g->wind_v.x : 0.0; }
+double teng_wind_z(void) { return g ? (double)g->wind_v.y : 0.0; }
+// G3: betikten parcacik (gorunus sahnedeki yayicidan). Hatali cagri sessiz degil: yayicisiz varlik, sayi
+// siniri, havuz dolu (sahne basina bir kez) loglanir.
+static bool particle_emitter_ok(int i, const char *fn) {
+  if (!scene_idx_ok(i, fn)) return false;
+  if (g->srt.emitter_of((uint32_t)i) >= 0) return true;
+  BERR("%s: \"%s\" varliginda parcacik bileseni yok (editorde Parcacik ekle; gorunus oradan gelir)", fn,
+       g->srt.view().entity_name((uint32_t)i));
+  return false;
+}
+static int particle_burst(int i, int count, const Vec3 *at, const char *fn) {
+  if (!particle_emitter_ok(i, fn)) return 0;
+  const uint32_t cap = g->srt.particles().capacity();
+  if (count < 1 || (uint32_t)count > cap) {
+    BERR("%s: sayi %d sinir disi (1..%u)", fn, count, cap);
+    return 0;
+  }
+  const uint32_t n = g->srt.burst((uint32_t)i, (uint32_t)count, at, &g->phys);
+  if (n < (uint32_t)count && !g->particle_full_warned) {
+    g->particle_full_warned = true;
+    blog(1, "UYARI %s: parcacik havuzu dolu (%u), %d istendi %u dogdu (bu sahnede bir kez soylenir)", fn, cap, count, n);
+    g_log.warnings++;
+  }
+  return (int)n;
+}
+int teng_particle_burst(int i, int count) {
+  CALLF("teng_particle_burst", "%d %d", i, count);
+  return particle_burst(i, count, nullptr, "teng_particle_burst");
+}
+int teng_particle_burst_at(int i, int count, double x, double y, double z) {
+  CALLF("teng_particle_burst_at", "%d %d (%.2f %.2f %.2f)", i, count, x, y, z);
+  const Vec3 at{(float)x, (float)y, (float)z};
+  return particle_burst(i, count, &at, "teng_particle_burst_at");
+}
+int teng_particle_rate(int i, double rate) {
+  CALLF("teng_particle_rate", "%d %.2f", i, rate);
+  if (!particle_emitter_ok(i, "teng_particle_rate")) return 0;
+  if (rate != rate || rate > 100000.0) { BERR("teng_particle_rate: hiz %.2f gecersiz (<0 sahnedeki, 0..100000)", rate); return 0; }
+  return g->srt.set_emit_rate((uint32_t)i, (float)rate) ? 1 : 0;
+}
+int teng_particle_alive(void) { return g && g->scene_ok ? (int)g->srt.particles().alive_count() : 0; }
 int teng_scene_unload(void) {
   CALL("teng_scene_unload");
   if (!ready("teng_scene_unload")) return 0;
@@ -4032,6 +4196,7 @@ int teng_scene_unload(void) {
   b.nav_near_ok = false;
   b.nav_ray_t = 1.0f;
   b.scene_ok = false; // cizim + sorgular durur; teng_scene_load yeniden kabul eder
+  b.ren.set_fog(renderer::Renderer::FogParams{}); // G5: sis sahnenin; bos ekran / sonraki bolum sisi devralmaz
   b.tetik_n = 0;      // bu karenin tetik olaylari silinen govdeleri gosteriyordu
   std::memset(b.prop_n, 0, sizeof b.prop_n); // ozellik araliklari eski blob'u gosteriyordu
   // Betik bosalttiysa izleme hedefi de duser: bosaltilmis bir sahne, dosyasi
@@ -4918,6 +5083,18 @@ int teng_debug_clip_channels(int clip) {
   return (int)g->clips[clip].clip.channels;
 }
 long long teng_debug_sys_arena_used(void) { return g ? (long long)g->sys.used() : -1; }
+double teng_debug_fog(int what) {
+  if (!g) return -1.0;
+  const renderer::Renderer::FogParams &f = g->ren.fog();
+  switch (what) {
+  case 0: return (double)(uint32_t)f.mode;
+  case 1: return f.density;
+  case 2: return f.color.x;
+  case 3: return f.color.y;
+  case 4: return f.color.z;
+  default: return -1.0;
+  }
+}
 void teng_debug_app_pause(int paused) {
   if (!g) return;
   g->app_pause_debug = true;
@@ -5064,6 +5241,34 @@ void teng_image_uv(int h, double x, double y, double w, double hh, double u0, do
 }
 void teng_image(int h, double x, double y, double w, double hh, int64_t color) { teng_image_uv(h, x, y, w, hh, 0, 0, 1, 1, color); }
 
+// F3 (2026-12-04): DONDURME / PIVOT / AYNA. Aci DERECE, ekranda saat yonu (y asagi); pivot kutuya goreli (0..1; 0.5,0.5 =
+// merkez, 0,0 = sol ust kose — disari da verilebilir: yorunge). ayna bit maskesi: 1 yatay (sag-sol), 2 dikey (ust-alt);
+// ayna donmeden ONCE resmin kendi eksenlerinde uygulanir (UV takasi). Aci 0 + ayna 0 = teng_image_uv, bayt bayt ayni.
+// Sonlu olmayan aci / pivot ya da 0..3 disi ayna HATA, cizim yok (sessiz bozuk cizim degil).
+static void image_rot_push(int h, const char *fn, double x, double y, double w, double hh, double u0, double v0, double u1, double v1,
+                           double angle_deg, double pivot_u, double pivot_v, int flip, int64_t color) {
+  if (!image_ok(h, fn)) return;
+  Bridge &b = *g;
+  if (!std::isfinite(angle_deg) || !std::isfinite(pivot_u) || !std::isfinite(pivot_v)) { BERR("%s: aci / pivot sonlu degil", fn); return; }
+  if (flip < 0 || flip > 3) { BERR("%s: ayna %d gecersiz (0 yok, 1 yatay, 2 dikey, 3 ikisi)", fn, flip); return; }
+  if (!b.in_frame) { BERR("%s: kare disinda (teng_frame_begin ile teng_frame_end arasinda cagir)", fn); return; }
+  if (flip & 1) { const double t = u0; u0 = u1; u1 = t; }
+  if (flip & 2) { const double t = v0; v0 = v1; v1 = t; }
+  const double a = std::fmod(angle_deg, 360.0);
+  const uint32_t n0 = b.hud_n;
+  teng_image_uv(h, x, y, w, hh, u0, v0, u1, v1, color);
+  if (n0 >= kMaxHud || b.hud_n != n0 + 1) return; // tavan doldu: teng_image_uv soyledi (hud_n tavanda bir kez tasar — dizinin disi)
+  if (flip) b.image_flip_draws++;
+  if (a == 0.0) return;
+  HudCmd &c = b.hud[b.hud_n - 1];
+  c.rot = (float)(a * 3.14159265358979323846 / 180.0);
+  c.px = (float)(x + w * pivot_u);
+  c.py = (float)(y + hh * pivot_v);
+}
+void teng_image_rot(int h, double x, double y, double w, double hh, double angle_deg, double pivot_u, double pivot_v, int flip, int64_t color) {
+  image_rot_push(h, "teng_image_rot", x, y, w, hh, 0, 0, 1, 1, angle_deg, pivot_u, pivot_v, flip, color);
+}
+
 // KIRPMA (WoE M2, 2026-11-08): kaydirilabilir listeler icin. Acik oldugu surece sonraki HUD cizimleri
 // (dikdortgen, yazi, resim, 9 dilim, anlik-kip widget'lari) kutuya kesilir — CPU'da, renderer'da
 // (Renderer::ui_clip). Ic ice en cok 8; kesisim alinir. Dokunma alanlari KIRPILMAZ: cagiran kutu
@@ -5085,9 +5290,9 @@ void teng_ui_clip_end(void) {
   b.hud[b.hud_n++] = HudCmd{4, 0, 0, 0, 0, 1.0f, 0, 0};
   b.clip_open--;
 }
-int teng_ui_clip_stat(int which) {
+int teng_ui_clip_stat(int which) { // 0 kirpilan, 1 kesilen, 2 (F3) kesilemeyip kesilmeden cizilen donmus dortgen
   if (!ready("teng_ui_clip_stat")) return 0;
-  return which == 0 ? (int)g->clip_last_clipped : (int)g->clip_last_cut;
+  return which == 0 ? (int)g->clip_last_clipped : which == 1 ? (int)g->clip_last_cut : which == 2 ? (int)g->clip_last_rot_uncut : 0;
 }
 // KARE HIZI SINIRI (WoE M5): yonetim ekraninda 60 fps pil yer. 0 = sinirsiz. Pencerede kare basinda
 // uyunur; penceresizde uyunmaz ama uyku sayilir (teng_frame_cap_stat: 0 uyku sayisi, 1 toplam ms).
@@ -5234,25 +5439,42 @@ int teng_image_dither(int h, int on) {
   BDBG("resim %d titretme %s", h, on ? "ACIK" : "kapali");
   return 1;
 }
-void teng_image_cell(int h, int index, double x, double y, double w, double hh, int64_t color) {
-  if (!image_ok(h, "teng_image_cell")) return;
+// Hucrenin UV'si; izgara yok / numara disarida HATA ve false.
+static bool image_cell_uv(int h, int index, const char *fn, double *u0, double *v0, double *u1, double *v1) {
+  if (!image_ok(h, fn)) return false;
   const Bridge::ImageSlot &im = g->images[h];
-  if (im.cell_w == 0) { BERR("teng_image_cell: resim %d icin izgara yok (once teng_image_grid)", h); return; }
+  if (im.cell_w == 0) { BERR("%s: resim %d icin izgara yok (once teng_image_grid)", fn, h); return false; }
   const uint32_t cols = im.w / im.cell_w, rows = im.h / im.cell_h;
-  if (index < 0 || (uint32_t)index >= cols * rows) { BERR("teng_image_cell: hucre %d yok (resim %d: %ux%u = %u hucre)", index, h, cols, rows, cols * rows); return; }
+  if (index < 0 || (uint32_t)index >= cols * rows) { BERR("%s: hucre %d yok (resim %d: %ux%u = %u hucre)", fn, index, h, cols, rows, cols * rows); return false; }
   const uint32_t cx = (uint32_t)index % cols, cy = (uint32_t)index / cols;
   const double iw = (double)im.w, ih = (double)im.h;
-  const double u0 = (double)(cx * im.cell_w + im.cell_pad) / iw, v0 = (double)(cy * im.cell_h + im.cell_pad) / ih;
-  const double u1 = (double)((cx + 1) * im.cell_w - im.cell_pad) / iw, v1 = (double)((cy + 1) * im.cell_h - im.cell_pad) / ih;
+  *u0 = (double)(cx * im.cell_w + im.cell_pad) / iw; *v0 = (double)(cy * im.cell_h + im.cell_pad) / ih;
+  *u1 = (double)((cx + 1) * im.cell_w - im.cell_pad) / iw; *v1 = (double)((cy + 1) * im.cell_h - im.cell_pad) / ih;
+  return true;
+}
+void teng_image_cell(int h, int index, double x, double y, double w, double hh, int64_t color) {
+  double u0, v0, u1, v1;
+  if (!image_cell_uv(h, index, "teng_image_cell", &u0, &v0, &u1, &v1)) return;
   g->image_cell_calls++;
   teng_image_uv(h, x, y, w, hh, u0, v0, u1, v1, color);
 }
+// F3: atlas hucresi + donme / pivot / ayna (yuruyen karakter sola donunce ayna, donen ok, pervane).
+void teng_image_cell_rot(int h, int index, double x, double y, double w, double hh, double angle_deg, double pivot_u, double pivot_v, int flip,
+                         int64_t color) {
+  double u0, v0, u1, v1;
+  if (!image_cell_uv(h, index, "teng_image_cell_rot", &u0, &v0, &u1, &v1)) return;
+  g->image_cell_calls++;
+  image_rot_push(h, "teng_image_cell_rot", x, y, w, hh, u0, v0, u1, v1, angle_deg, pivot_u, pivot_v, flip, color);
+}
 
-// HUD metin genisligi: cizimle AYNI kural (shaping'li atlas metni tamamen kapsiyorsa onun genisligi, degilse font).
+// HUD metin genisligi: cizimle AYNI kural (shaping'li atlas metni tamamen kapsiyorsa onun genisligi, degilse font;
+// buyuk olcekte SDF fontu — ortalanan baslik cizilenle ayni genislikte olculsun).
 static float hud_text_width(Bridge &b, const char *s, float sc) {
   float w = 0;
   if (b.shaped_ok && b.shaped.width_covered(s, sc, &w)) return w;
-  return b.font_ok ? b.font.text_width(s, sc) : 0.0f;
+  if (!b.font_ok) return 0.0f;
+  if (hud_text_sdf(b, sc)) return b.font_sdf.text_width(s, sc * b.font.height() / b.font_sdf.height());
+  return b.font.text_width(s, sc);
 }
 double teng_text_width(const char *s, double scale) { return g && s ? hud_text_width(*g, s, (float)(scale > 0 ? scale : 1.0)) : 0; }
 int teng_text_table_add(const char *s) {
@@ -5291,6 +5513,7 @@ int teng_text_shaped_stat(int which) {
     case 0: return (int)b.shaped_draws;
     case 1: return (int)b.shaped_fallbacks;
     case 2: return b.shaped_ok ? (int)b.shaped.atlas_glyphs() : 0;
+    case 3: return (int)b.sdf_text_draws; // G8: olcek >= kSdfTextMinScale, SDF atlasiyla
     default: return 0;
   }
 }
@@ -6440,6 +6663,27 @@ void teng_audio_gain(int voice, double gain) {
   b.mixer.set_gain(audio::VoiceHandle{(uint32_t)voice}, (float)gain * b.audio_master);
 }
 int teng_audio_playing(void) { return g && g->audio_ok ? (int)g->mixer.stats().voices_active : 0; }
+// Calan TEK sesin perdesi (S1): calma hizi orani, 2 = bir oktav ince ve iki kat kisa. Motor sesi gaza gore incelir,
+// ayni carpma sesi her seferinde biraz farkli perdede calinir. 0,1..4 disi kenetlenir ve HATA loglanir.
+static_assert(content::kSceneAudioPitchMin == audio::Mixer::kPitchMin && content::kSceneAudioPitchMax == audio::Mixer::kPitchMax,
+              "sahne ve karistirici perde siniri ayni olmali");
+void teng_audio_pitch(int voice, double pitch) {
+  CALLF("teng_audio_pitch", "#%d %.3f", voice, pitch);
+  if (!audio_live("teng_audio_pitch")) return;
+  if (voice <= 0) { BERR("teng_audio_pitch: gecersiz ses id %d", voice); return; }
+  if (!(pitch > 0.0)) { BERR("teng_audio_pitch: perde pozitif olmali (%.3f), 1 yapildi", pitch); pitch = 1.0; }
+  const float p = audio::Mixer::clamp_pitch((float)pitch);
+  if ((double)p != (double)(float)pitch) BERR("teng_audio_pitch: perde %.3f 0.1..4 disinda, %.2f yapildi", pitch, (double)p);
+  Bridge &b = *g;
+  const uint32_t slot = (uint32_t)voice & 0xFFu;
+  if (slot < kMaxVoices && b.voices[slot].id == (uint32_t)voice) b.voices[slot].pitch = p;
+  b.mixer.set_pitch(audio::VoiceHandle{(uint32_t)voice}, p);
+}
+double teng_debug_audio_pitch(int voice) {
+  if (!g || voice <= 0) return 0.0;
+  const uint32_t slot = (uint32_t)voice & 0xFFu;
+  return slot < kMaxVoices && g->voices[slot].id == (uint32_t)voice ? (double)g->voices[slot].pitch : 0.0;
+}
 
 // --- Muzik yuvalari (M3b) -----------------------------------------------------
 int teng_music_slots(int count, int seconds) {
@@ -6767,6 +7011,57 @@ double teng_raycast(double ox, double oy, double oz, double dx, double dy, doubl
   }
   BTRACE("isin iskaladi (mesafe %.2f)", max_dist);
   return -1.0;
+}
+// F2 SUPURME: kure / kutu `o`dan `d` yonunde kaydirilir, ilk dokunus. Sonuc teng_raycast ile AYNI alanlara yazilir
+// (teng_ray_x/y/z nokta, teng_ray_n* normal, teng_ray_id / teng_ray_scene): "son sorgu" isin ya da supurmedir.
+static double sweep_query(const char *fn, bool kutu, double ox, double oy, double oz, double dx, double dy, double dz, double r_or_hx,
+                          double hy, double hz, double yaw_deg, double max_dist, int skip_id) {
+  if (!ready(fn)) return -1.0;
+  Bridge &b = *g;
+  b.ray_dist = -1.0f;
+  b.ray_point = Vec3{0, 0, 0};
+  b.ray_normal = Vec3{0, 0, 0};
+  b.ray_id = 0;
+  b.ray_scene = -1;
+  if (!(max_dist > 0.0) || !std::isfinite(max_dist)) { BERR("%s: mesafe pozitif olmali (%.2f)", fn, max_dist); return -1.0; }
+  const Vec3 dir{(float)dx, (float)dy, (float)dz};
+  if (!(length(dir) > 1e-6f)) { BERR("%s: yon vektoru sifir uzunlukta", fn); return -1.0; }
+  if (!(r_or_hx > 0.0) || (kutu && (!(hy > 0.0) || !(hz > 0.0))) || !std::isfinite(r_or_hx) || !std::isfinite(hy) || !std::isfinite(hz)) {
+    BERR(kutu ? "%s: yari kenarlar pozitif olmali" : "%s: yaricap pozitif olmali", fn);
+    return -1.0;
+  }
+  if (!std::isfinite(yaw_deg) || !std::isfinite(ox) || !std::isfinite(oy) || !std::isfinite(oz)) { BERR("%s: konum / aci sonlu degil", fn); return -1.0; }
+  sim::BodyId skip{};
+  if (skip_id != 0) {
+    const int32_t s = slot_of(skip_id, fn);
+    if (s >= 0) skip = b.ents[s].body;
+  }
+  const Vec3 org{(float)ox, (float)oy, (float)oz};
+  sim::RayHit h{};
+  bool carpti;
+  if (kutu) {
+    const float yr = (float)(yaw_deg * 3.14159265358979323846 / 180.0);
+    carpti = b.phys.box_cast(org, dir, Vec3{(float)r_or_hx, (float)hy, (float)hz}, Quat::axis_angle(Vec3{0, 1, 0}, yr), (float)max_dist, &h, skip);
+  } else carpti = b.phys.sphere_cast(org, dir, (float)r_or_hx, (float)max_dist, &h, skip);
+  b.sweep_calls++;
+  if (!carpti) return -1.0;
+  b.sweep_hits++;
+  b.ray_dist = h.distance;
+  b.ray_point = h.point;
+  b.ray_normal = h.normal;
+  b.ray_id = ent_id_of_body(h.body);
+  b.ray_scene = scene_idx_of_body(h.body);
+  return b.ray_dist;
+}
+double teng_sphere_cast(double ox, double oy, double oz, double dx, double dy, double dz, double radius, double max_dist, int skip_id) {
+  CALLF("teng_sphere_cast", "(%.2f %.2f %.2f) yon (%.2f %.2f %.2f) r %.2f mesafe %.2f atla #%d", ox, oy, oz, dx, dy, dz, radius, max_dist, skip_id);
+  return sweep_query("teng_sphere_cast", false, ox, oy, oz, dx, dy, dz, radius, 1.0, 1.0, 0.0, max_dist, skip_id);
+}
+double teng_box_cast(double ox, double oy, double oz, double dx, double dy, double dz, double hx, double hy, double hz, double yaw_deg, double max_dist,
+                     int skip_id) {
+  CALLF("teng_box_cast", "(%.2f %.2f %.2f) yon (%.2f %.2f %.2f) yari (%.2f %.2f %.2f) yaw %.1f mesafe %.2f atla #%d", ox, oy, oz, dx, dy, dz, hx, hy, hz,
+        yaw_deg, max_dist, skip_id);
+  return sweep_query("teng_box_cast", true, ox, oy, oz, dx, dy, dz, hx, hy, hz, yaw_deg, max_dist, skip_id);
 }
 double teng_ray_x(void) { return g ? g->ray_point.x : 0.0; }
 double teng_ray_y(void) { return g ? g->ray_point.y : 0.0; }

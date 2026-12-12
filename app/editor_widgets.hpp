@@ -46,6 +46,9 @@ bool prop_begin(const char *id, float label_fraction = 0.44f);
 void prop_end();
 // Bir SONRAKI satirin etiket ipucuna eklenecek aciklama (tek kare gecerli).
 void prop_help(const char *text);
+// Kartin ICINDE gorunur, sarilan uyari satiri (Warn tonu + uyari simgesi). Ipucu degil:
+// fareyle uzerine gelmeden okunmasi gereken durumlar icin (ornek: oyunda etkisi olmayan bilesen).
+void component_warning(const char *text);
 // Bir SONRAKI satirin etiket tonu (varsayilan TextDim). Nesne ozellikleri:
 // ustune yazilmis deger parlak, betigin varsayilani soluk, yetim Warn.
 void prop_label_tone(Tone t);

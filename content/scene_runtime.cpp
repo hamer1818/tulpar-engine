@@ -11,6 +11,7 @@
 
 #include "content/gltf.hpp"
 #include "content/hash.hpp"
+#include "content/image.hpp"
 
 namespace tulpar::engine::content {
 
@@ -18,17 +19,24 @@ namespace {
 Vec3 v3(const float *f) { return {f[0], f[1], f[2]}; }
 Quat q4(const float *f) { return {f[0], f[1], f[2], f[3]}; }
 
-// Cizim kaydindaki malzeme alanlari -> renderer::PbrParams. DIKKAT: PbrParams'ta
-// `emissive_strength` YOK (emissive dogrudan dogrusal terim olarak ekleniyor),
-// o yuzden siddet burada renge CARPILIR — degeri ayri bir alanda tasiyip
-// kullanmamak sessiz veri kaybi olurdu.
-renderer::PbrParams pbr_of(const SceneBlobDraw &d) {
+// Kayittaki malzeme alanlari -> renderer::PbrParams. Isima rengi YAZAR sRGB'si, siddet AYRI alan: renderer rengi
+// dogrusala cevirip siddetle DOGRUSAL uzayda carpar (write_material_ubo) — editor de boyle verir. Eskiden burada
+// siddet sRGB renge carpiliyordu (yorum "PbrParams'ta siddet yok" diyordu, bayatti): siddet 1 degilken oyunun
+// isimasi editordekinden farkliydi (srgb_to_linear dogrusal degil; Tuzaklar 8fe).
+renderer::PbrParams pbr_fields(float metallic, float roughness, float reflectance, const float *emissive, float strength) {
   renderer::PbrParams p;
-  p.metallic = d.metallic;
-  p.roughness = d.roughness;
-  p.reflectance = d.reflectance;
-  p.emissive = Vec3{d.emissive[0], d.emissive[1], d.emissive[2]} * d.emissive_strength;
+  p.metallic = metallic;
+  p.roughness = roughness;
+  p.reflectance = reflectance;
+  p.emissive = Vec3{emissive[0], emissive[1], emissive[2]};
+  p.emissive_strength = strength;
   return p;
+}
+renderer::PbrParams pbr_of(const SceneBlobDraw &d) {
+  return pbr_fields(d.metallic, d.roughness, d.reflectance, d.emissive, d.emissive_strength);
+}
+renderer::PbrParams pbr_of(const SceneBlobSurface &s) {
+  return pbr_fields(s.metallic, s.roughness, s.reflectance, s.emissive, s.emissive_strength);
 }
 
 } // namespace
@@ -274,15 +282,25 @@ bool SceneRuntime::init(Arena &arena, renderer::Renderer &r, const SceneBlobView
   // --- v6: prosedurel bilesenler -------------------------------------------
   // Parcacik havuzu arenadan; init sonrasi ayirma yok (particles.hpp sozlesmesi).
   if (!particles_.init(arena, 4096, Vec3{0, -9.8f, 0})) return false;
+  // H5: ruzgar (editor onizlemesiyle ayni kume: scene_wind_set_of). Ruzgarsiz sahnede isaretci bos kumeye bakar, dal kapali.
+  scene_wind_set_of(view, &wind_);
+  particles_.set_wind(&wind_);
+  stats_.winds = wind_.n;
+  stats_.winds_ignored = view.h->wind_count - wind_.n;
   particle_rng_ = Rng(kParticleSeed);
   // v9: alt yayici ayari yayici BASINA kalici bellekte -- Particle onun
   // isaretcisini tutuyor (olum aninda okur), yani yigin/kare omurlu olamaz.
   particle_sub_cfg_ = view.h->particle_count ? arena.alloc_array<ParticleEmitterConfig>(view.h->particle_count) : nullptr;
   if (view.h->particle_count && !particle_sub_cfg_) return false;
+  // G3: betigin yayma hizi ezmesi (yayici basina; -1 = sahnedeki deger). Sahne yeniden yuklenince ezmeler kalkar.
+  particle_rate_ = view.h->particle_count ? arena.alloc_array<float>(view.h->particle_count) : nullptr;
+  if (view.h->particle_count && !particle_rate_) return false;
   stats_.particle_ribbons = 0;
+  stats_.particles_burst = stats_.particles_burst_dropped = 0;
   for (uint32_t i = 0; i < view.h->particle_count; i++) {
     if (view.particles[i].flags & kSceneBlobParticleRibbon) stats_.particle_ribbons++;
     particle_sub_cfg_[i] = ParticleEmitterConfig{};
+    particle_rate_[i] = -1.0f;
   }
   // Ilkel mesh tablosu SAHNE BASINA DEGIL, renderer basina bir kez: kopru
   // (eng_scene_load) ayni SceneRuntime'i bolum gecislerinde yeniden init
@@ -311,7 +329,7 @@ bool SceneRuntime::init(Arena &arena, renderer::Renderer &r, const SceneBlobView
     cfg.width = (uint32_t)t.width; cfg.height = (uint32_t)t.height;
     cfg.cell_size = t.cell; cfg.amplitude = t.amp; cfg.frequency = t.freq;
     cfg.octaves = t.octaves; cfg.seed = t.seed;
-    terrain_meshes_[t.entity] = make_terrain_mesh(arena, r, cfg);
+    terrain_meshes_[t.entity] = make_terrain_mesh(arena, r, cfg, view.terrain_sculpt(i)); // v15: yontma (yoksa nullptr)
     arena.reset_to(tmp_mark);
   }
   for (uint32_t i = 0; i < view.h->voxel_count; i++) {
@@ -362,19 +380,98 @@ bool SceneRuntime::init(Arena &arena, renderer::Renderer &r, const SceneBlobView
     if (yuva.valid()) stats_.materials_created++; else stats_.materials_failed++;
     return yuva;
   };
+  // H4 (v16): malzeme dokulari. Blob doku yuvasi basina sRGB (renk, isima) ve DOGRUSAL (normal, ORM) tutamac TEMBEL kurulur:
+  // yalniz bir malzemenin istedigi bicim. Kurulamayan yuva gecersiz kalir -> o kanal varsayilan dokuyla (sessiz degil: sayilir).
+  stats_.textures_loaded = stats_.textures_reused = stats_.textures_failed = 0;
+  stats_.texture_error[0] = 0;
+  renderer::TextureHandle tex_handle[kSceneMaxTextures][2] = {};
+  bool tex_tried[kSceneMaxTextures][2] = {};
+  auto doku = [&](int32_t ti, bool srgb) -> renderer::TextureHandle {
+    if (ti < 0 || (uint32_t)ti >= view.h->texture_count || (uint32_t)ti >= kSceneMaxTextures) return {};
+    const uint32_t s = srgb ? 1u : 0u;
+    if (tex_tried[ti][s]) return tex_handle[ti][s];
+    tex_tried[ti][s] = true;
+    if (!gpu) { stats_.textures_failed++; return {}; } // cihaz yok: sayilir (kaynaklarla ayni)
+    char tp[1024], er[160] = {0};
+    std::snprintf(tp, sizeof tp, "%s/%s", dir && *dir ? dir : ".", view.texture_path((uint32_t)ti));
+    ImageRgba img;
+    if (!image_load_file(tp, &img, er, sizeof er)) {
+      stats_.textures_failed++;
+      std::snprintf(stats_.texture_error, sizeof stats_.texture_error, "%s: %s", view.texture_path((uint32_t)ti), er);
+      return {};
+    }
+    const uint64_t hsh = content_fnv1a(img.px, (size_t)img.w * img.h * 4u);
+    for (uint32_t c = 0; c < tex_cache_n_; c++) {
+      const TexCacheEntry &ce = tex_cache_[c];
+      if (ce.hash == hsh && ce.w == img.w && ce.h == img.h && ce.srgb == srgb && ce.tex.valid()) {
+        image_free(img);
+        stats_.textures_reused++;
+        return tex_handle[ti][s] = ce.tex;
+      }
+    }
+    renderer::TextureHandle th{};
+    const uint32_t iw = img.w, ih = img.h; // image_free boyutu da sifirlar: onbellek anahtari ONCE alinir
+    if (tex_cache_n_ < kTexCacheMax) th = r.create_texture(img.px, iw, ih, true, srgb);
+    image_free(img);
+    if (!th.valid()) {
+      stats_.textures_failed++;
+      std::snprintf(stats_.texture_error, sizeof stats_.texture_error, "%s: %s", view.texture_path((uint32_t)ti),
+                    tex_cache_n_ >= kTexCacheMax ? "doku onbellegi dolu" : "renderer doku havuzu dolu");
+      return {};
+    }
+    tex_cache_[tex_cache_n_++] = TexCacheEntry{hsh, iw, ih, srgb, th};
+    stats_.textures_loaded++;
+    return tex_handle[ti][s] = th;
+  };
+  // Malzemenin dokularini kayda gore kurar; kaydi olmayan (ya da onceki sahneden dokulu kalmis havuz yuvasi) VARSAYILANA doner.
+  // Descriptor yalniz DEGISINCE yazilir: dokusuz sahnelerin yeniden yuklenmesi bugunku gibi yalniz UBO'ya dokunur.
+  auto doku_bagla = [&](renderer::MaterialHandle m, const SceneBlobMaterial *ma) {
+    if (!m.valid()) return;
+    renderer::PbrTextures want{};
+    renderer::TextureHandle alb = r.default_texture();
+    if (ma) {
+      const renderer::TextureHandle a = doku(ma->tex[kMatTexAlbedo], true);
+      if (a.valid()) alb = a;
+      want.normal = doku(ma->tex[kMatTexNormal], false);
+      want.orm = doku(ma->tex[kMatTexOrm], false);
+      want.emissive = doku(ma->tex[kMatTexEmissive], true);
+      want.normal_scale = ma->normal_scale;
+      want.occlusion_strength = want.orm.valid() ? ma->occlusion : 0.0f; // ORM yoksa AO da yok (renderer: 0 = occlusion YOK)
+    }
+    const renderer::PbrTextures cur = r.material_textures(m);
+    if (cur.orm.id != want.orm.id || cur.normal.id != want.normal.id || cur.emissive.id != want.emissive.id ||
+        cur.normal_scale != want.normal_scale || cur.occlusion_strength != want.occlusion_strength)
+      r.set_material_textures(m, want);
+    if (r.material_albedo(m).id != alb.id) r.set_material_albedo(m, alb);
+  };
   uint32_t k = 0;
   for (uint32_t i = 0; i < view.h->draw_count; i++) {
     const SceneBlobDraw &d = view.draws[i];
     if (d.entity >= kSceneMaxEntities || (d.primitive < 0 && !poly_meshes_[d.entity].valid())) continue;
     if (k >= kSceneMaxEntities) { stats_.materials_failed++; continue; }
     entity_mats_[d.entity] = malzeme(mat_pool_[k], pbr_of(d));
+    doku_bagla(entity_mats_[d.entity], view.material_of(d.entity));
     k++;
   }
-  if (k > mat_pool_n_) mat_pool_n_ = k;
+  // v18 (E13): arazi / voksel / su / modelsiz cokgen VARLIGIN kendi malzemesiyle (renk + PBR; arazi ve cokgende dokular).
+  // Editor ayni kuralla cizer. Eskiden tur basina sabit malzeme vardi (arazi gri 0,7): kart oyunda etkisizdi (8fe).
+  // Model kaydi olan varligin malzemesi yukarida kuruldu (ayni degerler), yeniden kurulmaz.
+  for (uint32_t i = 0; i < view.h->surface_count; i++) {
+    const SceneBlobSurface &su = view.surfaces[i];
+    if (su.entity >= kSceneMaxEntities || entity_mats_[su.entity].valid()) continue;
+    if (k >= kSceneMaxEntities) { stats_.materials_failed++; continue; }
+    entity_mats_[su.entity] = malzeme(mat_pool_[k++], pbr_of(su));
+    // H4: voksel / suya doku UYGULANMAZ (editor de uygulamaz); yalniz arazi ve cokgen. nullptr havuz yuvasini temizler.
+    const uint32_t c = view.entities[su.entity].components;
+    doku_bagla(entity_mats_[su.entity], (c & (kSceneTerrain | kScenePoly)) ? view.material_of(su.entity) : nullptr);
+  }
+  // Yedek: yuzey kaydi kurulamayan (havuz dolu) varlik eski tur malzemesiyle cizilir (sayildi: materials_failed).
   if (view.h->terrain_count) {
     renderer::PbrParams p; p.metallic = 0.1f; p.roughness = 0.9f;
     terrain_mat_ = malzeme(terrain_pool_, p);
+    doku_bagla(terrain_mat_, nullptr); // ortak arazi malzemesi hep dokusuz (havuz yuvasi onceki sahneden kalmis olabilir)
   }
+  if (k > mat_pool_n_) mat_pool_n_ = k;
   if (view.h->voxel_count) {
     renderer::PbrParams p; p.metallic = 0.0f; p.roughness = 0.5f;
     voxel_mat_ = malzeme(voxel_pool_, p);
@@ -423,28 +520,90 @@ void SceneRuntime::update(float dt, const sim::Physics *ph) {
   Rng &rng = particle_rng_;
   for (uint32_t i = 0; i < view_.h->particle_count; i++) {
     const SceneBlobParticle &ep = view_.particles[i];
-    if (!(ep.spawn_rate > 0)) continue;
+    const float rate = particle_rate_[i] >= 0.0f ? particle_rate_[i] : ep.spawn_rate; // G3: betik ezmesi
+    if (!(rate > 0)) continue;
     // Tam sayi kismi + kesirli kismin OLASILIGI: saniyede 200 parcacik isteyen
     // bir yayici 60 fps'te karede 3.33 dogurur. Tek bir "rastgele < oran"
     // testi kare basina en fazla 1 ile sinirlar ve yuksek hizlari sessizce kirpar.
-    const float want = ep.spawn_rate * dt;
+    const float want = rate * dt;
     uint32_t k = (uint32_t)want;
     if (rng.next_float() < want - (float)k) k++;
     if (!k) continue;
     const Mat4 m = entity_matrix(ep.entity, ph);
-    // v9: renk / yercekimi / turbulans / carpisma / alt yayici -- editorle
-    // AYNI cevirim (scene_particle_emitter). v8'e kadar burada yalniz bes alan
-    // kopyalaniyordu ve oyunda her parcacik BEYAZDI (Geri bildirim #3).
-    ParticleEmitterConfig cfg = scene_particle_emitter(ep, Vec3{m.m[3][0], m.m[3][1], m.m[3][2]});
-    if (ep.sub_on_death) {
-      particle_sub_cfg_[i] = scene_particle_sub_emitter(cfg);
-      cfg.sub_emitter = &particles_;
-      cfg.sub_emitter_cfg = &particle_sub_cfg_[i];
-    }
-    particles_.emit(cfg, k, rng);
+    particles_.emit(emitter_config(i, Vec3{m.m[3][0], m.m[3][1], m.m[3][2]}), k, rng);
   }
   // rng YALNIZ alt yayici dogarken cekilir: alt yayicisiz sahnede dizi v8'le ayni.
   particles_.update(dt, &rng);
+}
+
+ParticleEmitterConfig SceneRuntime::emitter_config(uint32_t i, Vec3 at) {
+  const SceneBlobParticle &ep = view_.particles[i];
+  // v9: renk / yercekimi / turbulans / carpisma / alt yayici -- editorle
+  // AYNI cevirim (scene_particle_emitter). v8'e kadar burada yalniz bes alan
+  // kopyalaniyordu ve oyunda her parcacik BEYAZDI (Geri bildirim #3).
+  ParticleEmitterConfig cfg = scene_particle_emitter(ep, at);
+  if (ep.sub_on_death) {
+    particle_sub_cfg_[i] = scene_particle_sub_emitter(cfg);
+    cfg.sub_emitter = &particles_;
+    cfg.sub_emitter_cfg = &particle_sub_cfg_[i];
+  }
+  return cfg;
+}
+
+int32_t SceneRuntime::emitter_of(uint32_t entity) const {
+  if (!view_.particles) return -1;
+  for (uint32_t i = 0; i < view_.h->particle_count; i++)
+    if (view_.particles[i].entity == entity) return (int32_t)i;
+  return -1;
+}
+
+uint32_t SceneRuntime::burst(uint32_t entity, uint32_t count, const Vec3 *at, const sim::Physics *ph) {
+  const int32_t i = emitter_of(entity);
+  if (i < 0 || !count) return 0;
+  Vec3 p;
+  if (at) p = *at;
+  else {
+    const Mat4 m = entity_matrix(entity, ph);
+    p = Vec3{m.m[3][0], m.m[3][1], m.m[3][2]};
+  }
+  // Ayni kalici uretec: patlatma dizisi de belirlenimli (ayni betik + ayni adimlar = ayni parcaciklar).
+  const uint32_t n = particles_.emit(emitter_config((uint32_t)i, p), count, particle_rng_);
+  stats_.particles_burst += n;
+  stats_.particles_burst_dropped += count - n; // havuz dolu: sessiz degil, kopru da loglar
+  return n;
+}
+
+bool SceneRuntime::set_emit_rate(uint32_t entity, float rate) {
+  const int32_t i = emitter_of(entity);
+  if (i < 0 || rate != rate) return false; // NaN reddedilir
+  particle_rate_[i] = rate < 0.0f ? -1.0f : rate;
+  return true;
+}
+
+float SceneRuntime::emit_rate(uint32_t entity) const {
+  const int32_t i = emitter_of(entity);
+  if (i < 0) return 0.0f;
+  return particle_rate_[i] >= 0.0f ? particle_rate_[i] : view_.particles[i].spawn_rate;
+}
+
+bool SceneRuntime::wind_at(float x, float z, Vec2 *out) const {
+  *out = sample_wind_set(wind_, x, z, particles_.wind_time());
+  return wind_.n > 0;
+}
+
+renderer::Renderer::FogParams scene_world_fog(const SceneWorld &w) {
+  using FM = renderer::Renderer::FogMode;
+  renderer::Renderer::FogParams f;
+  if (!w.fog_enabled) return f; // Off
+  f.mode = w.fog_type == 0 ? FM::Linear : w.fog_type == 1 ? FM::Exp : w.fog_type == 2 ? FM::Exp2 : FM::Height;
+  f.density = w.fog_density;
+  f.start = w.fog_start;
+  f.end = w.fog_end;
+  f.height_falloff = w.fog_height_falloff;
+  f.base_height = w.fog_base_height;
+  f.color = w.fog_color;
+  f.scattering = w.fog_scattering;
+  return f;
 }
 
 void SceneRuntime::apply_world(renderer::Renderer &r) const {
@@ -460,6 +619,7 @@ void SceneRuntime::apply_world(renderer::Renderer &r) const {
   }
   r.set_light(normalize(w.sun_dir), ambient, w.sun_diffuse);
   r.set_shadow_volume(w.shadow_center, w.shadow_radius, w.shadow_depth);
+  r.set_fog(scene_world_fog(w)); // G5
 }
 
 uint32_t SceneRuntime::spawn(sim::Physics &ph) {
@@ -717,30 +877,26 @@ void SceneRuntime::draw(renderer::Renderer &r, Vec3 cam_pos, float time_s, const
   }
   // --- v6: prosedurel mesh'ler. Tablolar bossa hicbir sey degismez, yani
   // bilesensiz bir sahnenin kare cikisi v4 ile BIT-TAM ayni kalir.
-  for (uint32_t i = 0; i < view_.h->terrain_count; i++) {
-    const SceneBlobTerrain &t = view_.terrains[i];
-    if (!terrain_meshes_[t.entity].valid()) continue;
-    r.draw(terrain_meshes_[t.entity], terrain_mat_, entity_matrix(t.entity, ph), Vec3{0.7f, 0.7f, 0.7f});
+  // v18 (E13): varligin kendi malzemesi + rengi (yuzey kaydi); kurulamadiysa eski tur malzemesi + sabit renk.
+  // Gizlenen (eng_set_visible) varligin arazisi / vokseli / suyu da CIZILMEZ (eskiden yalniz modeller ve cokgen gizleniyordu).
+  auto yuzey = [&](uint32_t ent, const renderer::MeshHandle &mesh, renderer::MaterialHandle yedek, Vec3 yedek_renk) {
+    if (ent >= kSceneMaxEntities || hidden_[ent] || undrawn_[ent] || !mesh.valid()) return;
+    const SceneBlobSurface *su = view_.surface_of(ent);
+    if (su && entity_mats_[ent].valid()) r.draw(mesh, entity_mats_[ent], entity_matrix(ent, ph), v3(su->tint));
+    else r.draw(mesh, yedek, entity_matrix(ent, ph), yedek_renk);
     stats_.draws++;
-  }
-  for (uint32_t i = 0; i < view_.h->voxel_count; i++) {
-    const SceneBlobVoxel &v = view_.voxels[i];
-    if (!voxel_meshes_[v.entity].valid()) continue;
-    r.draw(voxel_meshes_[v.entity], voxel_mat_, entity_matrix(v.entity, ph), Vec3{0.8f, 0.8f, 0.8f});
-    stats_.draws++;
-  }
+  };
+  for (uint32_t i = 0; i < view_.h->terrain_count; i++)
+    yuzey(view_.terrains[i].entity, terrain_meshes_[view_.terrains[i].entity], terrain_mat_, Vec3{0.7f, 0.7f, 0.7f});
+  for (uint32_t i = 0; i < view_.h->voxel_count; i++)
+    yuzey(view_.voxels[i].entity, voxel_meshes_[view_.voxels[i].entity], voxel_mat_, Vec3{0.8f, 0.8f, 0.8f});
   for (uint32_t i = 0; i < view_.h->poly_count; i++) {   // P2: model bileşeni olmayan çokgen (olan yukarıda kendi malzemesiyle)
     const uint32_t ent = view_.polys[i].entity;
-    if (ent >= kSceneMaxEntities || hidden_[ent] || undrawn_[ent] || !poly_meshes_[ent].valid() || view_.entities[ent].draw >= 0) continue;
-    r.draw(poly_meshes_[ent], poly_mat_, entity_matrix(ent, ph), Vec3{0.75f, 0.75f, 0.75f});
-    stats_.draws++;
+    if (ent >= kSceneMaxEntities || view_.entities[ent].draw >= 0) continue;
+    yuzey(ent, poly_meshes_[ent], poly_mat_, Vec3{0.75f, 0.75f, 0.75f});
   }
-  for (uint32_t i = 0; i < view_.h->water_count; i++) {
-    const SceneBlobWater &w = view_.waters[i];
-    if (!water_meshes_[w.entity].valid()) continue;
-    r.draw(water_meshes_[w.entity], water_mat_, entity_matrix(w.entity, ph), Vec3{0.1f, 0.4f, 0.8f});
-    stats_.draws++;
-  }
+  for (uint32_t i = 0; i < view_.h->water_count; i++)
+    yuzey(view_.waters[i].entity, water_meshes_[view_.waters[i].entity], water_mat_, Vec3{0.1f, 0.4f, 0.8f});
   // Parcaciklar kup ilkeliyle (prims_[kPrimParticle]); malzeme varsayilan —
   // her parcacik icin ayri malzeme tutmak kare icinde ayirma demek olurdu.
   if (prims_[kPrimParticle].valid()) {

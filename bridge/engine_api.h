@@ -120,6 +120,20 @@ double teng_camera_fov_get(void);
 // 1 = ayna acik; 0 = kapali ya da acilamadi (sarimi ters boru hatlari, hata loglanir).
 int teng_camera_mirror(int on);
 int teng_camera_mirror_get(void);
+// H5: sahne ruzgari (x,z) dunya noktasinda: hesapla (1 = sahnede ruzgar var), sonra teng_wind_x / teng_wind_z (m/s,
+// yatay). Parcaciklari surukleyen alanin AYNISI ve ayni an.
+int teng_wind(double x, double z);
+double teng_wind_x(void);
+double teng_wind_z(void);
+// G3: betikten parcacik. Gorunus sahnedeki parcacik bileseninden (editorde tasarlanir); `i` sahne dizini
+// (teng_scene_find), varligin parcacik bileseni yoksa HATA + 0. burst: `count` (1..havuz) parcacigi bir anda
+// dogurur — varligin yerinde ya da _at ile verilen dunya noktasinda; gercekten doganlarin sayisini dondurur
+// (havuz dolunca az: sahne basina bir kez UYARI). rate: surekli yayma hizi (parcacik/sn) ezmesi; 0 sustur, <0
+// sahnedeki degere don. alive: canli parcacik sayisi (sahne + betik, tek havuz).
+int teng_particle_burst(int i, int count);
+int teng_particle_burst_at(int i, int count, double x, double y, double z);
+int teng_particle_rate(int i, double rate);
+int teng_particle_alive(void);
 // Ekran noktasindan (teng_width/teng_height pikseli = dokunma/fare koordinati,
 // sol ust 0,0) dunyaya isin: hesapla (1 basari), sonra _ox.._dz oku (birim yon).
 int teng_screen_ray(double sx, double sy);
@@ -516,6 +530,11 @@ double teng_debug_audio_peak_channel(int ch);
 int teng_debug_clip_channels(int clip);
 // TEST: sistem arenasinin dolulugu (bayt). Klip/model/muzik yuvasi bedelini olcmek icin; SPEC'te yok.
 long long teng_debug_sys_arena_used(void);
+// TEST: renderer'in o anki sis durumu (G5). what 0: model (0 kapali, 1 dogrusal, 2 ustel, 3 ustel kare, 4 yukseklik),
+// 1: yogunluk, 2..4: renk r/g/b. Kopru kurulu degilse -1. SPEC'te yok.
+double teng_debug_fog(int what);
+// Test kancasi (SPEC'te degil): sesin kopruye son istenen perdesi (S1); olu / bilinmeyen id 0.
+double teng_debug_audio_pitch(int voice);
 int teng_touch_count(void);
 int teng_touch_id(int i); // i. basili parmagin KIMLIGI (dizin kayar, kimlik kalir; M6); yoksa -1
 // TEST: dokunus enjekte eder (penceresiz kapilar; SPEC'te yok). down 0 = parmak kalkar.
@@ -547,11 +566,16 @@ int teng_image_h(int h);
 void teng_image_nine(int h, double x, double y, double w, double hh, double u0, double v0, double u1, double v1, double src_px, double edge, int64_t color);
 int teng_image_grid(int h, int cell_w, int cell_h, int pad); // hucre sayisi, 0 hata
 void teng_image_cell(int h, int index, double x, double y, double w, double hh, int64_t color);
+// F3: donme (derece, ekranda saat yonu) + pivot (kutuya goreli 0..1; 0.5,0.5 merkez) + ayna (1 yatay, 2 dikey, 3 ikisi).
+// Aci 0 + ayna 0 = teng_image / teng_image_cell ile bayt bayt ayni. Gecersiz aci/pivot/ayna HATA, cizim yok.
+void teng_image_rot(int h, double x, double y, double w, double hh, double angle_deg, double pivot_u, double pivot_v, int flip, int64_t color);
+void teng_image_cell_rot(int h, int index, double x, double y, double w, double hh, double angle_deg, double pivot_u, double pivot_v, int flip,
+                         int64_t color);
 int teng_image_dither(int h, int on); // harmanli cizimde alfa titretmesi (E1c); varsayilan kapali
 // Kirpma (WoE M2): sonraki HUD cizimleri kutuya kesilir (CPU, eksen hizali, UV orantili). Ic ice 8.
 void teng_ui_clip(double x, double y, double w, double h);
 void teng_ui_clip_end(void);
-int teng_ui_clip_stat(int which); // son kare: 0 tamamen kirpilan dortgen, 1 kesilen dortgen
+int teng_ui_clip_stat(int which); // son kare: 0 tamamen kirpilan dortgen, 1 kesilen dortgen, 2 kutuyu kismen asan donmus resim (kesilmeden cizildi)
 // Kare hizi siniri (WoE M5): 0 kapali; penceresizde uyunmaz, sayilir
 int teng_frame_cap(int fps);
 int teng_frame_cap_stat(int which); // 0 uyku sayisi, 1 toplam uyku ms
@@ -576,7 +600,7 @@ double teng_text_width(const char *s, double scale);
 // Ceviri metni tablosu + shaping'li font (OpenType bitisik bicim, bidi). add'ler ONCE, load bir kez, kare disinda.
 int teng_text_table_add(const char *s);       // 1 eklendi, 0 hata (dolu / zaten yuklu)
 int teng_text_table_load(void);               // 1 kuruldu; sonra eng_text kapsanan metni shaping'le cizer
-int teng_text_shaped_stat(int which);         // 0 shaping'le cizilen, 1 eski fonta dusen, 2 atlas glif sayisi
+int teng_text_shaped_stat(int which);         // 0 shaping'le cizilen, 1 eski fonta dusen, 2 atlas glif sayisi, 3 SDF'le cizilen buyuk metin (G8)
 
 // --- anlik-kip (immediate mode) arayuz: menu / ayar / duraklat ---------------
 // Motorda YENI cizim yolu YOK: her sey teng_rect + teng_text uzerine kurulur.
@@ -698,6 +722,7 @@ void teng_audio_stop(int voice);
 void teng_audio_stop_all(void);
 void teng_audio_master(double gain); // ana ses seviyesi 0..1 (calan sesler de guncellenir)
 void teng_audio_gain(int voice, double gain); // calan TEK sesin seviyesi 0..4 (rampali; ana seviyeyle carpilir)
+void teng_audio_pitch(int voice, double pitch); // calan TEK sesin perdesi (calma hizi orani) 0,1..4; disi kenetlenir (S1)
 int teng_audio_play_3d(int clip, double x, double y, double z, double gain, int loop); // dunya konumunda (ses id'si; 0 hata)
 void teng_audio_position(int voice, double x, double y, double z); // 3B sesi tasi
 void teng_audio_listener(double x, double y, double z, double fx, double fy, double fz); // elle dinleyici (bakis 0: kamerayi izle)
@@ -736,6 +761,13 @@ double teng_ray_ny(void);
 double teng_ray_nz(void);
 int teng_ray_id(void);    // carpilan KOPRU varligi (0 = kopru varligi degil)
 int teng_ray_scene(void); // carpilan SAHNE varligi dizini (-1 = sahne govdesi degil)
+// F2 SUPURME: kure / kutu (merkez o) d yonunde max_dist boyunca kaydirilir; ilk dokunusa kadar merkezin aldigi yol doner
+// (-1 iska, baslangicta degiyorsa 0). Isin dar araliktan gecer, kalin sey takilir: kilic savurma, kalin mermi, kamera.
+// Ayrinti teng_ray_* okuyucularindan (son sorgu isin ya da supurme): nokta = dokunulan yuzeyde, normal = o yuzeyin
+// bize bakan normali. Kutu Y ekseninde yaw_deg doner. Sensorler ve skip_id govdesi yok sayilir. Gecersiz girdi HATA.
+double teng_sphere_cast(double ox, double oy, double oz, double dx, double dy, double dz, double radius, double max_dist, int skip_id);
+double teng_box_cast(double ox, double oy, double oz, double dx, double dy, double dz, double hx, double hy, double hz, double yaw_deg,
+                     double max_dist, int skip_id);
 // Kure sorgusu: merkeze `radius` icinde kalan kopru varliklari, YAKINDAN UZAGA
 // sirali. Zemin (dev govde, her sorguyu doldururdu) ve isik (govdesi yok)
 // disaridadir; sahne varliklari da disaridadir (onlar teng_scene_* ile okunur).

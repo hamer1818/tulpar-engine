@@ -208,6 +208,9 @@ Aşağıdaki sütun tahmin değil, dosya araması sonucu.
 
 ## 4. Yapılacaklar
 
+> **2026-12-03:** bu bölümün hâlâ açık maddeleri tek listeye alındı: [YAPILACAKLAR.md](YAPILACAKLAR.md)
+> (H2, H5, G2, G4, G9, E9, E10). Aşağısı tarihsel kayıttır.
+
 Sıra **şiddet × maliyet** ile kuruldu: önce veri kaybı, sonra yalan söyleyen arayüz,
 sonra kârlı bağlantılar, en sona pahalı yeni sistemler.
 

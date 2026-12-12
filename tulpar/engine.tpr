@@ -609,6 +609,12 @@ func isin_nx(): float { return eng_ray_nx(); }
 func isin_ny(): float { return eng_ray_ny(); }
 func isin_nz(): float { return eng_ray_nz(); }
 func isin_id(): int { return eng_ray_id(); }
+// SUPURME (F2): isin "nokta gecer mi", supurme "bu kalinlikta sey gecer mi". Donus merkezin dokunana kadar yolu
+// (-1 iska); nokta / normal / kim isin_x / isin_nx / isin_id ile okunur. Kilic savurma: kutu_supur; kamera: kure_supur.
+func kure_supur(ox, oy, oz, dx, dy, dz, yaricap, uzaklik, atla): float { return eng_sphere_cast(ox, oy, oz, dx, dy, dz, yaricap, uzaklik, atla); }
+func kutu_supur(ox, oy, oz, dx, dy, dz, yx, yy, yz, yaw, uzaklik, atla): float { return eng_box_cast(ox, oy, oz, dx, dy, dz, yx, yy, yz, yaw, uzaklik, atla); }
+func sphere_cast(ox, oy, oz, dx, dy, dz, radius, max_dist, skip): float { return eng_sphere_cast(ox, oy, oz, dx, dy, dz, radius, max_dist, skip); }
+func box_cast(ox, oy, oz, dx, dy, dz, hx, hy, hz, yaw_deg, max_dist, skip): float { return eng_box_cast(ox, oy, oz, dx, dy, dz, hx, hy, hz, yaw_deg, max_dist, skip); }
 // Kamera izdusumu (Geri bildirim #12): oyun sabiti KOPYALAMAZ, motora sorar.
 // Ekran koordinati = dokunma/fare koordinati (genislik() x yukseklik(), sol ust 0,0).
 func gorus_acisi(float derece) { eng_camera_fov(derece); }
@@ -622,6 +628,27 @@ func camera_fov_get(): float { return eng_camera_fov_get(); }
 // Dokunulan noktadaki varlik: mesafe (-1 iska); sonra isin_id() / isin_sahne() / isin_x()..
 func ekrandan_sec(float sx, float sy, float uzaklik): float { return eng_pick(sx, sy, uzaklik); }
 func pick(float sx, float sy, float max_dist): float { return eng_pick(sx, sy, max_dist); }
+// Ruzgar (H5): sahnedeki ruzgar bilesenlerinin (x,z) noktasindaki toplami; parcaciklari surukleyen alanin aynisi.
+// false = sahnede ruzgar yok. Yaprak, bayrak, yelken, savrulan nesne icin: once ruzgar(x, z), sonra ruzgar_x() / ruzgar_z().
+func ruzgar(float x, float z): bool { return eng_wind(x, z); }
+func wind(float x, float z): bool { return eng_wind(x, z); }
+func ruzgar_x(): float { return eng_wind_x(); }
+func wind_x(): float { return eng_wind_x(); }
+func ruzgar_z(): float { return eng_wind_z(); }
+func wind_z(): float { return eng_wind_z(); }
+
+// Betikten parcacik (G3): gorunus editorde (varliga Parcacik bileseni: renk, omur, hiz...), betik yalniz ne zaman /
+// nerede / ne kadar der. Yogunlugu 0 kaydedilen yayici kendiliginden yaymaz, yalniz patlatilir (vurus kivilcimi,
+// patlama, toz). Ornek: kivilcim = sahne_bul("Kivilcim"); parcacik_patlat_konum(kivilcim, 30, x, y, z);
+func parcacik_patlat(i, int sayi): int { return eng_particle_burst(i, sayi); }
+func particle_burst(i, int count): int { return eng_particle_burst(i, count); }
+func parcacik_patlat_konum(i, int sayi, float x, float y, float z): int { return eng_particle_burst_at(i, sayi, x, y, z); }
+func particle_burst_at(i, int count, float x, float y, float z): int { return eng_particle_burst_at(i, count, x, y, z); }
+// Surekli yayma hizi (parcacik/sn): 0 sustur (mesaleyi sondur), eksi deger sahnedeki yogunluga dondurur.
+func parcacik_yogunluk(i, float hiz): bool { return eng_particle_rate(i, hiz); }
+func particle_rate(i, float rate): bool { return eng_particle_rate(i, rate); }
+func parcacik_sayisi(): int { return eng_particle_alive(); }
+func particles_alive(): int { return eng_particle_alive(); }
 func ekran_isini(float sx, float sy): bool { return eng_screen_ray(sx, sy); }
 func screen_ray(float sx, float sy): bool { return eng_screen_ray(sx, sy); }
 func ekran_isini_baslangic(): Vec3 { return { x: eng_screen_ray_ox(), y: eng_screen_ray_oy(), z: eng_screen_ray_oz() }; }
@@ -1031,6 +1058,8 @@ func beep(hz, seconds, gain): int { return eng_audio_beep(hz, seconds, gain); }
 func ses_durdur(id) { eng_audio_stop(id); }
 // Calan TEK sesin seviyesi (rampali; ana seviyeyle carpilir) — muzik sonumleme, diyalogda kisma.
 func ses_kazanc(id, seviye) { eng_audio_gain(id, seviye); }
+// Calan TEK sesin perdesi (calma hizi orani; 2 = bir oktav ince, iki kat kisa). 0.1..4 (S1).
+func ses_perde(id, perde) { eng_audio_pitch(id, perde); }
 // 3B ses (2026-11-04): dunya konumunda cal; dinleyici varsayilan KAMERA.
 func cal_3b(klip, x, y, z, seviye, dongu): int { return eng_audio_play_3d(klip, x, y, z, seviye, dongu); }
 func play_sound_3d(clip, x, y, z, gain, loop): int { return eng_audio_play_3d(clip, x, y, z, gain, loop); }
@@ -1041,6 +1070,7 @@ func audio_listener(x, y, z, fx, fy, fz) { eng_audio_listener(x, y, z, fx, fy, f
 func ses_3b(en_yakin, en_uzak, hrtf): bool { return eng_audio_3d(en_yakin, en_uzak, hrtf); }
 func audio_3d(min_distance, max_distance, hrtf): bool { return eng_audio_3d(min_distance, max_distance, hrtf); }
 func voice_gain_e(id, gain) { eng_audio_gain(id, gain); }
+func voice_pitch(id, pitch) { eng_audio_pitch(id, pitch); }
 // Muzik yuvasi sayisi/suresi: ses_ac'tan ONCE (varsayilan 2 x 64 s; 0 = yuva yok, tampon ayrilmaz).
 func muzik_yuvalari(sayi, saniye): bool { return eng_music_slots(sayi, saniye); }
 func music_slots(count, seconds): bool { return eng_music_slots(count, seconds); }
@@ -1160,6 +1190,16 @@ func resim_izgara(r, hucre_w, hucre_h, bosluk): int { return eng_image_grid(r, h
 func image_grid_e(img, cell_w, cell_h, pad): int { return eng_image_grid(img, cell_w, cell_h, pad); }
 func resim_hucre(r, i, x, y, w, h, renk_) { eng_image_cell(r, i, x, y, w, h, renk_); }
 func resim_titret(int r, bool acik): bool { return eng_image_dither(r, acik); }
+// F3 donme / pivot / ayna: aci DERECE (ekranda saat yonu); pivot kutuya goreli (0.5,0.5 merkez, 0,0 sol ust);
+// ayna 0 yok, 1 yatay (sola bakan karakter), 2 dikey, 3 ikisi. Aci 0 + ayna 0 = resim_ciz.
+func resim_dondur(r, x, y, w, h, aci, renk_) { eng_image_rot(r, x, y, w, h, aci, 0.5, 0.5, 0, renk_); }
+func resim_ayna(r, x, y, w, h, ayna, renk_) { eng_image_rot(r, x, y, w, h, 0.0, 0.5, 0.5, ayna, renk_); }
+func resim_ciz_don(r, x, y, w, h, aci, pivot_u, pivot_v, ayna, renk_) { eng_image_rot(r, x, y, w, h, aci, pivot_u, pivot_v, ayna, renk_); }
+func resim_hucre_don(r, i, x, y, w, h, aci, pivot_u, pivot_v, ayna, renk_) { eng_image_cell_rot(r, i, x, y, w, h, aci, pivot_u, pivot_v, ayna, renk_); }
+func image_rotate_e(img, x, y, w, h, deg, color) { eng_image_rot(img, x, y, w, h, deg, 0.5, 0.5, 0, color); }
+func image_flip_e(img, x, y, w, h, flip, color) { eng_image_rot(img, x, y, w, h, 0.0, 0.5, 0.5, flip, color); }
+func image_draw_rot_e(img, x, y, w, h, deg, pivot_u, pivot_v, flip, color) { eng_image_rot(img, x, y, w, h, deg, pivot_u, pivot_v, flip, color); }
+func image_cell_rot_e(img, index, x, y, w, h, deg, pivot_u, pivot_v, flip, color) { eng_image_cell_rot(img, index, x, y, w, h, deg, pivot_u, pivot_v, flip, color); }
 // Kirpma (WoE M2): kaydirilabilir listeler. kirp_ac ... kirp_kapat arasindaki cizimler kutuya kesilir.
 func kirp_ac(float x, float y, float w, float h) { eng_ui_clip(x, y, w, h); }
 func kirp_kapat() { eng_ui_clip_end(); }

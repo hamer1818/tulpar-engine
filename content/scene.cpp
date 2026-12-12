@@ -224,6 +224,13 @@ void write_entity(Out &o, const SceneEntity &e) {
     // asagidaki `ilkel` satirindaki prosedurel mesh'ten cizilir.
     o.puts("  model kaynak "); o.num(e.asset); o.ch(' '); o.vec(e.tint); o.ch('\n');
   }
+  // E13 (Tuzaklar 8fe): modelsiz yuzeyin (arazi / voksel / su / cokgen) rengi. Oyun v18'den beri bu rengi cizer;
+  // satir yokken renk YALNIZ model satirinda yaziliyordu, yani arazi rengi kaydet-ac'ta sessizce beyaza donuyordu.
+  // Yalniz varsayilandan (beyaz) farkliysa: eski sahnelerin baytlari degismez.
+  if (!(e.components & kSceneModel) && (e.components & (kSceneTerrain | kSceneVoxel | kSceneWater | kScenePoly)) &&
+      (e.tint.x != 1.0f || e.tint.y != 1.0f || e.tint.z != 1.0f)) {
+    o.puts("  renk "); o.vec(e.tint); o.ch('\n');
+  }
   // `ilkel` ve `malzeme` bir bilesen DEGIL, model alanlarinin uzantisi — ve
   // ikisi de yalniz VARSAYILANDAN FARKLIYSA yazilir. Sebep kanonik bicim
   // kapisi (scene_file_editor_sahne_is_canonical): mevcut editor.sahne'de her
@@ -234,6 +241,11 @@ void write_entity(Out &o, const SceneEntity &e) {
   if (!material_is_default(e)) {
     o.puts("  malzeme "); o.num(e.metallic); o.ch(' '); o.num(e.roughness); o.ch(' '); o.num(e.reflectance);
     o.ch(' '); o.vec(e.emissive); o.ch(' '); o.num(e.emissive_strength); o.ch('\n');
+  }
+  // H4: yalniz bir doku yuvasi doluysa (dokusuz sahnelerin baytlari degismez). Olcek/AO dokuya ait, onunla yazilir.
+  if (e.mat_tex[0] >= 0 || e.mat_tex[1] >= 0 || e.mat_tex[2] >= 0 || e.mat_tex[3] >= 0) {
+    o.puts("  malzeme_doku "); o.num(e.mat_tex[0]); o.ch(' '); o.num(e.mat_tex[1]); o.ch(' '); o.num(e.mat_tex[2]); o.ch(' ');
+    o.num(e.mat_tex[3]); o.ch(' '); o.num(e.mat_normal_scale); o.ch(' '); o.num(e.mat_occlusion); o.ch('\n');
   }
   if (e.components & kSceneAnim) {
     o.puts("  animasyon "); o.num((float)e.clip); o.ch(' '); o.num(e.phase); o.ch(' '); o.num(e.speed);
@@ -343,6 +355,7 @@ void write_entity(Out &o, const SceneEntity &e) {
     o.puts("  arazi "); o.num(e.terrain_width); o.ch(' '); o.num(e.terrain_height); o.ch(' ');
     o.num(e.terrain_cell); o.ch(' '); o.num(e.terrain_amp); o.ch(' '); o.num(e.terrain_freq); o.ch(' ');
     o.num(e.terrain_octaves); o.ch(' '); o.num(e.terrain_seed); o.ch('\n');
+    if (e.terrain_sculpt >= 0) { o.puts("  arazi_yontma "); o.num(e.terrain_sculpt); o.ch('\n'); }
   }
   if (e.components & kSceneVoxel) {
     o.puts("  voksel "); o.num(e.voxel_size_x); o.ch(' '); o.num(e.voxel_size_y); o.ch(' ');
@@ -460,7 +473,9 @@ bool scene_entity_equal(const SceneEntity &a, const SceneEntity &b) {
       a.parent != b.parent || a.flags != b.flags || a.components != b.components)
     return false;
   const uint32_t c = a.components;
-  if ((c & kSceneModel) && (a.asset != b.asset || !veq(a.tint, b.tint))) return false;
+  if ((c & kSceneModel) && a.asset != b.asset) return false;
+  // E13: modelsiz yuzeyin rengi de kaydedilir (`renk` satiri), yani esitlikte de olculur.
+  if ((c & (kSceneModel | kSceneTerrain | kSceneVoxel | kSceneWater | kScenePoly)) && !veq(a.tint, b.tint)) return false;
   if ((c & kSceneAnim) && (a.clip != b.clip || !feq(a.phase, b.phase) || !feq(a.speed, b.speed) || a.anim_mode != b.anim_mode ||
                            std::strcmp(a.anim_ctrl, b.anim_ctrl) != 0)) return false;
   if ((c & kSceneLight) && (!veq(a.light_color, b.light_color) || !feq(a.light_intensity, b.light_intensity) || !feq(a.light_radius, b.light_radius) ||
@@ -489,6 +504,9 @@ bool scene_entity_equal(const SceneEntity &a, const SceneEntity &b) {
   if (!feq(a.metallic, b.metallic) || !feq(a.roughness, b.roughness) || !feq(a.reflectance, b.reflectance) ||
       !veq(a.emissive, b.emissive) || !feq(a.emissive_strength, b.emissive_strength))
     return false;
+  for (uint32_t k = 0; k < kMatTexSlots; k++)
+    if (a.mat_tex[k] != b.mat_tex[k]) return false;
+  if (!feq(a.mat_normal_scale, b.mat_normal_scale) || !feq(a.mat_occlusion, b.mat_occlusion)) return false;
   if (c & kSceneCharacter) {
     if (!feq(a.char_radius, b.char_radius) || !feq(a.char_height, b.char_height) || !feq(a.char_mass, b.char_mass) ||
         !feq(a.char_max_slope, b.char_max_slope))
@@ -511,7 +529,7 @@ bool scene_entity_equal(const SceneEntity &a, const SceneEntity &b) {
   if (c & kSceneTerrain) {
     if (!feq(a.terrain_width, b.terrain_width) || !feq(a.terrain_height, b.terrain_height) ||
         !feq(a.terrain_cell, b.terrain_cell) || !feq(a.terrain_amp, b.terrain_amp) || !feq(a.terrain_freq, b.terrain_freq) ||
-        a.terrain_octaves != b.terrain_octaves || a.terrain_seed != b.terrain_seed)
+        a.terrain_octaves != b.terrain_octaves || a.terrain_seed != b.terrain_seed || a.terrain_sculpt != b.terrain_sculpt)
       return false;
   }
   if (c & kSceneVoxel) {
@@ -696,6 +714,13 @@ int32_t SceneDesc::add_asset(const char *path) {
   std::strcpy(assets[asset_count], path);
   return (int32_t)asset_count++;
 }
+int32_t SceneDesc::add_texture(const char *path) {
+  for (uint32_t i = 0; i < texture_count; i++)
+    if (std::strcmp(textures[i], path) == 0) return (int32_t)i;
+  if (texture_count >= kSceneMaxTextures || std::strlen(path) >= kScenePathLen) return -1;
+  std::strcpy(textures[texture_count], path);
+  return (int32_t)texture_count++;
+}
 int32_t SceneDesc::find_entity(const char *name) const {
   for (uint32_t i = 0; i < entity_count; i++)
     if (std::strcmp(entities[i].name, name) == 0) return (int32_t)i;
@@ -766,6 +791,7 @@ size_t scene_write(const SceneDesc &d, char *buf, size_t cap) {
     }
   }
   for (uint32_t i = 0; i < d.asset_count; i++) { o.puts("kaynak "); o.str(d.assets[i]); o.ch('\n'); }
+  for (uint32_t i = 0; i < d.texture_count; i++) { o.puts("doku "); o.str(d.textures[i]); o.ch('\n'); } // H4
   for (uint32_t i = 0; i < d.entity_count; i++) write_entity(o, d.entities[i]);
   o.finish();
   return o.len;
@@ -785,7 +811,7 @@ bool scene_parse(const char *text, size_t len, SceneDesc *out, SceneError *err) 
   uint32_t seen_keys = 0; // bilesen olmayan satirlar (yineleme yasak)
   enum : uint32_t {
     kKonum = 1u << 0, kDonus = 1u << 1, kOlcek = 1u << 2, kEbeveyn = 1u << 3,
-    kBayrak = 1u << 4, kIlkel = 1u << 5, kMalzeme = 1u << 6
+    kBayrak = 1u << 4, kIlkel = 1u << 5, kMalzeme = 1u << 6, kMalzemeDoku = 1u << 7, kRenk = 1u << 8
   };
   // Ebeveyn satirlari: ILERI referans serbest oldugu icin gecerlilik ancak
   // dosya bitince olculebilir; hata yine de DOGRU satiri gostersin diye her
@@ -815,6 +841,9 @@ bool scene_parse(const char *text, size_t len, SceneDesc *out, SceneError *err) 
     if (in_entity) {
       if (tok_is(t[0], "son")) {
         if (n != 1) return p.fail("'son' tek basina olmali");
+        // `renk` yalniz modelsiz yuzeyde: model rengini `model` satiri tasir, iki kaynak birbirini sessizce ezmesin.
+        if ((seen_keys & kRenk) && ((seen_comp & kSceneModel) || !(seen_comp & (kSceneTerrain | kSceneVoxel | kSceneWater | kScenePoly))))
+          return p.fail("renk satiri yalniz modelsiz arazi/voksel/su/cokgende (model rengi model satirinda)");
         const uint32_t at = out->entity_count;
         if (!out->insert_entity(at, cur)) return p.fail("cok fazla varlik");
         parent_line[at] = cur_parent_line;
@@ -889,6 +918,22 @@ bool scene_parse(const char *text, size_t len, SceneDesc *out, SceneError *err) 
         if (!p.num(t[1], &cur.metallic) || !p.num(t[2], &cur.roughness) || !p.num(t[3], &cur.reflectance) ||
             !p.vec(t + 4, &cur.emissive) || !p.num(t[7], &cur.emissive_strength))
           return false;
+      } else if (tok_is(t[0], "renk")) {
+        if (n != 4 || (seen_keys & kRenk)) return p.fail("renk r g b (bir kez)");
+        seen_keys |= kRenk;
+        if (!p.vec(t + 1, &cur.tint)) return false;
+      } else if (tok_is(t[0], "malzeme_doku")) {
+        if (n != 7 || (seen_keys & kMalzemeDoku)) return p.fail("malzeme_doku renk normal orm isima normal_olcek ao (bir kez)");
+        seen_keys |= kMalzemeDoku;
+        for (uint32_t k = 0; k < kMatTexSlots; k++) {
+          if (!p.sint(t[1 + k], &cur.mat_tex[k])) return false;
+          if (cur.mat_tex[k] < -1 || (cur.mat_tex[k] >= 0 && (uint32_t)cur.mat_tex[k] >= out->texture_count))
+            return p.fail("malzeme_doku indeksi tanimsiz (doku satiri once gelmeli)");
+        }
+        if (!p.num(t[5], &cur.mat_normal_scale) || !p.num(t[6], &cur.mat_occlusion)) return false;
+        // Blob dogrulamasiyla AYNI aralik (scene_blob_open): metinde kabul edilen deger derlenince reddedilmesin.
+        if (!(cur.mat_normal_scale >= -16.0f && cur.mat_normal_scale <= 16.0f) || !(cur.mat_occlusion >= 0.0f && cur.mat_occlusion <= 1.0f))
+          return p.fail("malzeme_doku normal_olcek -16..16, ao 0..1");
       } else if (tok_is(t[0], "karakter")) {
         if (n != 5 || (seen_comp & kSceneCharacter)) return p.fail("karakter yaricap yukseklik kutle egim (bir kez)");
         if (!p.num(t[1], &cur.char_radius) || !p.num(t[2], &cur.char_height) || !p.num(t[3], &cur.char_mass) ||
@@ -947,6 +992,11 @@ bool scene_parse(const char *text, size_t len, SceneDesc *out, SceneError *err) 
             !p.uint(t[7], &cur.terrain_seed))
           return false;
         seen_comp |= kSceneTerrain;
+      } else if (tok_is(t[0], "arazi_yontma")) {
+        // `arazi` satirindan SONRA: yontma arazinin bir parcasi, tek basina anlamsiz.
+        if (n != 2 || !(seen_comp & kSceneTerrain) || cur.terrain_sculpt >= 0) return p.fail("arazi_yontma kayit (arazi satirindan sonra, bir kez)");
+        if (!p.sint(t[1], &cur.terrain_sculpt)) return false;
+        if (cur.terrain_sculpt < 0 || cur.terrain_sculpt >= (int32_t)kSceneMaxTerrainSculpts) return p.fail("arazi_yontma kayit indeksi sinir disi");
       } else if (tok_is(t[0], "voksel")) {
         if (n != 5 || (seen_comp & kSceneVoxel)) return p.fail("voksel nx ny nz hucre (bir kez)");
         if (!p.uint(t[1], &cur.voxel_size_x) || !p.uint(t[2], &cur.voxel_size_y) || !p.uint(t[3], &cur.voxel_size_z) ||
@@ -1119,6 +1169,10 @@ bool scene_parse(const char *text, size_t len, SceneDesc *out, SceneError *err) 
       } else if (tok_is(t[0], "ses")) {
         if (n < 4 || (seen_comp & kSceneAudio)) return p.fail("ses \"klip\" ses_duzeyi perde [dongu|tek] [uzamsal|2b] (bir kez)");
         if (!p.str(t[1], cur.audio_clip, sizeof cur.audio_clip) || !p.num(t[2], &cur.audio_volume) || !p.num(t[3], &cur.audio_pitch)) return false;
+        // Perde S1'den beri oyunda calar: aralik disi deger burada satir numarasiyla durur (derlenmis blob'da
+        // scene_blob_open reddederdi — oyun sahneyi hic yukleyemezdi).
+        if (!(cur.audio_pitch >= kSceneAudioPitchMin) || !(cur.audio_pitch <= kSceneAudioPitchMax))
+          return p.fail("ses perdesi 0.1..4 olmali");
         if (n >= 5) cur.audio_loop = tok_is(t[4], "dongu");
         if (n >= 6) cur.audio_spatial = tok_is(t[5], "uzamsal");
         seen_comp |= kSceneAudio;
@@ -1165,6 +1219,14 @@ bool scene_parse(const char *text, size_t len, SceneDesc *out, SceneError *err) 
       for (uint32_t k = 0; k < out->asset_count; k++)
         if (std::strcmp(out->assets[k], path) == 0) return p.fail("yinelenen kaynak");
       out->add_asset(path);
+    } else if (tok_is(t[0], "doku")) { // H4: malzeme dokusu tablosu (kaynak gibi)
+      if (n != 2) return p.fail("doku \"yol\"");
+      char path[kScenePathLen];
+      if (!p.str(t[1], path, sizeof path)) return false;
+      if (path[0] == 0 || out->texture_count >= kSceneMaxTextures) return p.fail("doku bos ya da cok fazla doku");
+      for (uint32_t k = 0; k < out->texture_count; k++)
+        if (std::strcmp(out->textures[k], path) == 0) return p.fail("yinelenen doku");
+      out->add_texture(path);
     } else if (tok_is(t[0], "isik-yon")) {
       if (n != 4 || !p.vec(t + 1, &out->sun_dir)) return n != 4 ? p.fail("isik-yon x y z") : false;
     } else if (tok_is(t[0], "isik-ortam")) {
@@ -1656,6 +1718,14 @@ bool SceneHistory::push(const SceneOp &op) {
   cursor_ = count_;
   return true;
 }
+bool SceneHistory::drop_oldest() {
+  if (count_ > cursor_) { count_ = cursor_; return true; }
+  if (cursor_ == 0) return false;
+  for (uint32_t i = 1; i < count_; i++) ops_[i - 1] = ops_[i];
+  count_--;
+  cursor_--;
+  return true;
+}
 bool SceneHistory::set_entity(SceneDesc &d, uint32_t i, const SceneEntity &after) {
   if (i >= d.entity_count || scene_entity_equal(d.entities[i], after)) return false;
   SceneOp op{};
@@ -1708,6 +1778,19 @@ bool SceneHistory::add_asset(SceneDesc &d, const char *path, int32_t *index) {
   std::snprintf(op.asset_path, sizeof op.asset_path, "%s", path);
   return push(op);
 }
+bool SceneHistory::add_texture(SceneDesc &d, const char *path, int32_t *index) {
+  if (index) *index = -1;
+  if (!path) return false;
+  const uint32_t n0 = d.texture_count;
+  const int32_t a = d.add_texture(path);
+  if (index) *index = a;
+  if (a < 0 || (uint32_t)a < n0) return false;
+  SceneOp op{};
+  op.kind = SceneOp::Texture;
+  op.index = (uint32_t)a;
+  std::snprintf(op.asset_path, sizeof op.asset_path, "%s", path);
+  return push(op);
+}
 bool SceneHistory::undo(SceneDesc &d) {
   if (cursor_ == 0) return false;
   const SceneOp &op = ops_[cursor_ - 1];
@@ -1731,6 +1814,14 @@ bool SceneHistory::undo(SceneDesc &d) {
     d.assets[op.index][0] = 0;
     d.asset_count--;
     break;
+  case SceneOp::Texture: // H4: Asset ile ayni kural (yalniz SON doku, basvuran varlik yoksa)
+    if (d.texture_count == 0 || op.index != d.texture_count - 1) return false;
+    for (uint32_t k = 0; k < d.entity_count; k++)
+      for (uint32_t s = 0; s < kMatTexSlots; s++)
+        if (d.entities[k].mat_tex[s] == (int32_t)op.index) return false;
+    d.textures[op.index][0] = 0;
+    d.texture_count--;
+    break;
   }
   cursor_--;
   return true;
@@ -1745,6 +1836,9 @@ bool SceneHistory::redo(SceneDesc &d) {
   case SceneOp::World: d.set_world(op.world_after); break;
   case SceneOp::Asset:
     if (op.index != d.asset_count || d.add_asset(op.asset_path) != (int32_t)op.index) return false;
+    break;
+  case SceneOp::Texture:
+    if (op.index != d.texture_count || d.add_texture(op.asset_path) != (int32_t)op.index) return false;
     break;
   }
   cursor_++;

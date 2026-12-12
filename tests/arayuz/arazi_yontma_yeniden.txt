@@ -1,0 +1,8 @@
+# H3: sahneyi ac ve dokunmadan kaydet (arazi_yontma.txt'nin ikinci yarisi + yontmasiz KONTROL sahnesi:
+# orada `.yontma` YARATILMAMALI).
+dogrula_metin "1 varlık"
+tus Ctrl+S
+dogrula_metin "kaydedildi: a.sahne"
+# Emniyet agi (sculpt_save) devreye girdiyse yontma YUKLENMEMIS demektir: dosya korunur ama hata budur.
+metin_yok "yontma kaydedilmedi"
+cik

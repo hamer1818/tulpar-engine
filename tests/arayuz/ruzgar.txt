@@ -1,0 +1,5 @@
+# H5 (tools/arayuz_kapi.sh): ruzgarli ve ruzgarsiz ayni ates sahnesi; editor onizlemesindeki parcaciklarin agirlik merkezi
+# ruzgarli sahnede ruzgar yonunde (+x) kaymali. Kabuk iki ekrani karsilastirir (kontrol: ruzgarsiz sahne yayicida kalir).
+bekle 150
+ekran ruzgar
+cik

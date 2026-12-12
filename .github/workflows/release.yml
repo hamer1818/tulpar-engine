@@ -33,7 +33,7 @@
 # YAYINLANMAMIS BIR IKILI NASIL ENGELLENIYOR (dort katman):
 #   1. Her is icinde SIRA: test kapisi -> paketle -> arsivle -> yukle. Kapi
 #      sifirdan farkli donerse adim zinciri orada biter, arsiv URETILMEZ.
-#   2. `toplama` isi `needs: [linux, macos, windows]` — biri kirmizi/atlanmissa
+#   2. `toplama` isi `needs: [linux, macos, windows, android_kit]` — biri kirmizi/atlanmissa
 #      GitHub bu isi hic baslatmaz.
 #   3. `yayin` isi `needs: [toplama]` — ayni sekilde.
 #   4. `yayin` indirdigi arsivlerin SHA-256 ozetini YENIDEN dogrular; tutmazsa
@@ -1485,6 +1485,131 @@ jobs:
           retention-days: 14
 
   # -------------------------------------------------------------------------
+  # ANDROID KITI (A7, 2026-12-12) — `tulpar build --target=android` motorun
+  # Android arsivlerini eklenti paketinin android/<abi>/ dizininde arar
+  # (tulpar-ext.json link.android). Masaustu paketleri bunlari tasimiyor
+  # (~100 MB/ABI): kurulu editorle APK uretilemiyordu (2026-12-12, Windows PC,
+  # editor v0.36.34). Bu is iki ABI'yi SABIT NDK ile derler, kiti paketler
+  # (tools/android_kiti_paketle.sh) ve YAYINLANACAK kit baytlariyla yayinlanmis
+  # tulpar'da bir ornek oyunu iki ABI icin LINKLER (tools/android_kiti_link_kapisi.sh,
+  # pozitif kontrollu). Editor kiti `engine_editor --guncelleme android` ile
+  # tulpar-ext/android'e kurar; sonraki her guncelleme kurulu kiti de yeniler.
+  #
+  # NDK IKI TANE, bilerek: kit ESKI ve sabit NDK ile derlenir (eski NDK'nin
+  # arsivi yeni NDK'nin libc++'iyla linklenir, tersi linklenmez — 27.0 kit +
+  # NDK 30 link olculdu 2026-12-12). Link kapisi TulparLang'in runtime'ini
+  # derledigi NDK ile (kosucunun EN YENISI) kosar: v3.48 runtime'i NDK 30
+  # libc++'ini istiyor, NDK 27/28 ile DUSER (olculdu). Kullanici da yeni NDK kurar.
+  #
+  # Cihazda KOSMAZ (CI'da Android cihazi yok): olculen "arsivler eksiksiz, ABI
+  # kilidi derlendi, oyun iki ABI'de linkleniyor". Kit `toplama`ya ancak masaustu
+  # testleri de yesilse girer (needs) — olculmemis surum yayinlanmaz kurali.
+  # -------------------------------------------------------------------------
+  android_kit:
+    name: Android kiti (NDK, arm64-v8a + x86_64)
+    needs: hazirlik
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      SURUM: ${{ needs.hazirlik.outputs.surum }}
+      # Yerel derlemeyle ayni (tools/build_bridge_android.sh en eski kurulu NDK'yi secer;
+      # gelistiricide 27.0.12077973). Degistirmek = kitin libc++ tabanini degistirmek.
+      NDK_SURUM: 27.0.12077973
+      CMAKE_GENERATOR: Ninja
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Bagimliliklar (ninja, ccache)
+        run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build ccache
+
+      - name: NDK (sabit surum)
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          [ -n "$SDK" ] && [ -d "$SDK" ] || { echo "::error::Android SDK yok (ANDROID_HOME)"; exit 1; }
+          NDK="$SDK/ndk/$NDK_SURUM"
+          if [ ! -f "$NDK/source.properties" ]; then
+            yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_SURUM" > /dev/null
+          fi
+          # Kurulan NDK GERCEKTEN istenen surum mu (dizin adi degil, NDK'nin kendi beyani).
+          grep -qx "Pkg.Revision = $NDK_SURUM" "$NDK/source.properties" \
+            || { echo "::error::NDK $NDK_SURUM kurulamadi: $(cat "$NDK/source.properties" 2>/dev/null)"; exit 1; }
+          # Link kapisinin NDK'si: kosucunun en yenisi (TulparLang runtime'i bununla derleniyor).
+          LINK_NDK="${ANDROID_NDK_LATEST_HOME:-}"
+          [ -d "$LINK_NDK/toolchains/llvm" ] || { echo "::error::ANDROID_NDK_LATEST_HOME yok — link kapisi olcemez"; exit 1; }
+          {
+            echo "TULPAR_ANDROID_NDK=$NDK"
+            echo "LINK_NDK=$LINK_NDK"
+          } >> "$GITHUB_ENV"
+          echo "kit NDK: $NDK_SURUM; link NDK: $(grep Pkg.Revision "$LINK_NDK/source.properties")" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Katman denetimi
+        run: python3 tools/layer_check.py .
+
+      - name: ccache onbellegi
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.ccache
+          key: ccache-surum-android-${{ env.NDK_SURUM }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-surum-android-${{ env.NDK_SURUM }}-
+
+      - name: Derle (iki ABI, tools/build_bridge_android.sh)
+        run: |
+          set -euo pipefail
+          ccache --zero-stats
+          TULPAR_SURUM="$SURUM" TULPAR_EXT_DIR="$PWD/kit-girdi" bash tools/build_bridge_android.sh
+          ccache --show-stats | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Kiti paketle (tools/android_kiti_paketle.sh)
+        run: bash tools/android_kiti_paketle.sh kit-girdi "$SURUM" tulpar-engine-android-kit.tar.gz
+
+      # Paketleyicinin POZITIF KONTROLU: tek arsivi eksik girdi KIT URETMEMELI.
+      - name: Paketleyici eksik arsivi reddediyor mu
+        run: |
+          set -euo pipefail
+          cp -r kit-girdi eksik-girdi
+          rm eksik-girdi/android/x86_64/libengine_jolt.a
+          if bash tools/android_kiti_paketle.sh eksik-girdi "$SURUM" /tmp/eksik-kit.tar.gz; then
+            echo "::error::pozitif kontrol — libengine_jolt.a eksik girdiyle kit URETILDI"; exit 1
+          fi
+          [ ! -e /tmp/eksik-kit.tar.gz ] || { echo "::error::reddedilen kit diskte kaldi"; exit 1; }
+          rm -rf eksik-girdi
+          echo "paketleyici eksik arsivi reddetti"
+
+      - name: Tulpar (yayinlanmis, SHA256SUMS dogrulamali)
+        run: bash tools/tulpar_indir.sh "$RUNNER_TEMP/tulpar"
+
+      # TulparLang'in Android kiti (runtime arsivleri) ayni Release'ten, ayni ozet dosyasiyla:
+      # `tulpar update --android`in kurdugu yer (ikilinin yani, android/). SURUM ikiliyle ayni olmali.
+      - name: TulparLang Android kiti (SHA256SUMS dogrulamali)
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/tulpar"
+          url="${TULPAR_INDIR_URL:-https://github.com/hamer1818/TulparLang/releases/latest/download}"
+          curl -fsSL --retry 3 -o "$d/tulpar-android-kit.tar.gz" "$url/tulpar-android-kit.tar.gz"
+          tr -d '\r' < "$d/SHA256SUMS.txt" | awk '{ n=$2; sub(/^\*/, "", n); if (n=="tulpar-android-kit.tar.gz") print $1 "  " n }' > "$d/kit-beklenen.txt"
+          [ "$(wc -l < "$d/kit-beklenen.txt")" -eq 1 ] || { echo "::error::SHA256SUMS.txt'de tulpar-android-kit.tar.gz yok"; exit 1; }
+          (cd "$d" && sha256sum -c kit-beklenen.txt)
+          tar -xzf "$d/tulpar-android-kit.tar.gz" -C "$d"
+          [ "$(cat "$d/android/SURUM")" = "$("$TULPAR" --version | head -1)" ] \
+            || { echo "::error::TulparLang kiti ($(cat "$d/android/SURUM")) ikiliyle ($("$TULPAR" --version | head -1)) ayni degil"; exit 1; }
+
+      - name: Link kapisi (yayinlanacak kit + yayinlanmis tulpar, iki ABI)
+        run: bash tools/android_kiti_link_kapisi.sh tulpar-engine-android-kit.tar.gz "$TULPAR" "$LINK_NDK" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Kiti yukle
+        uses: actions/upload-artifact@v4
+        with:
+          name: arsiv-android-kit
+          path: tulpar-engine-android-kit.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+
+  # -------------------------------------------------------------------------
   # TOPLAMA — uc arsivi bir araya getirir ve SHA-256 ozet dosyasini uretir.
   # `needs` ucunu de kapsiyor: bir platform kirmizi ya da atlanmissa GitHub bu
   # isi HIC baslatmaz, dolayisiyla ne ozet dosyasi ne de yayin olusur.
@@ -1492,7 +1617,7 @@ jobs:
   # -------------------------------------------------------------------------
   toplama:
     name: Arsivler + SHA-256
-    needs: [hazirlik, linux, macos, windows]
+    needs: [hazirlik, linux, macos, windows, android_kit]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -1519,6 +1644,7 @@ jobs:
             "tulpar-engine-${SURUM}-windows-x86_64.zip"
             "tulpar-editor-${SURUM}-x86_64.AppImage"
             "tulpar-editor-${SURUM}-kurulum-windows-x64.exe"
+            "tulpar-engine-android-kit.tar.gz"
           )
           eksik=0
           for f in "${bekle[@]}"; do
@@ -1528,13 +1654,13 @@ jobs:
             fi
           done
           if [ "$eksik" -ne 0 ]; then
-            echo "::error::Uc platformun arsivi + editor kurulumlari eksiksiz gelmeden surum uretilmez."
+            echo "::error::Uc platformun arsivi + editor kurulumlari + Android kiti eksiksiz gelmeden surum uretilmez."
             exit 1
           fi
 
           # Baska bir sey sizmis mi? (yanlis adla yuklenmis bir arsiv sessizce
           # yayina girmesin)
-          fazla="$(ls -1 | grep -vxF -e "${bekle[0]}" -e "${bekle[1]}" -e "${bekle[2]}" -e "${bekle[3]}" -e "${bekle[4]}" || true)"
+          fazla="$(ls -1 | grep -vxF -e "${bekle[0]}" -e "${bekle[1]}" -e "${bekle[2]}" -e "${bekle[3]}" -e "${bekle[4]}" -e "${bekle[5]}" || true)"
           if [ -n "$fazla" ]; then
             echo "::error::Beklenmeyen dosya(lar) indirildi:"
             echo "$fazla"
@@ -1642,6 +1768,7 @@ jobs:
             "dagitim/tulpar-engine-${SURUM}-windows-x86_64.zip" \
             "dagitim/tulpar-editor-${SURUM}-x86_64.AppImage" \
             "dagitim/tulpar-editor-${SURUM}-kurulum-windows-x64.exe" \
+            "dagitim/tulpar-engine-android-kit.tar.gz" \
             "dagitim/tulpar-engine-${SURUM}-SHA256SUMS.txt"
 
           url="$(gh release view "$SURUM" --repo "$DEPO" --json url --jq .url)"

@@ -30,6 +30,7 @@
 #include <cstdint>
 
 #include "content/particles.hpp"
+#include "content/wind.hpp"
 #include "content/scene.hpp"
 
 namespace tulpar::engine::content {
@@ -77,8 +78,8 @@ constexpr uint32_t kSceneBlobMagic = 0x4E485354u;   // "TSHN" (LE)
 // korunuyor: tablolar OKUYANLARIYLA ayni degisiklikte geldi — kopru sahne yuklenince ilk kamerayi
 // uygular (eng_scene_camera_use ile degisir), dongulu sesleri baslatir (eng_scene_sound_play tek
 // seferlikleri calar). Basligin SONUNA dort u32 (16 hizali); tablolar plan_of'ta EN SONDA, yani
-// kamerasiz/sessiz sahnenin bolum ofsetleri v9'dakiyle ayni. audio_pitch TASINMIYOR: mikserde perde
-// yok (tools/scene_check.py BLOB_MUAF, gerekceli).
+// kamerasiz/sessiz sahnenin bolum ofsetleri v9'dakiyle ayni. audio_pitch v19'a kadar TASINMIYORDU (mikserde
+// perde yoktu; v19'da reserved0 -> pitch).
 // v11 (A1b, 2026-11-13): SceneBlobAnim'e `mode` (calma kipi: ileri-geri / dongu / tek). 16 -> 20 bayt kayit; eski v10 blob'lar
 // REDDEDILIR (surum kapisi) — .sahneb turetilmistir, engine_sahnec / editor Derle yeniden uretir.
 // v12 (P2, 2026-11-14): cokgen tablosu (SceneBlobPoly: nokta sayisi, yukseklik, 32 nokta). Baslik SONUNA 4 u32 (16 B: hiza korunur);
@@ -87,7 +88,20 @@ constexpr uint32_t kSceneBlobMagic = 0x4E485354u;   // "TSHN" (LE)
 // Okuyani ayni degisiklikte: SceneRuntime animatoru yukler ve hareketten 'hiz'/'dikey' besler (content/scene_animators.hpp).
 // Eski v12 blob'lar REDDEDILIR (surum kapisi) — .sahneb turetilmistir, engine_sahnec / editor Derle yeniden uretir.
 // v14 (P2 duzenleme, 2026-11-22): SceneBlobPoly 272 -> 544 bayt (kose yuksekligi, delik, doku olcegi/acisi). Eski v13 REDDEDILIR.
-constexpr uint32_t kSceneBlobVersion = 14;
+// v15 (H3, 2026-12-03): arazi YONTMASI. SceneBlobTerrain::reserved0 -> sculpt_offset (0 = yontma yok); farklar blob'un EN
+// SONUNDA (arazi basina 16 hizali float[en*boy]). Okuyani ayni degisiklikte: SceneRuntime araziyi farklarla kurar. Eskiden
+// yontma yalniz editor belleginde yasiyordu, oyunda (ve sahne yeniden acilinca) yoktu. Eski v14 REDDEDILIR.
+// v16 (H4, 2026-12-04): malzeme DOKULARI. Doku yolu tablosu (SceneBlobTexture, metin tablosunda; sahne dizinine gore PNG/
+// JPG) + varlik basina malzeme kaydi (SceneBlobMaterial: 4 yuva + normal olcegi + AO). Baslik SONUNA 4 u32. Okuyani ayni
+// degisiklikte: SceneRuntime dokulari yukler, ilkel/cokgen/arazi malzemesine baglar. Eski v15 REDDEDILIR.
+// v17 (G5, 2026-12-04): SIS. Dunya sis alanlari basligin SONUNA (48 B). Eskiden sis yalniz .sahne metninde ve editorde
+// yasiyordu: blob'a girmedigi icin oyunda hic yoktu (scene_check dunya alanlarini denetlemiyordu, Tuzaklar 8fd).
+// Okuyani ayni degisiklikte: SceneBlobView::world + SceneRuntime::apply_world -> Renderer::set_fog. Eski v16 REDDEDILIR.
+// v18 (E13, 2026-12-04): YUZEY malzemesi tablosu (SceneBlobSurface; baslik SONUNA 4 u32). Okuyani ayni degisiklikte:
+// SceneRuntime arazi/voksel/su/modelsiz cokgeni varligin kendi rengi + PBR'iyle cizer. Eski v17 REDDEDILIR.
+// v19 (S1, 2026-12-04): SceneBlobAudio::reserved0 -> pitch (calma hizi orani, Mixer::kPitchMin..kPitchMax). Kayit boyu ayni;
+// eski blob'larda alan 0'di ve 0 gecersiz perde oldugu icin surum artti (v18 REDDEDILIR, engine_sahnec yeniden uretir).
+constexpr uint32_t kSceneBlobVersion = 19;
 constexpr uint32_t kSceneBlobEndian = 0x01020304u;
 constexpr uint32_t kSceneBlobAlign = 16;
 constexpr uint32_t kGiBlobMaxProbes = 32768; // GI sonda tablosu ust siniri (dosya formati)
@@ -161,7 +175,21 @@ struct SceneBlobHeader {
   // --- v12: cokgen (SONA; iki u32 + iki ayrilmis = 16 bayt, hiza korunur) ---
   uint32_t poly_count, poly_offset;           // SceneBlobPoly[] (varlik sirasiyla)
   uint32_t poly_reserved0, poly_reserved1;
+  // --- v16: malzeme dokulari (H4) ---
+  uint32_t texture_count, texture_offset;     // SceneBlobTexture[] (SceneDesc::textures sirasi)
+  uint32_t material_count, material_offset;   // SceneBlobMaterial[] (varlik sirasiyla; yalniz dokulu varliklar)
+  // --- v17: sis (G5). SceneWorld::fog_* HAM degerleri (editorun 16 turu dahil); cizim modeline esleme
+  // content::scene_world_fog'da. 12 x 4 = 48 bayt, hiza korunur. ---
+  uint32_t fog_type, fog_flags;               // fog_flags: kSceneBlobFogOn
+  float fog_density, fog_scattering;
+  float fog_start, fog_end, fog_height_falloff, fog_base_height;
+  float fog_color[3], fog_reserved0;
+  // --- v18: yuzey malzemesi (E13). Arazi / voksel / su ve modelsiz cokgen varliklarinin rengi + PBR'i. 16 bayt. ---
+  uint32_t surface_count, surface_offset;     // SceneBlobSurface[] (varlik sirasiyla)
+  uint32_t surface_reserved0, surface_reserved1;
 };
+constexpr uint32_t kSceneBlobFogOn = 1u;
+constexpr uint32_t kSceneBlobFogKnownFlags = kSceneBlobFogOn;
 // v10 kamera: konum/yon varligin DUNYA matrisinden (SceneBlobEntity::world; ileri -Z, yukari +Y —
 // editorun Oyun sekmesi ve kamera govdesi cizimiyle ayni kural). fov DERECE (SceneEntity::cam_fov).
 struct SceneBlobCamera {
@@ -177,7 +205,8 @@ struct SceneBlobAudio {
   uint32_t clip, clip_len;   // metin ofseti + uzunluk (NUL haric)
   uint32_t flags;            // kSceneBlobAudio*
   float volume;
-  uint32_t reserved0, reserved1, reserved2; // 0
+  float pitch;                          // v19: calma hizi orani 0,1..4 (kSceneAudioPitchMin/Max)
+  uint32_t reserved1, reserved2;        // 0
 }; // 32 bayt
 // GI sondasi: 6 yonlu ambient cube + dogrudan gunes gorunurlugu.
 // Yuz sirasi +X,-X,+Y,-Y,+Z,-Z; deger E(n)/pi, DOGRUSAL RGB (gi.hpp sozlesmesi).
@@ -248,6 +277,32 @@ struct SceneBlobDraw {
   float emissive[3];
   float emissive_strength;
 };
+// v16: malzeme dokusu yolu (SceneBlobAsset ile ayni sekil; ayri tablo cunku runtime kaynaklari glTF diye yukler).
+struct SceneBlobTexture {
+  uint32_t path;     // metin tablosu ofseti
+  uint32_t path_len; // NUL haric
+  uint32_t reserved[2];
+};
+// v16: varligin malzeme dokulari. tex: SceneBlobTexture indeksi, -1 = yok (kMatTex* sirasi: renk, normal, ORM, isima).
+struct SceneBlobMaterial {
+  uint32_t entity;
+  int32_t tex[4];
+  float normal_scale, occlusion;
+  uint32_t reserved;
+}; // 32 bayt
+static_assert(sizeof(SceneBlobMaterial) == 32, "v16 malzeme kaydi 32 bayt (dosya formati)");
+// v18 (E13): model bileseni OLMADAN cizilen yuzeylerin (arazi, voksel, su, modelsiz cokgen) rengi + PBR'i. SceneBlobDraw'in
+// malzeme alanlariyla ayni anlam (tint yazar rengi, isima siddeti ayri). Eskiden bu varliklar oyunda TUR BASINA sabit
+// malzemeyle ciziliyordu (arazi gri 0,7), editor ise varligin rengiyle: kart oyunda etkisizdi (Tuzaklar 8fe).
+struct SceneBlobSurface {
+  uint32_t entity;
+  float tint[3];
+  float metallic, roughness, reflectance;
+  float emissive[3];
+  float emissive_strength;
+  uint32_t reserved; // 0 (12 x 4 = 48 bayt, 16 hizali)
+}; // 48 bayt
+static_assert(sizeof(SceneBlobSurface) == 48, "v18 yuzey kaydi 48 bayt (dosya formati)");
 struct SceneBlobAnim {
   uint32_t entity, clip;
   float phase, speed;
@@ -304,7 +359,9 @@ struct SceneBlobTerrain {
   // ayni sozlesme); dunya boyu = (N-1) * cell.
   float width, height, cell, amp, freq;
   int32_t octaves;
-  uint32_t seed, reserved0, reserved1, reserved2, reserved3;
+  uint32_t seed;
+  uint32_t sculpt_offset; // v15: yontma farklari (float[en*boy], 16 hizali, blob basindan); 0 = yontma yok
+  uint32_t reserved1, reserved2, reserved3;
 }; // 48 bayt
 
 struct SceneBlobWater {
@@ -443,6 +500,9 @@ struct SceneBlobView {
   const SceneBlobCamera *cameras = nullptr; // v10 (bossa nullptr)
   const SceneBlobAudio *audios = nullptr;   // v10 (bossa nullptr)
   const SceneBlobPoly *polys = nullptr;     // v12 (bossa nullptr)
+  const SceneBlobTexture *textures = nullptr;   // v16 (bossa nullptr)
+  const SceneBlobMaterial *materials = nullptr; // v16 (bossa nullptr; varlik sirasiyla)
+  const SceneBlobSurface *surfaces = nullptr;   // v18 (bossa nullptr; varlik sirasiyla)
   const SceneBlobResident *residents = nullptr;
   const uint8_t *nav = nullptr; // bake edilmis Detour verisi (SALT OKUNUR; nav_size bayt)
   const SceneBlobDagMesh *dag_meshes = nullptr;
@@ -459,6 +519,23 @@ struct SceneBlobView {
   const char *script_path(uint32_t i) const { return str(scripts[i].path); }
   const char *anim_ctrl(uint32_t i) const { return anims[i].ctrl_len ? str(anims[i].ctrl) : ""; }   // v13: "" = animator yok
   const char *audio_clip(uint32_t i) const { return str(audios[i].clip); } // i SES TABLOSU indeksi
+  const char *texture_path(uint32_t i) const { return str(textures[i].path); } // v16
+  // v16: varligin malzeme kaydi ya da nullptr (tablo varlik sirasiyla; kucuk, yukleme aninda taranir).
+  const SceneBlobMaterial *material_of(uint32_t entity) const {
+    for (uint32_t k = 0; materials && k < h->material_count; k++)
+      if (materials[k].entity == entity) return &materials[k];
+    return nullptr;
+  }
+  // v18: varligin yuzey kaydi ya da nullptr (material_of ile ayni tarama).
+  const SceneBlobSurface *surface_of(uint32_t entity) const {
+    for (uint32_t k = 0; surfaces && k < h->surface_count; k++)
+      if (surfaces[k].entity == entity) return &surfaces[k];
+    return nullptr;
+  }
+  // v15: i ARAZI TABLOSU indeksi; nullptr = yontma yok. scene_blob_open sinirini olctu.
+  const float *terrain_sculpt(uint32_t i) const {
+    return terrains[i].sculpt_offset ? reinterpret_cast<const float *>(reinterpret_cast<const uint8_t *>(h) + terrains[i].sculpt_offset) : nullptr;
+  }
   uint64_t hash() const { return ((uint64_t)h->hash_hi << 32) | h->hash_lo; }
   SceneWorld world() const;
   Mat4 entity_matrix(uint32_t i) const;
@@ -491,6 +568,9 @@ struct SceneBlobExtras {
   const uint32_t *dag_children = nullptr;
   uint32_t dag_mesh_count = 0, dag_node_count = 0, dag_index_count = 0, dag_child_count = 0;
   uint32_t dag_levels = 0, dag_device_class = 0;
+  // v15: arazi yontmasi, VARLIK indeksine gore (nullptr = yok). Isaretci varligin arazisinin
+  // en*boy float'ina bakmali — scene_compile bunu dosyadan olculmus boyutla doldurur.
+  const float *terrain_sculpt[kSceneMaxEntities] = {};
   // v4: GI sonda izgarasi (content/gi.hpp -> scene_gi_bake)
   const SceneBlobGiProbe *gi_probes = nullptr;
   uint32_t gi_probe_count = 0, gi_flags = 0, gi_rays = 0, gi_bounces = 0, gi_valid = 0;
@@ -505,6 +585,9 @@ size_t scene_blob_compile_ex(const SceneDesc &d, const SceneBlobExtras *x, void 
 // Butunluk denetimi + gorunum. Hata: err (satirsiz), false. data 16 hizali olmali.
 bool scene_blob_open(const void *data, size_t size, SceneBlobView *out, SceneError *err);
 // Dosya: derle + yaz / oku (arena, 16 hizali) + ac.
+// v18 (E13): varligin yuzey kaydi (SceneBlobSurface) olur mu: arazi / voksel / su bileseni ya da MODELSIZ cokgen.
+// Editor ayni kuralla cizer (varligin rengi + PBR'i), oyun kayittan: ikisi ayrisamaz.
+bool scene_blob_has_surface(const SceneEntity &e);
 bool scene_blob_save(Arena &scratch, const SceneDesc &d, const char *path, SceneError *err);
 bool scene_blob_save_ex(Arena &scratch, const SceneDesc &d, const SceneBlobExtras *x, const char *path, SceneError *err);
 bool scene_blob_load(Arena &arena, const char *path, SceneBlobView *out, SceneError *err);
@@ -525,5 +608,12 @@ void scene_blob_particle_of(const SceneEntity &e, uint32_t entity, SceneBlobPart
 // verir (isaretci cagiranin omrunde yasamali; Particle onu tutar).
 ParticleEmitterConfig scene_particle_emitter(const SceneBlobParticle &p, Vec3 spawn_pos);
 ParticleEmitterConfig scene_particle_sub_emitter(const ParticleEmitterConfig &parent);
+
+// H5 ruzgar: varliktan blob kaydi (derleyici VE editor ayni ceviriyi kullanir) ve kayitlardan sahne ruzgar kumesi.
+// scene_wind_set_of: kume once SIFIRLANIR; kSceneWind bitli her varlik (gecersiz yon/siddet sayilmaz, tavani asan
+// set->dropped'a). Donus: kumeye giren ruzgar sayisi.
+void scene_blob_wind_of(const SceneEntity &e, uint32_t entity, SceneBlobWind *out);
+uint32_t scene_wind_set_of(const SceneBlobView &v, WindSet *set);
+uint32_t scene_wind_set_of(const SceneDesc &d, WindSet *set);
 
 } // namespace tulpar::engine::content

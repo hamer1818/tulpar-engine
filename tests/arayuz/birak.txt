@@ -1,6 +1,9 @@
 # SURUKLE-BIRAK: isletim sisteminden pencereye dosya birakilir (`birak` = GLFW drop ile ayni girdi yolu). Kapi ortami BIRAK_TPR / BIRAK_MODEL
 # yollarini verir. .tpr -> assets/betikler/ icine kopyalanir ve Kod sekmesinde acilir; .gltf -> sahne klasorune kopyalanir ve sahneye
 # EKLENIR (9 -> 10 varlik); baska tur (.txt) UYARILIR, hicbir sey eklenmez (KONTROL).
+# E6: goruntu once doku alamayan secimle birakilir: yalniz dokular/'a KOPYALANIR (KONTROL: baglanmaz); zemin secilip ayni goruntu
+# birakilinca zemin'in Albedo'su olur (ayni icerik yeniden kullanilir, _2 yok). Ses: ses kaynagi secili DEGILKEN yeni ses kaynagi
+# (10 -> 11 varlik, ad dosyadan); o secili kalir, ikinci ses onun klibi olur; Ctrl+Z klibi geri alir. Kabuk kaydedileni denetler.
 birak "@BIRAK_TPR@"
 bekle 10
 dogrula_metin "Dış editörde aç"
@@ -12,5 +15,25 @@ birak "@BIRAK_TXT@"
 bekle 10
 dogrula_metin "desteklenmeyen tür"
 dogrula_metin "(10 varlık)"
+birak "@BIRAK_PNG@"
+bekle 5
+dogrula_metin "projeye kopyaland"
+tikla "zemin" pencere=Sahne
+bekle 2
+birak "@BIRAK_PNG@"
+bekle 5
+dogrula_metin "zemin Albedo dokusu"
+birak "@BIRAK_WAV@"
+bekle 5
+dogrula_metin "ile yeni ses kayna"
+dogrula_metin "(11 varlık)"
+birak "@BIRAK_WAV2@"
+bekle 5
+dogrula_metin "klibi"
+dogrula_metin "(11 varlık)"
 ekran birak
+tus Ctrl+Z
+bekle 2
+tus Ctrl+S
+dogrula_metin "kaydedildi: assets/arena.sahne"
 cik

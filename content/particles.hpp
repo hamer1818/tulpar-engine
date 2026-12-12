@@ -25,6 +25,7 @@
 #include "core/math/random.hpp"
 #include "core/math/vec.hpp"
 #include "core/memory/arena.hpp"
+#include "content/wind.hpp"
 
 namespace tulpar::engine::content {
 
@@ -129,6 +130,7 @@ class ParticleSystem {
     capacity_ = max_particles;
     count_ = 0;
     gravity_ = gravity;
+    wind_t_ = 0.0f;
     return particles_ != nullptr;
   }
 
@@ -229,6 +231,8 @@ class ParticleSystem {
 
   // Yari-kapali (semi-implicit/symplectic) Euler guncellemesi
   void update(float dt, Rng *rng = nullptr) {
+    const float wt = wind_t_;
+    if (wind_ && wind_->n) wind_t_ += dt;
     uint32_t i = 0;
     while (i < count_) {
       Particle &p = particles_[i];
@@ -244,6 +248,15 @@ class ParticleSystem {
       if (p.drag > 0.0f) {
         const float drag_factor = std::max(0.0f, 1.0f - p.drag * dt);
         p.vel = p.vel * drag_factor;
+      }
+
+      // H5: sahne ruzgari yatay hizi kendine dogru ceker (kParticleWindCoupling). Ruzgarsiz sahnede dal YOK: davranis
+      // ve rastgele dizi ruzgar oncesiyle bit-tam ayni.
+      if (wind_ && wind_->n) {
+        const Vec2 w = sample_wind_set(*wind_, p.pos.x, p.pos.z, wt);
+        const float a = std::min(1.0f, kParticleWindCoupling * dt);
+        p.vel.x += (w.x - p.vel.x) * a;
+        p.vel.z += (w.y - p.vel.z) * a;
       }
 
       p.vel += g * dt;
@@ -285,6 +298,9 @@ class ParticleSystem {
     }
   }
 
+  // H5: sahne ruzgari (nullptr = yok). Isaretci CAGIRANIN; kume degisince yeniden verilmesi gerekmez (her update okur).
+  void set_wind(const WindSet *w) { wind_ = w; }
+  float wind_time() const { return wind_t_; }
   uint32_t alive_count() const { return count_; }
   const Particle &particle(uint32_t i) const { return particles_[i]; }
   // Renk-uzerinden-omur gibi CAGIRANA ozel gradyanlar icin (bu sinif
@@ -301,6 +317,8 @@ class ParticleSystem {
   uint32_t capacity_ = 0;
   uint32_t count_ = 0;
   Vec3 gravity_{0.0f, -9.8f, 0.0f};
+  const WindSet *wind_ = nullptr;
+  float wind_t_ = 0.0f; // ruzgar deseninin zamani (update ilerletir; gust deseni ruzgarla akar)
 };
 
 } // namespace tulpar::engine::content

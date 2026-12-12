@@ -777,9 +777,35 @@ void Renderer::ui_clip(float x, float y, float w, float h) {
 }
 void Renderer::ui_clip_off() { ui_clip_on_ = false; }
 
+namespace {
+// F3: dortgenin EKRANDAKI sinir kutusu (donmesizde kutunun kendisi). Ortusme sorusu bundan okunur (Tuzaklar 8fh).
+void ui_quad_bounds(float x, float y, float w, float h, float rc, float rs, float px, float py, float *bx, float *by, float *bw, float *bh) {
+  if (rc == 1.0f && rs == 0.0f) { *bx = x; *by = y; *bw = w; *bh = h; return; }
+  const float xs[4] = {x, x + w, x + w, x}, ys[4] = {y, y, y + h, y + h};
+  float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f;
+  for (int i = 0; i < 4; i++) {
+    const float dx = xs[i] - px, dy = ys[i] - py;
+    const float X = px + dx * rc - dy * rs, Y = py + dx * rs + dy * rc;
+    if (X < x0) x0 = X;
+    if (X > x1) x1 = X;
+    if (Y < y0) y0 = Y;
+    if (Y > y1) y1 = Y;
+  }
+  *bx = x0; *by = y0; *bw = x1 - x0; *bh = y1 - y0;
+}
+} // namespace
+
 void Renderer::ui_push_quad(float x, float y, float w, float h, float u0, float v0, float u1, float v1, uint32_t c,
-                            bool opaque) {
-  if (ui_clip_on_) {
+                            bool opaque, float rc, float rs, float px, float py) {
+  const bool rotated = !(rc == 1.0f && rs == 0.0f);
+  if (ui_clip_on_ && rotated) {
+    // F3: dondurulmus dortgen kesilemez; sinir kutusu tamamen disaridaysa uretilmez, tamamen icerideyse dokunulmaz,
+    // KISMEN asiyorsa kesilmeden uretilir ve sayilir (sessiz degil).
+    float bx, by, bw, bh;
+    ui_quad_bounds(x, y, w, h, rc, rs, px, py, &bx, &by, &bw, &bh);
+    if (bx + bw <= ui_clip_x0_ || bx >= ui_clip_x1_ || by + bh <= ui_clip_y0_ || by >= ui_clip_y1_ || w <= 0 || h <= 0) { ui_stats_.clipped++; return; }
+    if (bx < ui_clip_x0_ || by < ui_clip_y0_ || bx + bw > ui_clip_x1_ || by + bh > ui_clip_y1_) ui_stats_.clip_rot_uncut++;
+  } else if (ui_clip_on_) {
     // Eksen hizali kesim: UV dogrusal oldugu icin kesilen kenarin UV'si ayni oranla kayar.
     const float x1 = x + w, y1 = y + h;
     const float nx0 = x > ui_clip_x0_ ? x : ui_clip_x0_, ny0 = y > ui_clip_y0_ ? y : ui_clip_y0_;
@@ -803,6 +829,8 @@ void Renderer::ui_push_quad(float x, float y, float w, float h, float u0, float 
   q.x = x; q.y = y; q.w = w; q.h = h;
   q.u0 = u0; q.v0 = v0; q.u1 = u1; q.v1 = v1;
   q.rgba = c;
+  q.rc = rc; q.rs = rs; q.px = px; q.py = py;
+  if (rotated) ui_stats_.rotated++;
   q.atlas = atlas_id;
   // SDF dortgeni her zaman HARMANLIDIR (kapsama mesafeden uretilir).
   q.sdf = ui_sdf_ ? 1 : 0;
@@ -815,8 +843,10 @@ void Renderer::ui_push_quad(float x, float y, float w, float h, float u0, float 
   // doldurur (okunur + yazilir). Opak tam ekran dortgen SORUN DEGIL (tile
   // yuklemesini bile kaldirabilir), yalniz HARMANLI olan sayilir.
   if (!opaque) {
-    const float ox0 = x > 0 ? x : 0, oy0 = y > 0 ? y : 0;
-    const float ox1 = (x + w) < ui_w_ ? (x + w) : ui_w_, oy1 = (y + h) < ui_h_ ? (y + h) : ui_h_;
+    float bx = x, by = y, bw = w, bh = h;
+    if (rotated) ui_quad_bounds(x, y, w, h, rc, rs, px, py, &bx, &by, &bw, &bh);
+    const float ox0 = bx > 0 ? bx : 0, oy0 = by > 0 ? by : 0;
+    const float ox1 = (bx + bw) < ui_w_ ? (bx + bw) : ui_w_, oy1 = (by + bh) < ui_h_ ? (by + bh) : ui_h_;
     if (ox1 > ox0 && oy1 > oy0 && (ox1 - ox0) * (oy1 - oy0) >= cfg_.ui_fullscreen_blend_ratio * ui_w_ * ui_h_) {
       ui_stats_.fullscreen_blended++;
       ui_warning_ = "tam ekrani kaplayan HARMANLI arayuz katmani (TBDR: butun tile'lar dolar)";
@@ -836,6 +866,12 @@ void Renderer::ui_quad(float x, float y, float w, float h, float u0, float v0, f
 }
 void Renderer::ui_quad_opaque(float x, float y, float w, float h, float u0, float v0, float u1, float v1, uint32_t c) {
   ui_push_quad(x, y, w, h, u0, v0, u1, v1, c, /*opaque=*/(c >> 24) == 255u);
+}
+void Renderer::ui_quad_rot(float x, float y, float w, float h, float u0, float v0, float u1, float v1, uint32_t c, float radians,
+                           float pivot_x, float pivot_y, bool opaque) {
+  const bool op = opaque && (c >> 24) == 255u;
+  if (radians == 0.0f || !std::isfinite(radians)) { ui_push_quad(x, y, w, h, u0, v0, u1, v1, c, op); return; } // 0: eski yol, bayt bayt
+  ui_push_quad(x, y, w, h, u0, v0, u1, v1, c, op, std::cos(radians), std::sin(radians), pivot_x, pivot_y);
 }
 void Renderer::ui_rect(float x, float y, float w, float h, uint32_t c) {
   // Atlasin (0,0) texeli beyaz opak (font yukleyici garanti eder); atlas yoksa varsayilan 1x1 beyaz.
@@ -930,7 +966,9 @@ void Renderer::ui_group_by_atlas(uint32_t from, uint32_t to) {
       boxes[k] = UiBox{};
       k++;
     }
-    boxes[g].add(q.x, q.y, q.w, q.h);
+    float bx, by, bw, bh;
+    ui_quad_bounds(q.x, q.y, q.w, q.h, q.rc, q.rs, q.px, q.py, &bx, &by, &bw, &bh); // F3: donmus dortgenin gercek kapsami
+    boxes[g].add(bx, by, bw, bh);
   }
   if (k < 2) return;
   for (uint32_t i = 0; i < k; i++)
@@ -971,13 +1009,15 @@ uint32_t Renderer::ui_build_order() {
   UiBox blocked;
   for (uint32_t i = 0; i < n; i++) {
     UiQuad &q = ui_quads_[i];
-    if (q.opaque && !blocked.hits(q.x, q.y, q.w, q.h)) {
+    float bx, by, bw, bh;
+    ui_quad_bounds(q.x, q.y, q.w, q.h, q.rc, q.rs, q.px, q.py, &bx, &by, &bw, &bh); // F3: donmus dortgenin gercek kapsami
+    if (q.opaque && !blocked.hits(bx, by, bw, bh)) {
       q.hoist = 1;
       ui_stats_.hoisted++;
     } else {
       q.hoist = 0;
       if (q.opaque) ui_stats_.blocked_hoists++;
-      blocked.add(q.x, q.y, q.w, q.h);
+      blocked.add(bx, by, bw, bh);
     }
   }
   uint32_t k = 0;
@@ -1006,6 +1046,12 @@ void Renderer::ui_emit(VkCommandBuffer cb, bool overdraw) {
       const float x = q.x, y = q.y, w = q.w, h = q.h;
       v[0] = {x, y, q.u0, q.v0, q.rgba};         v[1] = {x + w, y, q.u1, q.v0, q.rgba};     v[2] = {x + w, y + h, q.u1, q.v1, q.rgba};
       v[3] = {x, y, q.u0, q.v0, q.rgba};         v[4] = {x + w, y + h, q.u1, q.v1, q.rgba}; v[5] = {x, y + h, q.u0, q.v1, q.rgba};
+      if (!(q.rc == 1.0f && q.rs == 0.0f)) // F3: koseler pivot etrafinda doner (donmesizde yukaridaki formul aynen kalir)
+        for (int k = 0; k < 6; k++) {
+          const float dx = v[k].x - q.px, dy = v[k].y - q.py;
+          v[k].x = q.px + dx * q.rc - dy * q.rs;
+          v[k].y = q.py + dx * q.rs + dy * q.rc;
+        }
       if (q.opaque) opaque_n++;
       if (q.sdf) sdf_n++;
       uint32_t g = 0;
@@ -2274,6 +2320,20 @@ void Renderer::begin_frame(uint32_t frame_index) {
   u.shadow_params[1] = cfg_.shadow_bias;
   u.shadow_params[2] = shadow_info_.enabled ? 1.0f : 0.0f;
   u.shadow_params[3] = cfg_.shadow_normal_offset;
+  // G5: sis. Gecersiz model / NaN kapali sayilir (shader'da "x < 0.5" kapali dal).
+  {
+    const FogParams &f = fog_;
+    const uint32_t m = (uint32_t)f.mode;
+    const bool on = m >= 1 && m <= 4;
+    u.fog_params[0] = on ? (float)m : 0.0f;
+    u.fog_params[1] = f.density > 0.0f ? f.density : 0.0f;
+    u.fog_params[2] = f.start;
+    u.fog_params[3] = f.end;
+    u.fog_color[0] = f.color.x; u.fog_color[1] = f.color.y; u.fog_color[2] = f.color.z;
+    u.fog_color[3] = f.scattering > 0.0f ? f.scattering : 0.0f;
+    u.fog_height[0] = f.height_falloff; u.fog_height[1] = f.base_height;
+    u.fog_height[2] = u.fog_height[3] = 0.0f;
+  }
   std::memcpy(ubo_mem_[frame_].mapped, &u, sizeof u);
   // --- Hareket gecisinin kare bloku ----------------------------------------
   // Ilk karede onceki viewproj YOK: bu karenin matrisi kullanilir -> MV 0
@@ -3630,9 +3690,12 @@ bool Renderer::make_post(VkRenderPass target_rp) {
 void Renderer::record_hdr_scene(VkCommandBuffer cb) {
   rhi::VkApi &a = dev_->api();
   VkClearValue clears[2]{};
-  clears[0].color.float32[0] = cfg_.post_clear.x;
-  clears[0].color.float32[1] = cfg_.post_clear.y;
-  clears[0].color.float32[2] = cfg_.post_clear.z;
+  // G5: sis acikken arka plan sis rengi (sonsuz uzaklik tam sislidir; uzak nesne arka plana karisir).
+  const uint32_t fm = (uint32_t)fog_.mode;
+  const Vec3 clr = (fm >= 1 && fm <= 4) ? fog_.color : cfg_.post_clear;
+  clears[0].color.float32[0] = clr.x;
+  clears[0].color.float32[1] = clr.y;
+  clears[0].color.float32[2] = clr.z;
   clears[0].color.float32[3] = 1.0f;
   clears[1].depthStencil = {1.0f, 0};
   VkRenderPassBeginInfo rbi{};
