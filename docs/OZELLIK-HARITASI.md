@@ -3,7 +3,7 @@
 
 Bu sayfa motorun **bütün özelliklerinin** aranabilir haritasıdır: bir şey nerede, hangi köprü fonksiyonu, hangi editör komutu, hangi test, hangi belge. Kaynaktan üretilir (eskirse `tools/ozellik_haritasi.py --denetle` kırmızı döner). Hızlı arama: `python3 tools/ozellik_haritasi.py --ara <kelime>` ya da bu dosyada grep.
 
-**Sayılar:** köprü 468 fonksiyon · 956 `ENGINE_TEST` · ~32 editör komutu.
+**Sayılar:** köprü 468 fonksiyon · 960 `ENGINE_TEST` · ~32 editör komutu.
 
 ## 0. Zihin haritası (üst düzey)
 
@@ -364,7 +364,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `content/wind.cpp` — 
 - `content/wind.hpp` — Prosedurel ruzgar alani (500 madde listesi #472 "Wind
 
-### app — L6 (81 dosya, 40389 satır)
+### app — L6 (81 dosya, 40695 satır)
 
 - `app/android_main.cpp` — Android NativeActivity host (native_app_glue). Iki kip, sistem
 - `app/baslatici_win.cpp` — Windows baslaticisi "Tulpar Editor.exe" (docs/EDITOR-UYGULAMA-PLANI.md U7b).
@@ -462,13 +462,15 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `bridge/tulpar_kopru.cpp` — TulparLang yerel eklenti yapistiricisi (bkz. tulpar_kopru.h).
 - `bridge/tulpar_kopru.h` — TulparLang yerel eklenti yapistiricisi (K303, 2026-10-02).
 
-### tools — L7 (75 dosya, 18016 satır)
+### tools — L7 (77 dosya, 18155 satır)
 
 - `tools/android_adb_hazir.sh` — Tulpar Engine — adb cihazi HAZIR mi? (tools/android_*.sh kaynak olarak okur: `. android_adb_hazir.sh`)
 - `tools/android_google.py` — Tulpar Engine — Android yerli "Google ile giris" paketi (KOPRU §16) + motorun Java bilesenleri.
 - `tools/android_iki_oturum.sh` — Android: AYNI SURECTE ikinci (ve N.) motor oturumu (Tuzaklar 8ct).
 - `tools/android_kanca_olcumu.sh` — Android: betik kancasi dagitiminin CIHAZDAKI maliyeti (Geri bildirim #14).
 - `tools/android_kayit_dis.sh` — Android: kayit dosyasi adb ile okunup yazilabiliyor mu (Geri bildirim #19).
+- `tools/android_kiti_link_kapisi.sh` — Android kiti LINK KAPISI (A7, 2026-12-12): yayinlanacak kit kurulu bir motorda gercekten APK
+- `tools/android_kiti_paketle.sh` — Android kiti paketleyici: tulpar-engine-android-kit.tar.gz (surum varligi, A7, 2026-12-12).
 - `tools/android_run.sh` — Tulpar Engine — telefonda kosum (adb). NDK ile derler, NativeActivity APK'sini
 - `tools/android_yasam_dongusu.sh` — Android yasam dongusu kapisi (Geri bildirim #18, #8, #9, #17). Fiziksel cihazda / emulatorde.
 - `tools/arayuz.py` — Arayuz surucusu istemcisi (docs/ARAYUZ-SURUCUSU.md): penceresiz editoru CANLI surer.
@@ -1157,7 +1159,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 
 ## 4. Testler ve kapılar
 
-`./yapi/engine_tests [alt dize]` — adın ALT DİZE eşleşmesi. Toplam **956** `ENGINE_TEST` (koşan sayı için özet satırı: `M atlandi`'yı oku). Yeni test dosyası `CMakeLists.txt` `ENGINE_TEST_SOURCES`'a ELLE eklenir.
+`./yapi/engine_tests [alt dize]` — adın ALT DİZE eşleşmesi. Toplam **960** `ENGINE_TEST` (koşan sayı için özet satırı: `M atlandi`'yı oku). Yeni test dosyası `CMakeLists.txt` `ENGINE_TEST_SOURCES`'a ELLE eklenir.
 
 ### Ad önekine göre (öne göre süz: `engine_tests <önek>`)
 
@@ -1166,7 +1168,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `scene` — 61
 - `renderer` — 42
 - `content` — 31
-- `updater` — 20
+- `updater` — 24
 - `audio` — 19
 - `render` — 18
 - `cluster` — 16
@@ -1417,7 +1419,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `tests/test_text_shape.cpp` — 8 test
 - `tests/test_thermal.cpp` — 2 test
 - `tests/test_timers.cpp` — 13 test
-- `tests/test_updater.cpp` — 20 test
+- `tests/test_updater.cpp` — 24 test
 - `tests/test_vk_steady.cpp` — 4 test
 - `tests/test_voxel.cpp` — 4 test
 - `tests/test_vsm.cpp` — 12 test
@@ -1432,6 +1434,8 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `tools/android_iki_oturum.sh` — Android: AYNI SURECTE ikinci (ve N.) motor oturumu (Tuzaklar 8ct).
 - `tools/android_kanca_olcumu.sh` — Android: betik kancasi dagitiminin CIHAZDAKI maliyeti (Geri bildirim #14).
 - `tools/android_kayit_dis.sh` — Android: kayit dosyasi adb ile okunup yazilabiliyor mu (Geri bildirim #19).
+- `tools/android_kiti_link_kapisi.sh` — Android kiti LINK KAPISI (A7, 2026-12-12): yayinlanacak kit kurulu bir motorda gercekten APK
+- `tools/android_kiti_paketle.sh` — Android kiti paketleyici: tulpar-engine-android-kit.tar.gz (surum varligi, A7, 2026-12-12).
 - `tools/android_run.sh` — Tulpar Engine — telefonda kosum (adb). NDK ile derler, NativeActivity APK'sini
 - `tools/android_yasam_dongusu.sh` — Android yasam dongusu kapisi (Geri bildirim #18, #8, #9, #17). Fiziksel cihazda / emulatorde.
 - `tools/arayuz.py` — Arayuz surucusu istemcisi (docs/ARAYUZ-SURUCUSU.md): penceresiz editoru CANLI surer.
@@ -1785,6 +1789,7 @@ Hangi dizinde geçtiği yanında; anlamı için ilgili dosyada/`CLAUDE.md`'de ar
 - `TULPAR_GIZMO_SONDA` — app
 - `TULPAR_GUNCELLEME` — app
 - `TULPAR_GUNCELLEME_DIZIN` — app, tests
+- `TULPAR_GUNCELLEME_INDIRME` — app
 - `TULPAR_GUNCELLEME_SURUM` — app, tests
 - `TULPAR_GUNCELLEME_URL` — app, tests
 - `TULPAR_HTTPS_ONLINE` — tests
@@ -1890,4 +1895,4 @@ Kapasiteler init'te alınır; dolunca geçersiz handle döner ve SAYILIR (sessiz
 - `app/editor_palette.hpp`: `kMaxPaletteResults`=48, `kPaletteQueryLen`=64
 - `app/editor_props.hpp`: `kPropDeclMax`=32, `kPropCacheMax`=8, `kPropScanTextMax`=256
 - `app/editor_update.hpp`: `kUpdPathCap`=1024, `kUpdTestKeptMax`=8
-- `app/updater.hpp`: `kUpdTagLen`=48, `kUpdUrlLen`=512, `kUpdNotesLen`=16384, `kUpdErrLen`=256, `kUpdPathLen`=256, `kUpdMaxFiles`=2048, `kUpdTextCap`=256
+- `app/updater.hpp`: `kUpdTagLen`=48, `kUpdUrlLen`=512, `kUpdNotesLen`=16384, `kUpdErrLen`=256, `kUpdPathLen`=256, `kUpdMaxFiles`=2048, `kUpdTextCap`=256, `kUpdAndroidKitAbiCount`=2, `kUpdAndroidKitLibCount`=13

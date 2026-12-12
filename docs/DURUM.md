@@ -185,7 +185,16 @@ Bu belgenin geri kalanı 2026-09-15 anlık görüntüsüdür; bu bölüm bugünk
 | macOS arm64 (CI + sürüm) | MoltenVK | tam; AArch64 fiber assembly'si yalnız burada | CI: tam; sürüm işinde koşmuyor | zorunlu, 60 kare |
 | Windows x86_64 (CI + sürüm) | **SwiftShader** (Chrome'un ICD'si, kayıt defterinden; 2026-10-05'ten beri) | tam; Vulkan/katman atlaması KIRMIZI (sürüm provası 2026-10-05: 615/615, 9 atlandı — hiçbiri Vulkan/katman gerekçeli değil, 159 s) | CI + sürüm, `--uzun-atla`: 2 uzun taban çizgisi görünür ATLANDI, kalanı koşar (18 geçti) | zorunlu, 60 kare, hata 0 |
 | RTX 5080 / Linux (yerel) | NVIDIA | tam (616/616, 0 atlandı) | tam (23 geçti) | — |
+| Android kiti (sürüm, 2026-12-12) | — (cihaz yok) | koşmaz | iki ABI **link** kapısı: yayınlanacak kit + yayınlanmış `tulpar` ile `engine_ilk_oyun` → `libtulpargame.so`; kit çıkarılınca düşmesi pozitif kontrol | kit SHA256SUMS'ta, `toplama` masaüstü işlerini de bekler |
 
+- **Kurulu motor APK üretebilir** (A7, 2026-12-12): her sürüm `tulpar-engine-android-kit.tar.gz` yayınlar
+  (`release.yml` `android_kit`: sabit NDK 27.0.12077973, iki ABI, `tools/android_kiti_paketle.sh` +
+  `tools/android_kiti_link_kapisi.sh`); `engine_editor --guncelleme android` kiti `<kurulum>/tulpar-ext/android/`'a
+  kurar, sonraki her güncelleme kurulu kiti de yeniler. Eksik dosyalı / başka sürümlü kit reddedilir, eski kit
+  yerinde kalır (`engine_tests updater_android_kit_*`; denetimler kapatılınca 3 test kırmızı, ölçüldü).
+  Yerelde (2026-12-12): kit kurulmuş `tulpar-ext` ile `tulpar build --target=android` örnek oyunu iki ABI'de
+  linkledi (TulparLang v3.48.1, NDK 30). **Açık:** Windows host'ta Android paketleme (A8) — TulparLang'in NDK
+  araç yolu `prebuilt/linux-x86_64` sabit. Ayrıntı: [KOPRU.md](KOPRU.md) §2.1 "Android kiti".
 - Windows'ta GPU kapıları **artık atlanmıyor** (2026-10-05'e kadar ICD yoktu ve hepsi atlanıyordu).
   MSYS2 mesa lavapipe denendi, **elendi** (bellek bırakırken yığını bozuyor, Tuzaklar 8cr).
 - `release.yml`'in Windows işi `ci.yml` ile aynı betikleri koşar (`tools/windows_vulkan_icd.sh`,

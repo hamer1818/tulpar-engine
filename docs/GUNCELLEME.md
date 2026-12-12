@@ -21,8 +21,14 @@ download() → [curl SHA256SUMS] → [curl arşiv.kismi] → ad düzelt → boyu
                          → paket dosyaları özetlenir (bütçeli)
                          → kurulu dosyalar özetlenir (bütçeli) → plan
            → Staged
-install()  → (senkron) yedeğe taşı → yeniyi yerine taşı → DOSYALAR.txt EN SON
+           → (tulpar-ext/android kuruluysa) [curl Android kiti] → Verifying → [tar]
+                         → upd_android_kit_check
+           → Staged
+install()  → (senkron) yedeğe taşı → yeniyi yerine taşı → (Android kiti) → DOSYALAR.txt EN SON
            → Installed (yeniden başlatma gerekli)   | hata: ters sırayla geri al → Failed
+
+download_android_kit() → [curl <kök>/<sürüm>/SHA256SUMS] → [curl kit] → Verifying → [tar]
+           → upd_android_kit_check → Staged → install(): yalnız tulpar-ext/android
 ```
 
 Her ok bir `poll()` geçişidir: alt süreç bitmemişse ya da bütçe dolduysa `poll()` hemen
@@ -32,7 +38,7 @@ döner. Hiçbir adım bir karede bütün paketi özetlemez.
 
 | konu | kural |
 |---|---|
-| bellek | `Updater::arena_bytes()` kadar arena (ölçüldü: 1 267 144 B, kanarya payı dahil). Disabled iken yalnız `Impl` ayrılır (ölçüldü: 28 832 B). Yer yoksa `init` **false** döner, arenanın Fatal politikasına düşmez. |
+| bellek | `Updater::arena_bytes()` kadar arena (ölçüldü: 1 271 816 B, kanarya payı dahil; 2026-12-12, Android kiti alanlarıyla — önce 1 267 144). Disabled iken yalnız `Impl` ayrılır (ölçüldü: 33 504 B; önce 28 832). Yer yoksa `init` **false** döner, arenanın Fatal politikasına düşmez. |
 | `poll()` | Editör her kare çağırır. İş yoksa O(1) (ölçüldü: ~1 ns), `operator new` yok (AllocGate ile ölçülür). |
 | `cleanup(dir)` | Açılışta **bir kez**, ilk `check()`ten ÖNCE (bir iş sürerken çağrılırsa onun çalışma alanını da siler). `.guncelleme/` altını siler (eski yedekler, yarım indirmeler). Silinemeyen dosya (Windows'ta eski süreç hâlâ açık) hata değil, sonraki açılışa kalır. `GERI-ALMA-EKSIK.txt` işareti varsa HİÇBİR ŞEY silmez. |
 | `release().html_url` | Yalnız `https://github.com/` ile başlıyorsa dolu (arayüz tarayıcıda açabilir); aksi boş. |
@@ -192,6 +198,7 @@ denetimde görünür.
 engine_editor --surum                  # "<sürüm|kaynak derlemesi> <platform>", 0
 engine_editor --guncelleme denetle     # 0 güncel, 10 yeni sürüm var, 1 hata, 2 bilinmeyen fiil
 engine_editor --guncelleme kur         # denetle + indir + doğrula + aç + plan + kur; 0/1 (yeniden başlatmaz)
+engine_editor --guncelleme android     # çalışan sürümün Android kitini tulpar-ext/android'e kurar; 0/1 (A7)
 ```
 
 `poll()` 20 ms uykuyla sürülür; denetimde 120 s, indirmede 30 dk zaman aşımı
@@ -205,6 +212,7 @@ engine_editor --guncelleme kur         # denetle + indir + doğrula + aç + plan
 | `TULPAR_GUNCELLEME_URL` | API adresi (çekirdek okur; `file://` de kabul) — sınama |
 | `TULPAR_GUNCELLEME_DIZIN` | kurulum dizini (varsayılan: ikilinin dizini) — sınama; Windows'ta ASCII yol |
 | `TULPAR_GUNCELLEME_SURUM` | kurulu sürüm yerine geçen etiket — sınama |
+| `TULPAR_GUNCELLEME_INDIRME` | Android kiti indirme kökü (`<kök>/<sürüm>/<varlık>`; varsayılan `https://github.com/hamer1818/tulpar-engine/releases/download`; `file://` de kabul) — sınama |
 
 ### Konsol
 
@@ -335,6 +343,44 @@ Linux AppImage'ta ikili salt okunur bir squashfs içinde çalışır; dosya dosy
   - `updater_appimage_bozuk_ozet_ve_geri_alma`: bozuk özet → Failed, dosya aynı kalır;
     `test_fail_after(0)` → eski dosya geri konur.
 
+
+## Android kiti (A7, 2026-12-12)
+
+`tulpar build --target=android` motorun Android arşivlerini eklenti paketinin `android/<abi>/` dizininde arar
+(`tulpar-ext.json` `link.android`). Masaüstü paketleri onları taşımaz; her Release ayrı bir varlık yayınlar:
+`tulpar-engine-android-kit.tar.gz` = `android/SURUM` (`Tulpar Engine <etiket>\n`) + `android/<abi>/lib<ad>.a`
+(2 ABI × 13 arşiv; liste `tulpar-ext.json` `link.android.libs` ile aynı — `updater_android_kit_list_matches_manifest`).
+Özeti aynı `SHA256SUMS`'ta. Üretimi ve sürümdeki link kapısı: [KOPRU.md](KOPRU.md) §2.1 "Android kiti".
+
+- **İlk kurulum:** `engine_editor --guncelleme android` (`Updater::download_android_kit`). Adres Release
+  JSON'undan değil, çalışan sürümün etiketinden kurulur: `<kök>/<sürüm>/tulpar-engine-android-kit.tar.gz` +
+  `<kök>/<sürüm>/tulpar-engine-<sürüm>-SHA256SUMS.txt` — kurulu motorun kendi sürümünün kiti, en yeninin değil.
+  Kurulumda `tulpar-ext/tulpar-ext.json` yoksa Failed.
+- **Yenileme:** `download()` başlarken `tulpar-ext/android` **dizini** varsa (`SURUM`'u olmasa da — elle konmuş
+  kit de yenilenir) plan bittikten sonra yeni sürümün kiti, Release'in özet dosyasının yanındaki adresten iner
+  ve doğrulanır; ancak o zaman Staged. Pencerede ve CLI'da "Android kiti de yenilenecek" satırı
+  (`UpdPlanSummary::android_kit`). Kit inmezse ya da reddedilirse paket de kurulmaz.
+- **Doğrulama** (`upd_android_kit_check`, kurulmadan önce, açılan dizinde): `SURUM` tam olarak `Tulpar Engine <beklenen
+  etiket>\n` (CR, ek satır, öneksiz → ret); her arşiv var, boş değil, `!<arch>\n` ile başlıyor (kırpık indirme / HTML
+  hata sayfası linkte değil burada düşer). İlk ihlal sebebi adlandırır.
+- **Kurulum:** iki taşıma, ikisi de günlükte: eski kit → `.guncelleme/yedek-<sürüm>/tulpar-ext-android`, açılan kit →
+  `tulpar-ext/android`. Sürüm güncellemesinde `DOSYALAR.txt`'den **önce**; düşerse `rollback()` paketi ve kiti birlikte
+  geri alır. Yalnız kit kurulumunda yedek başarıdan hemen sonra silinir (çalışan süreç arşivleri açık tutmaz; ~200 MB).
+- **AppImage kipinde** kit kurulmaz (Failed: paket salt okunur). Linux'ta kaynaktan `tools/build_bridge_android.sh`.
+
+| adım | reason (Failed) |
+|---|---|
+| özet | `ozet dosyasi indirilemedi: <curl sebebi>` (sürüm yayınlanmamış) |
+| indirme | `Android kiti indirilemedi: <curl sebebi>` (A7'den önceki sürüm: özet var, kit yok) |
+| özet satırı | `ozet dosyasinda Android kiti yok (tulpar-engine-android-kit.tar.gz) — bu surum kit yayinlamamis` |
+| doğrulama | `Android kiti ozeti tutmuyor (bozuk ya da yarim indirme): ...` |
+| açma | `Android kiti acilamadi (tar cikis kodu N): ...` |
+| kit | `Android kiti reddedildi: kit surumu 'Tulpar Engine v0.1.1 ' (beklenen 'Tulpar Engine v0.1.0') — kurulu kit degismedi` / `... kitte eksik: arm64-v8a/libengine_jolt.a ...` / `... kitte bozuk arsiv (ar degil): ...` |
+| ön koşul | `kurulumda tulpar-ext yok (...)`, `AppImage kipinde Android kiti kurulamaz ...`, `kit adresi reddedildi (yalniz https://github.com/): ...` |
+
+Ölçüldü (2026-12-12, Ryzen 9800X3D yerel, gerçek ikili, file://): 46 MB kit `--guncelleme android` ile 2,6 s'de kuruldu;
+başka sürümlü kit "kit surumu ... (beklenen ...)" ile reddedildi, kurulu kitin baytları aynı kaldı.
+
 ## Güvenlik modeli
 
 - **Bütünlük:** arşiv, aynı Release'teki `...-SHA256SUMS.txt` ile; açılan her dosya yeni
@@ -420,3 +466,8 @@ System32 `tar -a -cf` ile zip). Kurulum dizininin adında Türkçe harf var
 | manifestte `../x`, SURUM.txt uyuşmazlığı | kurulum dışına hiçbir şey yazılmaz, ağaç aynı |
 | adres politikası: üretimde `file://` → curl `protokol`; `https://evil.example.com` → çekirdek reddi; yok dosya → `okunamadi` | ağaç aynı |
 | mutasyonla doğrulandı (2026-09-25): geri almayı ve arşiv özet karşılaştırmasını kapatınca iki kapı KIRMIZI | — |
+| Android kiti listesi = `tulpar-ext.json` `link.android.libs` (sıra dahil) + `lib_dirs` `android/{abi}` | — (bildirim değişince kırmızı) |
+| `upd_android_kit_check`: tam kit geçer; başka sürüm, SURUM'da CR / öneksiz / ek satır / yok, her ABI'nin ilk ve son arşivi eksik, boş ve ar olmayan arşiv **tek tek** reddedilir, sebep ihlali adlandırır | aynı dizin düzeltilince geçer |
+| `download_android_kit` uçtan uca: eksik / başka sürümlü / özeti tutmayan kit → Failed, ağaç **bayt bayt aynı**, eski kit yerinde; kit taşımasında yapay hata (k = 0, 1) eski kiti geri koyar | tam kit eskisinin yerine geçer, yedek ve `.guncelleme` kalmaz; kit yokken de kurulur; kitsiz sürüm "indirilemedi", özette kit yok "ozet dosyasinda Android kiti yok" |
+| sürüm güncellemesi kurulu kiti yeniler (`updater_android_kit_refreshed_with_update`) | Release'in kiti başka sürümün kitiyse Failed, ağaç bayt bayt aynı (paket de kurulmaz) |
+| mutasyonla doğrulandı (2026-12-12): `upd_android_kit_check`'in sürüm ve dosya denetimleri kapatılınca `updater_android_kit_check_rules` (6 kontrol), `..._install_and_reject` (7), `..._refreshed_with_update` (2) KIRMIZI | — |
