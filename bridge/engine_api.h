@@ -761,6 +761,13 @@ double teng_ray_ny(void);
 double teng_ray_nz(void);
 int teng_ray_id(void);    // carpilan KOPRU varligi (0 = kopru varligi degil)
 int teng_ray_scene(void); // carpilan SAHNE varligi dizini (-1 = sahne govdesi degil)
+// F2 SUPURME: kure / kutu (merkez o) d yonunde max_dist boyunca kaydirilir; ilk dokunusa kadar merkezin aldigi yol doner
+// (-1 iska, baslangicta degiyorsa 0). Isin dar araliktan gecer, kalin sey takilir: kilic savurma, kalin mermi, kamera.
+// Ayrinti teng_ray_* okuyucularindan (son sorgu isin ya da supurme): nokta = dokunulan yuzeyde, normal = o yuzeyin
+// bize bakan normali. Kutu Y ekseninde yaw_deg doner. Sensorler ve skip_id govdesi yok sayilir. Gecersiz girdi HATA.
+double teng_sphere_cast(double ox, double oy, double oz, double dx, double dy, double dz, double radius, double max_dist, int skip_id);
+double teng_box_cast(double ox, double oy, double oz, double dx, double dy, double dz, double hx, double hy, double hz, double yaw_deg,
+                     double max_dist, int skip_id);
 // Kure sorgusu: merkeze `radius` icinde kalan kopru varliklari, YAKINDAN UZAGA
 // sirali. Zemin (dev govde, her sorguyu doldururdu) ve isik (govdesi yok)
 // disaridadir; sahne varliklari da disaridadir (onlar teng_scene_* ile okunur).

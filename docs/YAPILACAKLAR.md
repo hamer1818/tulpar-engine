@@ -167,7 +167,10 @@
 - [ ] **F1** Eklem (menteşe, yay, ragdoll) köprüde yok; `kSceneJoint` hayalet (H2).
   *Kaynak:* İnceleme · **İHTİYAÇ**
 - [ ] **F2** Üçgen mesh / heightfield çarpıştırıcı ve shape cast / sweep sorgusu köprüde yok (kutu, küre,
-  dışbükey; raycast + overlap var).
+  dışbükey; raycast + overlap var). **Süpürme kısmı bitti** (2026-12-04): `eng_sphere_cast` / `eng_box_cast`
+  (Tulpar `kure_supur` / `kutu_supur`; KOPRU §29). Kapılar `physics_sphere_and_box_cast_sweep_known_geometry` ve
+  `bridge_sphere_box_cast_sweep`: hesaplanan mesafeler tutar, Jolt'a 0 ayırma; ters normal / yok sayılan dönüş /
+  unutulan `atla` bozmaları kırmızı. **Kalan:** üçgen mesh ve heightfield çarpıştırıcı, kapsül süpürmesi.
   *Kaynak:* İnceleme · **İHTİYAÇ**
 - [x] **F3** 2B resim döndürme / pivot / ayna yok (`teng_image_*` ailesinde yok). **Bitti** (2026-12-04):
   `eng_image_rot` / `eng_image_cell_rot` (Tulpar: `resim_dondur`, `resim_ayna`, `resim_ciz_don`, `resim_hucre_don` + EN

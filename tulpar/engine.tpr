@@ -609,6 +609,12 @@ func isin_nx(): float { return eng_ray_nx(); }
 func isin_ny(): float { return eng_ray_ny(); }
 func isin_nz(): float { return eng_ray_nz(); }
 func isin_id(): int { return eng_ray_id(); }
+// SUPURME (F2): isin "nokta gecer mi", supurme "bu kalinlikta sey gecer mi". Donus merkezin dokunana kadar yolu
+// (-1 iska); nokta / normal / kim isin_x / isin_nx / isin_id ile okunur. Kilic savurma: kutu_supur; kamera: kure_supur.
+func kure_supur(ox, oy, oz, dx, dy, dz, yaricap, uzaklik, atla): float { return eng_sphere_cast(ox, oy, oz, dx, dy, dz, yaricap, uzaklik, atla); }
+func kutu_supur(ox, oy, oz, dx, dy, dz, yx, yy, yz, yaw, uzaklik, atla): float { return eng_box_cast(ox, oy, oz, dx, dy, dz, yx, yy, yz, yaw, uzaklik, atla); }
+func sphere_cast(ox, oy, oz, dx, dy, dz, radius, max_dist, skip): float { return eng_sphere_cast(ox, oy, oz, dx, dy, dz, radius, max_dist, skip); }
+func box_cast(ox, oy, oz, dx, dy, dz, hx, hy, hz, yaw_deg, max_dist, skip): float { return eng_box_cast(ox, oy, oz, dx, dy, dz, hx, hy, hz, yaw_deg, max_dist, skip); }
 // Kamera izdusumu (Geri bildirim #12): oyun sabiti KOPYALAMAZ, motora sorar.
 // Ekran koordinati = dokunma/fare koordinati (genislik() x yukseklik(), sol ust 0,0).
 func gorus_acisi(float derece) { eng_camera_fov(derece); }

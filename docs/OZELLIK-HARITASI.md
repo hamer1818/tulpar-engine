@@ -3,7 +3,7 @@
 
 Bu sayfa motorun **bütün özelliklerinin** aranabilir haritasıdır: bir şey nerede, hangi köprü fonksiyonu, hangi editör komutu, hangi test, hangi belge. Kaynaktan üretilir (eskirse `tools/ozellik_haritasi.py --denetle` kırmızı döner). Hızlı arama: `python3 tools/ozellik_haritasi.py --ara <kelime>` ya da bu dosyada grep.
 
-**Sayılar:** köprü 468 fonksiyon · 956 `ENGINE_TEST` · ~32 editör komutu.
+**Sayılar:** köprü 470 fonksiyon · 958 `ENGINE_TEST` · ~32 editör komutu.
 
 ## 0. Zihin haritası (üst düzey)
 
@@ -49,7 +49,7 @@ mindmap
       prefab
     Köprü L6
       TulparLang C ABI
-      468 fonksiyon
+      470 fonksiyon
       Android / masaüstü host
     Editör
       panel + gizmo
@@ -225,7 +225,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `audio/particle_audio.hpp` — Fiziksel Partikul Sonifikasyonu (Kinetic Particle Sonification).
 - `audio/spatial.hpp` — uzamsal ses: dinleyici bazi, mesafe sonumu, sabit-guc panlama ve
 
-### sim — L4 (55 dosya, 7141 satır)
+### sim — L4 (55 dosya, 7203 satır)
 
 - `sim/ability_system.cpp` — 
 - `sim/ability_system.hpp` — 
@@ -448,7 +448,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `app/virtual_stick.cpp` — 
 - `app/virtual_stick.hpp` — sanal joystick: ekranin sol yarisi hareket cubugu (dokunulan
 
-### bridge — L6 (11 dosya, 11315 satır)
+### bridge — L6 (11 dosya, 11375 satır)
 
 - `bridge/android_host.cpp` — Android NativeActivity host: Tulpar oyununun (libtulpargame.so)
 - `bridge/android_lifecycle.hpp` — Android yasam dongusu: native_app_glue komutlarinin adlari.
@@ -462,7 +462,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `bridge/tulpar_kopru.cpp` — TulparLang yerel eklenti yapistiricisi (bkz. tulpar_kopru.h).
 - `bridge/tulpar_kopru.h` — TulparLang yerel eklenti yapistiricisi (K303, 2026-10-02).
 
-### tools — L7 (75 dosya, 18016 satır)
+### tools — L7 (75 dosya, 18018 satır)
 
 - `tools/android_adb_hazir.sh` — Tulpar Engine — adb cihazi HAZIR mi? (tools/android_*.sh kaynak olarak okur: `. android_adb_hazir.sh`)
 - `tools/android_google.py` — Tulpar Engine — Android yerli "Google ile giris" paketi (KOPRU §16) + motorun Java bilesenleri.
@@ -542,7 +542,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 
 ## 2. Köprü API (TulparLang ↔ motor)
 
-Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x` önüne `t` konmuş hali, Tulpar yüzü Türkçe `motor_ac`... + İngilizce ikiz). Tek kaynak: `tools/gen_engine_bindings.py` `SPEC`. Toplam **460** fonksiyon. Sözleşme: `docs/KOPRU.md`.
+Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x` önüne `t` konmuş hali, Tulpar yüzü Türkçe `motor_ac`... + İngilizce ikiz). Tek kaynak: `tools/gen_engine_bindings.py` `SPEC`. Toplam **462** fonksiyon. Sözleşme: `docs/KOPRU.md`.
 
 ### yasam dongusu (37)
 
@@ -869,7 +869,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `eng_audio_clipped()` → int — Ses cihazi acildigindan beri karistiricinin +-1'de SERT kestigi ornek sayisi (0 olmali; d…
 - `eng_audio_peak_max()` → float — Acilistan beri kirpmadan ONCEKI en buyuk ornek (birikimli tepe).
 
-### sorgular: isin testi + yakinlik (savas/yapay zeka; callback… (13)
+### sorgular: isin testi + yakinlik (savas/yapay zeka; callback… (15)
 
 - `eng_raycast(ox:num, oy:num, oz:num, dx:num, dy:num, dz:num, max_dist:num, skip_id:int)` → float — Isin testi: (ox,oy,oz)'dan (dx,dy,dz) yonune en cok max_dist. Donus: carpma mesafesi, -1…
 - `eng_ray_x()` → float — Son isin testinin carpma noktasi x.
@@ -880,6 +880,8 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `eng_ray_nz()` → float — Son carpmanin yuzey normali z.
 - `eng_ray_id()` → int — Son isinin carptigi KOPRU varliginin id'si (0 = kopru varligi degil).
 - `eng_ray_scene()` → int — Son isinin carptigi SAHNE varliginin dizini (-1 = sahne govdesi degil).
+- `eng_sphere_cast(ox:num, oy:num, oz:num, dx:num, dy:num, dz:num, radius:num, max_dist:num, skip_id:int)` → float — SUPURME: radius yaricapli kure (ox,oy,oz)'dan (dx,dy,dz) yonune en cok max_dist kayar. Do…
+- `eng_box_cast(ox:num, oy:num, oz:num, dx:num, dy:num, dz:num, hx:num, hy:num, hz:num, yaw_deg:num, max_dist:num, skip_id:int)` → float — SUPURME: yari kenarlari (hx,hy,hz), Y ekseninde yaw_deg donuk kutu (ox,oy,oz)'dan (dx,dy,…
 - `eng_overlap(x:num, y:num, z:num, radius:num, skip_id:int)` → int — Kure sorgusu: merkeze radius icindeki kopru varliklari, YAKINDAN UZAGA sirali. Donus: son…
 - `eng_overlap_id(i:int)` → int — Son kure sorgusunun i. sonucunun varlik id'si.
 - `eng_overlap_dist(i:int)` → float — Son kure sorgusunun i. sonucunun merkeze uzakligi.
@@ -1157,20 +1159,20 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 
 ## 4. Testler ve kapılar
 
-`./yapi/engine_tests [alt dize]` — adın ALT DİZE eşleşmesi. Toplam **956** `ENGINE_TEST` (koşan sayı için özet satırı: `M atlandi`'yı oku). Yeni test dosyası `CMakeLists.txt` `ENGINE_TEST_SOURCES`'a ELLE eklenir.
+`./yapi/engine_tests [alt dize]` — adın ALT DİZE eşleşmesi. Toplam **958** `ENGINE_TEST` (koşan sayı için özet satırı: `M atlandi`'yı oku). Yeni test dosyası `CMakeLists.txt` `ENGINE_TEST_SOURCES`'a ELLE eklenir.
 
 ### Ad önekine göre (öne göre süz: `engine_tests <önek>`)
 
 - `editor` — 146
-- `bridge` — 76
+- `bridge` — 77
 - `scene` — 61
 - `renderer` — 42
 - `content` — 31
 - `updater` — 20
 - `audio` — 19
 - `render` — 18
+- `physics` — 17
 - `cluster` — 16
-- `physics` — 16
 - `math` — 14
 - `model` — 14
 - `particles` — 14
@@ -1301,7 +1303,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `tests/test_audio.cpp` — 18 test
 - `tests/test_behavior_tree.cpp` — 7 test
 - `tests/test_boids.cpp` — 1 test
-- `tests/test_bridge.cpp` — 55 test
+- `tests/test_bridge.cpp` — 56 test
 - `tests/test_bridge_log.cpp` — 1 test
 - `tests/test_bridge_net.cpp` — 11 test
 - `tests/test_bridge_para.cpp` — 3 test
@@ -1389,7 +1391,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `tests/test_particle_script.cpp` — 2 test
 - `tests/test_particles.cpp` — 25 test
 - `tests/test_perf_hint.cpp` — 2 test
-- `tests/test_physics.cpp` — 17 test
+- `tests/test_physics.cpp` — 18 test
 - `tests/test_poly.cpp` — 9 test
 - `tests/test_prefab.cpp` — 6 test
 - `tests/test_process.cpp` — 8 test

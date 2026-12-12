@@ -842,6 +842,7 @@ struct Bridge {
   float ray_dist = -1;
   Vec3 ray_point{0, 0, 0}, ray_normal{0, 0, 0};
   int ray_id = 0, ray_scene = -1;
+  uint64_t sweep_calls = 0, sweep_hits = 0; // F2: kure/kutu supurme sorgulari (kapanista)
   uint32_t trigger_warn_frame = 0xFFFFFFFFu;
   uint32_t collision_warn_frame = 0xFFFFFFFFu; // tasma uyarisi kare basina bir kez
   struct OverlapHit { int id; float dist; };
@@ -3028,6 +3029,7 @@ void teng_shutdown(void) {
           (unsigned long long)(b.model_tmp_bytes / 1024), (unsigned long long)(b.model_tmp.stats().peak / 1024), b.model_tmp_fallback);
   }
   if (b.phys_resets) BINFO("kapanis (fizik): %u sifirlama (teng_physics_reset)", b.phys_resets);
+  if (b.sweep_calls) BINFO("kapanis (sorgu): %llu supurme (kure/kutu), %llu isabet", (unsigned long long)b.sweep_calls, (unsigned long long)b.sweep_hits);
   if (b.clock.ticks || b.clock.dropped)
     BINFO("kapanis (tek biriktirici): %llu tik, %llu atilan (%u karede tavan; teng_sim_fixed)", (unsigned long long)b.clock.ticks,
           (unsigned long long)b.clock.dropped, b.clock.drop_frames);
@@ -7009,6 +7011,57 @@ double teng_raycast(double ox, double oy, double oz, double dx, double dy, doubl
   }
   BTRACE("isin iskaladi (mesafe %.2f)", max_dist);
   return -1.0;
+}
+// F2 SUPURME: kure / kutu `o`dan `d` yonunde kaydirilir, ilk dokunus. Sonuc teng_raycast ile AYNI alanlara yazilir
+// (teng_ray_x/y/z nokta, teng_ray_n* normal, teng_ray_id / teng_ray_scene): "son sorgu" isin ya da supurmedir.
+static double sweep_query(const char *fn, bool kutu, double ox, double oy, double oz, double dx, double dy, double dz, double r_or_hx,
+                          double hy, double hz, double yaw_deg, double max_dist, int skip_id) {
+  if (!ready(fn)) return -1.0;
+  Bridge &b = *g;
+  b.ray_dist = -1.0f;
+  b.ray_point = Vec3{0, 0, 0};
+  b.ray_normal = Vec3{0, 0, 0};
+  b.ray_id = 0;
+  b.ray_scene = -1;
+  if (!(max_dist > 0.0) || !std::isfinite(max_dist)) { BERR("%s: mesafe pozitif olmali (%.2f)", fn, max_dist); return -1.0; }
+  const Vec3 dir{(float)dx, (float)dy, (float)dz};
+  if (!(length(dir) > 1e-6f)) { BERR("%s: yon vektoru sifir uzunlukta", fn); return -1.0; }
+  if (!(r_or_hx > 0.0) || (kutu && (!(hy > 0.0) || !(hz > 0.0))) || !std::isfinite(r_or_hx) || !std::isfinite(hy) || !std::isfinite(hz)) {
+    BERR(kutu ? "%s: yari kenarlar pozitif olmali" : "%s: yaricap pozitif olmali", fn);
+    return -1.0;
+  }
+  if (!std::isfinite(yaw_deg) || !std::isfinite(ox) || !std::isfinite(oy) || !std::isfinite(oz)) { BERR("%s: konum / aci sonlu degil", fn); return -1.0; }
+  sim::BodyId skip{};
+  if (skip_id != 0) {
+    const int32_t s = slot_of(skip_id, fn);
+    if (s >= 0) skip = b.ents[s].body;
+  }
+  const Vec3 org{(float)ox, (float)oy, (float)oz};
+  sim::RayHit h{};
+  bool carpti;
+  if (kutu) {
+    const float yr = (float)(yaw_deg * 3.14159265358979323846 / 180.0);
+    carpti = b.phys.box_cast(org, dir, Vec3{(float)r_or_hx, (float)hy, (float)hz}, Quat::axis_angle(Vec3{0, 1, 0}, yr), (float)max_dist, &h, skip);
+  } else carpti = b.phys.sphere_cast(org, dir, (float)r_or_hx, (float)max_dist, &h, skip);
+  b.sweep_calls++;
+  if (!carpti) return -1.0;
+  b.sweep_hits++;
+  b.ray_dist = h.distance;
+  b.ray_point = h.point;
+  b.ray_normal = h.normal;
+  b.ray_id = ent_id_of_body(h.body);
+  b.ray_scene = scene_idx_of_body(h.body);
+  return b.ray_dist;
+}
+double teng_sphere_cast(double ox, double oy, double oz, double dx, double dy, double dz, double radius, double max_dist, int skip_id) {
+  CALLF("teng_sphere_cast", "(%.2f %.2f %.2f) yon (%.2f %.2f %.2f) r %.2f mesafe %.2f atla #%d", ox, oy, oz, dx, dy, dz, radius, max_dist, skip_id);
+  return sweep_query("teng_sphere_cast", false, ox, oy, oz, dx, dy, dz, radius, 1.0, 1.0, 0.0, max_dist, skip_id);
+}
+double teng_box_cast(double ox, double oy, double oz, double dx, double dy, double dz, double hx, double hy, double hz, double yaw_deg, double max_dist,
+                     int skip_id) {
+  CALLF("teng_box_cast", "(%.2f %.2f %.2f) yon (%.2f %.2f %.2f) yari (%.2f %.2f %.2f) yaw %.1f mesafe %.2f atla #%d", ox, oy, oz, dx, dy, dz, hx, hy, hz,
+        yaw_deg, max_dist, skip_id);
+  return sweep_query("teng_box_cast", true, ox, oy, oz, dx, dy, dz, hx, hy, hz, yaw_deg, max_dist, skip_id);
 }
 double teng_ray_x(void) { return g ? g->ray_point.x : 0.0; }
 double teng_ray_y(void) { return g ? g->ray_point.y : 0.0; }

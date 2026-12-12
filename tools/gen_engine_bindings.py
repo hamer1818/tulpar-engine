@@ -371,6 +371,8 @@ SPEC = [
     ("eng_ray_nz", "float", [], "Son carpmanin yuzey normali z."),
     ("eng_ray_id", "int", [], "Son isinin carptigi KOPRU varliginin id'si (0 = kopru varligi degil)."),
     ("eng_ray_scene", "int", [], "Son isinin carptigi SAHNE varliginin dizini (-1 = sahne govdesi degil)."),
+    ("eng_sphere_cast", "float", [("ox", "num"), ("oy", "num"), ("oz", "num"), ("dx", "num"), ("dy", "num"), ("dz", "num"), ("radius", "num"), ("max_dist", "num"), ("skip_id", "int")], "SUPURME: radius yaricapli kure (ox,oy,oz)'dan (dx,dy,dz) yonune en cok max_dist kayar. Donus: merkezin ilk dokunusa kadar aldigi yol, -1 iska, baslangicta degiyorsa 0. Ayrinti eng_ray_* okuyucularinda (nokta dokunulan yuzeyde, normal bize bakar). Isin dar aralikta gecer, kalin kure takilir (kilic, kalin mermi, kamera)."),
+    ("eng_box_cast", "float", [("ox", "num"), ("oy", "num"), ("oz", "num"), ("dx", "num"), ("dy", "num"), ("dz", "num"), ("hx", "num"), ("hy", "num"), ("hz", "num"), ("yaw_deg", "num"), ("max_dist", "num"), ("skip_id", "int")], "SUPURME: yari kenarlari (hx,hy,hz), Y ekseninde yaw_deg donuk kutu (ox,oy,oz)'dan (dx,dy,dz) yonune kayar. Donus ve ayrinti eng_sphere_cast gibi."),
     ("eng_overlap", "int", [("x", "num"), ("y", "num"), ("z", "num"), ("radius", "num"), ("skip_id", "int")], "Kure sorgusu: merkeze radius icindeki kopru varliklari, YAKINDAN UZAGA sirali. Donus: sonuc sayisi (eng_overlap_id/eng_overlap_dist ile okunur). Zemin ve isik disarida."),
     ("eng_overlap_id", "int", [("i", "int")], "Son kure sorgusunun i. sonucunun varlik id'si."),
     ("eng_overlap_dist", "float", [("i", "int")], "Son kure sorgusunun i. sonucunun merkeze uzakligi."),

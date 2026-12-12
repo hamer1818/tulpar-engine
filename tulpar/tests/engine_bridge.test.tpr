@@ -387,6 +387,31 @@ func run_isin() {
     sil(hedef);
 }
 
+// F2) Süpürme: iki sütun arasında 1 m aralık (z=-60 civarı boş). Işın ve ince küre geçer, kalın küre köşeye takılır
+//     (hesap 4.0101 m); kutu düz geçer, 45 derece dönünce takılır. KONTROL: geçersiz yarıçap HATA sayar.
+func run_supurme() {
+    int s1 = kutu(-1.0, 2.0, -65.0, 0.5, 2.0, 0.5, false, GRI);
+    int s2 = kutu(1.0, 2.0, -65.0, 0.5, 2.0, 0.5, false, GRI);
+    kare(2);
+    assert_eq_float(isin(0, 2.0, -60.0, 0, 0, -1, 10.0, 0), -1.0);
+    assert_eq_float(kure_supur(0, 2.0, -60.0, 0, 0, -1, 0.3, 10.0, 0), -1.0);
+    float d = kure_supur(0, 2.0, -60.0, 0, 0, -1, 0.7, 10.0, 0);
+    assert_close(d, 4.0101, 0.01);
+    assert(isin_id() == s1 || isin_id() == s2, "kalin kure sutuna takilmali, id=" + toString(isin_id()));
+    assert(isin_nz() > 0.5, "normal bize (+z) bakmali, nz=" + toString(isin_nz()));
+    assert_eq_float(kutu_supur(0, 2.0, -60.0, 0, 0, -1, 0.48, 0.3, 0.3, 0.0, 10.0, 0), -1.0);
+    float dk = box_cast(0, 2.0, -60.0, 0, 0, -1, 0.48, 0.3, 0.3, 45.0, 10.0, 0);
+    assert(dk > 3.5 && dk < 4.5, "45 derece kutu takilmali, d=" + toString(dk));
+    float de = sphere_cast(0, 2.0, -60.0, 0, 0, -1, 0.7, 10.0, 0);
+    assert_close(de, d, 0.0001);
+    int once = hata_sayisi();
+    assert_eq_float(kure_supur(0, 2.0, -60.0, 0, 0, -1, 0.0, 10.0, 0), -1.0);
+    assert_eq_int(hata_sayisi(), once + 1);
+    print("    [bilgi] supurme: aralikta kalin kure " + toString(d) + " m, 45 derece kutu " + toString(dk) + " m");
+    sil(s1);
+    sil(s2);
+}
+
 // Vektör kitaplığı (engine.tpr, 2026-09-24): Vec3 ve XZ yardımcıları.
 func run_vektor() {
     Vec3 a = v3(1.0, 2.0, 3.0);
@@ -1468,6 +1493,7 @@ if (!kur()) {
     test("model animasyonu", "run_animasyon");
     test("sahne kuvveti ve bolum gecisi", "run_sahne");
     test("isin testi: bilinen mesafe, iska kontrolu", "run_isin");
+    test("supurme: kalin kure/donuk kutu takilir, isin gecer", "run_supurme");
     test("kure sorgusu: yakin bulunur, uzak bulunmaz", "run_yakinlik");
     test("vektor kitapligi: Vec3 ve XZ yardimcilari", "run_vektor");
     test("yol yonu ve gorus: koni, menzil, duvar", "run_yol_gorus");

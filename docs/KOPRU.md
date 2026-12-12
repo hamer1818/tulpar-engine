@@ -1028,7 +1028,7 @@ bölüm yorumlarına göre):
 | sahne sıcak yeniden yükleme | 6 | izlemeyi aç, yenilendi mi (bir kez), yenileme sayısı, yol, dosya kopyala, dosya değişim zamanı |
 | arayüz resmi | 11 | **döndürme / pivot / ayna** `eng_image_rot`, `eng_image_cell_rot` (F3, §12.1); 9 dilim, ızgara + hücre, titretme; `eng_image_load` (PNG/JPG → **sRGB** doku, mip yok, sabit 32 yuva, aynı yol aynı tutamaç, tavan dolunca -1 + sayaç), `eng_image` / `eng_image_uv` (HUD sırasında; renk tint çarpanı, atlas hücresi uv ile; opak resim + alfa 255 harmanlamasız yoldan), `eng_image_w/h` — HudCmd tür 2, renderer değişmedi (M1, 2026-10-09; `bridge_ui_image_draws_srgb_png_like_rect`: resim ile aynı renkli dikdörtgen piksel piksel aynı ton) |
 | ses | 14 | cihaz aç/kapat/durum/arka uç, klip yükle (WAV/FLAC/MP3; mono kaynak **mono** saklanır — 2026-10-09, M2: SFX arena payı yarıya iner, `bridge_mono_wav_stays_mono_clip_same_peak`), sentetik ton, çal, bip, durdur, hepsini durdur, ana seviye, **tek sesin seviyesi** (`eng_audio_gain` / `ses_kazanc`, rampalı; M3), **tek sesin perdesi** (`eng_audio_pitch` / `ses_perde`, S1; §28), çalan ses, tepe genlik — klip tavanı 128 (M3, 2026-10-09; `bridge_clip_pool_128_and_voice_gain_halves_peak`) |
-| sorgular: ışın + yakınlık | 13 | `eng_raycast` (+ nokta / normal / çarpılan köprü varlığı / çarpılan sahne varlığı), **küre örtüşmesi** (yakından uzağa sıralı), en yakın |
+| sorgular: ışın + yakınlık + süpürme | 15 | **küre / kutu süpürme** `eng_sphere_cast`, `eng_box_cast` (F2, §29); `eng_raycast` (+ nokta / normal / çarpılan köprü varlığı / çarpılan sahne varlığı), **küre örtüşmesi** (yakından uzağa sıralı), en yakın |
 | navmesh (blob'daki bake) | 13 | bake var mı, poligon sayısı, yol iste, yol kısmi mi, yol noktaları, **en yakın nokta** (mesh dışındaki konumu yapıştır), **doğru görüş** (`raycast` + çarpma parametresi) |
 | çarpışma olayları | 13 | sayı, düşen, iki taraf (köprü id + sahne dizini), temas noktası, normal, şiddet — kuyruk |
 | tetik olayları | 7 | sayı, düşen, bölge ve giren/çıkan (köprü id + sahne dizini), girdi mi — kuyruk, **belirlenimli sıra** |
@@ -2049,3 +2049,34 @@ let motor = cal(motor_klibi, 0.6, true);
 ses_perde(motor, 0.8 + gaz * 0.9);
 ```
 
+## 29. Süpürme — `eng_sphere_cast` / `eng_box_cast` (F2, 2026-12-04)
+
+| Tulpar | EN | C | ne yapar |
+|---|---|---|---|
+| `kure_supur(ox, oy, oz, dx, dy, dz, yaricap, uzaklik, atla)` | `sphere_cast` | `teng_sphere_cast` | küre süpürür |
+| `kutu_supur(ox, oy, oz, dx, dy, dz, yx, yy, yz, yaw, uzaklik, atla)` | `box_cast` | `teng_box_cast` | Y'de `yaw` derece dönük kutu süpürür |
+
+Işın "bir nokta geçer mi" sorusunu cevaplar, süpürme "bu kalınlıkta bir şey geçer mi" sorusunu: 1 m'lik aralıktan ışın
+geçer, 0,7 m yarıçaplı küre köşeye takılır. Kullanım: kılıç savurma (kutu), kalın mermi, kameranın duvara girmemesi (küre).
+
+- Dönüş, merkezin ilk dokunuşa kadar aldığı yoldur; -1 ıska, başlangıçta zaten değiyorsa 0.
+- Ayrıntı ışınla **aynı** okuyuculardan gelir (`isin_x/y/z`, `isin_nx/ny/nz`, `isin_id`, `isin_sahne`). "Son sorgu"
+  ışın da olabilir, süpürme de.
+  - Nokta dokunulan yüzeydedir, normal o yüzeyin bize bakan normalidir.
+- Tetik (sensör) gövdeleri ve `atla` gövdesi yok sayılır. Geçersiz yarıçap / yarı kenar / yön / mesafe / sonlu
+  olmayan açı HATA verir, -1 döner ve sonuç alanlarını sıfırlar (önceki isabet okunmaz).
+- Şekil yığında kurulur, Jolt'a ayırma yoktur (`physics_sphere_and_box_cast_sweep_known_geometry`: 200 süpürmede 0).
+  Kapanış satırı: `kapanis (sorgu): N supurme (kure/kutu), M isabet`.
+- Kapılar (RTX 5080 + lavapipe CI):
+  - `physics_sphere_and_box_cast_sweep_known_geometry` (sim) ve `bridge_sphere_box_cast_sweep` (köprü). Ölçülenler:
+    küre zemine 4,5 (ışın 5,0); kalın küre köşeye 4,0101 (hesap); kutu düz geçer, 45° takılır; `atla`; tetik; gömülü
+    başlangıç 0 ve normal yukarı.
+  - Bozmalar kırmızı: ters normal, yok sayılan kutu dönüşü, unutulan `atla` filtresi.
+  - Tulpar `engine_bridge.test.tpr` "supurme".
+- Bugün yalnız küre ve kutu var. Kapsül, üçgen mesh ve heightfield çarpıştırıcı YAPILACAKLAR F2'de açık.
+
+```tulpar
+// kilic: oyuncunun onunden 1.2 m, 0.6 x 0.4 x 0.1 kutu, bakis yonunde
+float d = kutu_supur(x, y + 1.0, z, ileri_x, 0, ileri_z, 0.6, 0.4, 0.1, aci, 1.2, oyuncu);
+if (d >= 0.0 && isin_id() != 0) { hasar_ver(isin_id()); }
+```

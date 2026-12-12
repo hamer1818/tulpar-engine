@@ -5772,3 +5772,56 @@ ENGINE_TEST(bridge_ui_image_rotate_pivot_flip) {
   CHECK(std::strstr(g_kapanis_log, "donmus") != nullptr && std::strstr(g_kapanis_log, "aynali") != nullptr);
   std::remove(yol); std::remove(yol2); rmdir(dir);
 }
+
+// --- F2 (2026-12-04): kure / kutu SUPURME koprude ---------------------------------------------------------------------
+// physics_sphere_and_box_cast_sweep_known_geometry ile ayni geometri, teng_* uzerinden: sonuc teng_ray_* okuyucularinda,
+// id kopru varligi. KONTROLLER: isin ayni araliktan gecer (supurme kalinligi olcuyor), skip_id tasi atlar, tetik yok
+// sayilir, gecersiz girdi HATA + sonuc alanlari sifirlanir (onceki isabet okunmaz).
+ENGINE_TEST(bridge_sphere_box_cast_sweep) {
+  rhi::VkApi api;
+  if (!rhi::vk_api_load(api)) { skip("Vulkan loader yok"); return; }
+  teng_log_level(1);
+  teng_set_headless(100000, nullptr);
+  if (!teng_init("supurme", kW, kH)) { skip("Vulkan cihazi/kurulum yok"); return; }
+  const int e0 = teng_error_count();
+  const int zem = teng_spawn_box(0, -0.5, 0, 10, 0.5, 10, 0, 0x404040);
+  const int sol = teng_spawn_box(-1, 2, 5, 0.5, 2, 0.5, 0, 0x808080);
+  const int sag = teng_spawn_box(1, 2, 5, 0.5, 2, 0.5, 0, 0x808080);
+  const int tas = teng_spawn_box(3, 0.5, 0, 0.5, 0.5, 0.5, 0, 0x806040);
+  const int tet = teng_spawn_trigger_box(-3, 1, 0, 1, 1, 1);
+  CHECK(zem && sol && sag && tas && tet);
+  teng_frame_begin(); teng_frame_end();
+  const double d = teng_sphere_cast(0, 5, 0, 0, -1, 0, 0.5, 20, 0);
+  CHECK(std::fabs(d - 4.5) < 0.01 && teng_ray_id() == zem && teng_ray_ny() > 0.99 && std::fabs(teng_ray_y()) < 0.01);
+  const double isin = teng_raycast(0, 2, 0, 0, 0, 1, 10, 0);
+  const double ince = teng_sphere_cast(0, 2, 0, 0, 0, 1, 0.3, 10, 0);
+  const double kalin = teng_sphere_cast(0, 2, 0, 0, 0, 1, 0.7, 10, 0);
+  const int kalin_id = teng_ray_id();
+  const double kutu_duz = teng_box_cast(0, 2, 0, 0, 0, 1, 0.48, 0.3, 0.3, 0.0, 10, 0);
+  const double kutu_45 = teng_box_cast(0, 2, 0, 0, 0, 1, 0.48, 0.3, 0.3, 45.0, 10, 0);
+  const int kutu_id = teng_ray_id();
+  const double t_ust = teng_sphere_cast(3, 5, 0, 0, -1, 0, 0.25, 20, 0);
+  const int t_ust_id = teng_ray_id();
+  const double t_atla = teng_sphere_cast(3, 5, 0, 0, -1, 0, 0.25, 20, tas);
+  const int t_atla_id = teng_ray_id();
+  const double tetik = teng_sphere_cast(-3, 5, 0, 0, -1, 0, 0.25, 20, 0);
+  const int tetik_id = teng_ray_id();
+  std::printf("    [bilgi] kopru supurme: zemin %.4f | aralik: isin %.2f, r0.3 %.2f, r0.7 %.4f (#%d) | kutu duz %.2f, 45 %.3f (#%d) | tas %.3f (#%d), "
+              "atla %.3f (#%d) | tetik ustu %.3f (#%d)\n", d, isin, ince, kalin, kalin_id, kutu_duz, kutu_45, kutu_id, t_ust, t_ust_id, t_atla, t_atla_id,
+              tetik, tetik_id);
+  CHECK(isin < 0 && ince < 0 && std::fabs(kalin - 4.0101) < 0.01 && (kalin_id == sol || kalin_id == sag));
+  CHECK(kutu_duz < 0 && kutu_45 > 3.5 && kutu_45 < 4.5 && (kutu_id == sol || kutu_id == sag));
+  CHECK(std::fabs(t_ust - 3.75) < 0.01 && t_ust_id == tas && std::fabs(t_atla - 4.75) < 0.01 && t_atla_id == zem);
+  CHECK(std::fabs(tetik - 4.75) < 0.01 && tetik_id == zem);
+  CHECK(teng_error_count() == e0);
+  // Gecersiz girdi: HATA, -1, onceki isabet silinir.
+  CHECK(teng_sphere_cast(0, 5, 0, 0, -1, 0, 0.0, 20, 0) < 0 && teng_ray_id() == 0 && teng_ray_scene() == -1);
+  CHECK(teng_sphere_cast(0, 5, 0, 0, 0, 0, 0.5, 20, 0) < 0);
+  CHECK(teng_sphere_cast(0, 5, 0, 0, -1, 0, 0.5, 0, 0) < 0);
+  CHECK(teng_box_cast(0, 5, 0, 0, -1, 0, 0.5, -1, 0.5, 0, 20, 0) < 0);
+  CHECK(teng_box_cast(0, 5, 0, 0, -1, 0, 0.5, 0.5, 0.5, std::nan(""), 20, 0) < 0);
+  CHECK(teng_error_count() == e0 + 5);
+  kapanis_yakala();
+  // Kapanis: yalniz dogrulamadan gecen sorgular sayilir (8 gecerli, 6 isabet; 5 gecersiz sayilmaz).
+  CHECK(std::strstr(g_kapanis_log, "8 supurme (kure/kutu), 6 isabet") != nullptr);
+}
