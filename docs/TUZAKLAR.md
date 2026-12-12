@@ -3107,3 +3107,22 @@ kesilmeden çizilir ve `clip_rot_uncut` / `teng_ui_clip_stat(2)` ile sayılır; 
 korunuyor gösteriyordu, ama ikincisi resimsiz oyunda da basılıyordu.
 **Kural:** bir şekle yeni serbestlik derecesi (dönme, eğme, ölçek) eklenince, o şeklin kapsamını kendi alanlarından
 okuyan **her** yer listelenir. Kapsam tek bir yardımcıdan okunur.
+
+### 8fi. Sürücü güncellenince PSO önbellek kapısı "yüklenmedi" diye kırmızıya döndü (önlendi)
+**Belirti (2026-12-12, PR #197 CI Linux):** `rhi_first_pixel_offscreen_triangle` ve `rhi_pso_cache_warms_pipeline_creation`
+kırmızı çıktı: diskteki önbellek yüklenmiyordu. Kodda değişiklik yoktu, değişen runner'ın Mesa'sıydı: lavapipe
+26.2.4 (LLVM 22.1.2, sürücü 109060100). Sürücü `vkGetPipelineCacheData`'dan **20 B** döndürüyor, oysa
+`VkPipelineCacheHeaderVersionOne` tek başına 32 B. 2026-12-01'e kadarki CI Mesa'sı geçerli başlık ve boru hattı ikilisi
+yazıyordu. Ret sebebi `Vulkan onbellek basligi bozuk`.
+**Kök sebep:** yükleyici doğru davranıyordu, kırmızının sebebi başka. Test "sürücü geçerli önbellek verisi verir"
+varsayımını **iddia** ediyordu. Bu bir sürücü davranışıdır, ölçülmesi gerekirdi. SwiftShader'ın yalnız başlık yazması
+(CI windows-latest, 2026-10-05) aynı sınıftandı ve orada ATLANDI'ya bağlanmıştı; başlığı hiç vermeyen sürücü ise öngörülmemişti.
+**Düzeltme:** `pso_driver_header_invalid` (test_rhi.cpp) sürücünün yazdığı bozulmamış dosya **yalnız** Vulkan başlığı
+yüzünden reddediliyorsa bunu basar (yük boyu + ilk 32 bayt) ve kapıyı **görünür** atlar. Başka her ret yine kırmızıdır.
+Ret kontrollerinin pozitif kontrolü sürücüden bağımsız sentetik bir dosyayla yapılır (`pso_write_synthetic`: yük =
+yalnız geçerli başlık). Bozulmuş kopyalar da aynı kaynaktan üretilir. Taklit (yazıcı 20 B'a kesilerek, RTX 5080,
+2026-12-12): iki ATLANDI, 0 kırmızı, sentetik dosya KABUL. NVIDIA'da yol değişmedi (256 274 B yük, atlama yok).
+Atlama gerekçesinde "Vulkan" kelimesi bilerek yok: CI o kelimeyi "loader/ICD gelmedi" sayıp işi kırmızıya çevirir.
+**Kural:** bir kapı sürücünün çıktısının **biçimine** dayanıyorsa, o biçimin ölçüldüğü yer ve tarih yazılır. Biçim
+tutmayınca "bizim kod reddetti" ile "sürücü vermedi" ayrı mesajlarla basılır. Sürücü güncellemesi kırmızı değil,
+gerekçeli ATLANDI üretir.

@@ -1,6 +1,7 @@
 // Faz 1 RHI: loader -> cihaz -> offscreen ucgen (piksel kapisi) -> zaman
 // damgasi -> PSO cache -> subpass birlesme geri bildirimi. Loader/cihaz
 // yoksa GORUNUR atlanir (ozet satirinda sayilir), sessizce gecmez.
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -40,6 +41,75 @@ const char *type_name(VkPhysicalDeviceType t) {
   case VK_PHYSICAL_DEVICE_TYPE_CPU: return "CPU (lavapipe)";
   default: return "?";
   }
+}
+
+PsoDeviceId pso_id_of(Device &dev) {
+  PsoDeviceId id;
+  id.vendor_id = dev.caps().vendor_id;
+  id.device_id = dev.caps().device_id;
+  id.driver_version = dev.caps().driver_version;
+  id.api_version = dev.caps().api_version;
+  std::memcpy(id.cache_uuid, dev.caps().pipeline_cache_uuid, VK_UUID_SIZE);
+  return id;
+}
+
+// Surucunun KENDI yazdigi (bozulmamis) onbellek dosyasi yalniz yukun Vulkan basligi yuzunden mi
+// reddediliyor? Yukleyici basligi tutmayan yuku reddeder (PsoReject::VkHeader) — bu DOGRU davranis;
+// ama o surucude "dosya diskten yuklendi" kapisi OLCULEMEZ. Olculdu (CI ubuntu-24.04, 2026-12-12):
+// Mesa 26.2.4 lavapipe (LLVM 22.1.2, surucu 109060100) vkGetPipelineCacheData'dan 20 B donduruyor,
+// VkPipelineCacheHeaderVersionOne ise tek basina 32 B. 2026-12-01'e kadarki CI Mesa'si gecerli baslik +
+// boru hatti ikilisi yaziyordu. Surucu davranisi: basilir, IDDIA EDILMEZ (Tuzaklar 8fi). Yukun ilk
+// baytlari tani icin basilir. Sebep metninde "Vulkan" GECMEZ: CI o kelimeyi "loader yok" sayip kirmizi yakar.
+const char *const kPsoBasliksiz =
+    "surucunun PSO onbellek verisi gecerli baslik tasimiyor (yukleyici dogru olarak reddediyor) — diskten "
+    "yukleme olculemedi";
+bool pso_driver_header_invalid(Device &dev, const char *path) {
+  void *p = nullptr;
+  size_t pn = 0;
+  const PsoReject r = pso_cache_read_file(path, pso_id_of(dev), &p, &pn, nullptr);
+  std::free(p);
+  if (r != PsoReject::VkHeader) return false;
+  uint8_t head[64 + 32] = {};
+  size_t got = 0;
+  if (FILE *f = std::fopen(path, "rb")) {
+    got = std::fread(head, 1, sizeof head, f);
+    std::fclose(f);
+  }
+  uint32_t payload = 0;
+  if (got >= sizeof(PsoFileHeader)) std::memcpy(&payload, head + offsetof(PsoFileHeader, payload_bytes), 4);
+  char hex[32 * 3 + 1] = {};
+  for (size_t i = sizeof(PsoFileHeader), k = 0; i < got && k < 32; i++, k++)
+    std::snprintf(hex + k * 3, 4, "%02x ", head[i]);
+  std::printf("    [bilgi] surucunun onbellek verisi gecerli baslik tasimiyor: %u B yuk (baslik %zu B), ilk baytlar: %s\n",
+              payload, sizeof(VkPipelineCacheHeaderVersionOne), hex);
+  return true;
+}
+
+// Surucuden bagimsiz, gecerli bir onbellek dosyasi: yuk = yalniz VkPipelineCacheHeaderVersionOne (32 B).
+// Surucu verisi basliksizken ret kontrollerinin POZITIF KONTROLU bununla yapilir — yoksa "her seyi
+// reddeden yukleyici" ile "dogru reddeden yukleyici" ayirt edilemezdi.
+bool pso_write_synthetic(const char *path, const PsoDeviceId &id) {
+  VkPipelineCacheHeaderVersionOne vh{};
+  vh.headerSize = sizeof vh;
+  vh.headerVersion = VK_PIPELINE_CACHE_HEADER_VERSION_ONE;
+  vh.vendorID = id.vendor_id;
+  vh.deviceID = id.device_id;
+  std::memcpy(vh.pipelineCacheUUID, id.cache_uuid, VK_UUID_SIZE);
+  PsoFileHeader h{};
+  std::memcpy(h.magic, kPsoMagic, sizeof h.magic);
+  h.wrap_version = kPsoWrapVersion;
+  h.vendor_id = id.vendor_id;
+  h.device_id = id.device_id;
+  h.driver_version = id.driver_version;
+  h.api_version = id.api_version;
+  h.payload_bytes = sizeof vh;
+  h.payload_hash = pso_fnv1a(&vh, sizeof vh);
+  std::memcpy(h.cache_uuid, id.cache_uuid, VK_UUID_SIZE);
+  FILE *f = std::fopen(path, "wb");
+  if (!f) return false;
+  bool ok = std::fwrite(&h, 1, sizeof h, f) == sizeof h && std::fwrite(&vh, 1, sizeof vh, f) == sizeof vh;
+  std::fclose(f);
+  return ok;
 }
 
 bool open_device(SystemArena &sys, Device &dev) {
@@ -167,7 +237,9 @@ ENGINE_TEST(rhi_first_pixel_offscreen_triangle) {
   OffscreenTarget *tgt = offscreen_create(dev, sys, cfg, &r2);
   uint64_t setup_allocs = AllocGate::end_frame();
   CHECK(tgt != nullptr);
-  CHECK(r2.pso_cache_loaded);
+  // Surucu verisi basliksizse ret DOGRU ve surucunun davranisidir (Tuzaklar 8fi); baska her ret kirmizi.
+  if (!r2.pso_cache_loaded && pso_driver_header_invalid(dev, cache_path)) test::skip(kPsoBasliksiz);
+  else CHECK(r2.pso_cache_loaded);
   // KARE ayirmasi: global operator new SURUCUYU DE sayar (ayni surec). Olculdu
   // 2026-09-14: NVIDIA 0/kare, MoltenVK 28/kare (Metal nesneleri), lavapipe
   // kurulumda. Bu yuzden iddia ikiye ayrilir:
@@ -550,10 +622,17 @@ ENGINE_TEST(rhi_pso_cache_warms_pipeline_creation) {
   Phase warm;
   run_phase(cache_path, &warm, nullptr);
   const PsoCacheStats warm_s = dev.pso().stats();
-  bool warm_loaded = warm_s.loaded;
-  CHECK(warm_loaded);
+  // Surucu verisi basliksizse (Tuzaklar 8fi) yukleme ve isabet olculemez: ret sebebi OLCULUR (VkHeader
+  // olmali), kapi gorunur atlanir; ret kontrolleri asagida sentetik dosyayla pozitif kontrol alir.
+  const bool basliksiz = !warm_s.loaded && pso_driver_header_invalid(dev, cache_path);
+  if (basliksiz) {
+    CHECK(warm_s.reject == PsoReject::VkHeader);
+    test::skip(kPsoBasliksiz);
+  } else {
+    CHECK(warm_s.loaded);
+    CHECK(warm.loaded > 0);
+  }
   CHECK(warm.created == cold.created); // ayni varyant kumesi
-  CHECK(warm.loaded > 0);
 
   // --- 3. KONTROL: bos onbellek, ama surucunun IC onbellegi artik sicak. ----
   // Sure farkini tek basina "dosya sayesinde" diye okumak bu yuzden yanlistir.
@@ -578,9 +657,11 @@ ENGINE_TEST(rhi_pso_cache_warms_pipeline_creation) {
   // ayirt EDEMEZ, pozitif kontrol (cold_growth > 0) da yalniz basligi gorur.
   // Olculdu: SwiftShader (Chrome 154, CI windows-latest 2026-10-05) SOGUK
   // 0 -> 32 B, SICAK 32 -> 64 B. Bu surucunun davranisidir (iddia edilmez,
-  // basilir); dosyanin YUKLENDIGI (warm_loaded) ve ret kontrolleri yine olculur.
+  // basilir); dosyanin YUKLENDIGI (warm_s.loaded) ve ret kontrolleri yine olculur.
   const bool yalniz_baslik = cold.after <= (uint64_t)sizeof(VkPipelineCacheHeaderVersionOne);
-  if (yalniz_baslik) {
+  if (basliksiz) {
+    // yukarida atlandi: yuklenmeyen dosyada buyume olcumu bir sey soylemez
+  } else if (yalniz_baslik) {
     std::printf("    [bilgi] surucu onbellek verisine yalniz baslik yaziyor (%llu B): isabet buyume olcumuyle ayirt edilemez\n",
                 (unsigned long long)cold.after);
     test::skip("surucu PSO onbellegine yalniz baslik yaziyor (boru hatti ikilisi saklanmiyor) — isabet olculemedi");
@@ -611,12 +692,16 @@ ENGINE_TEST(rhi_pso_cache_warms_pipeline_creation) {
   // Sessizce kabul etmek tanimsiz davranistir. Her vaka icin dosya bozulur,
   // beklenen ret sebebi denetlenir ve motorun YINE DE dogru kuruldugu gosterilir.
   {
-    PsoDeviceId id;
-    id.vendor_id = dev.caps().vendor_id;
-    id.device_id = dev.caps().device_id;
-    id.driver_version = dev.caps().driver_version;
-    id.api_version = dev.caps().api_version;
-    std::memcpy(id.cache_uuid, dev.caps().pipeline_cache_uuid, VK_UUID_SIZE);
+    const PsoDeviceId id = pso_id_of(dev);
+    // Kaynak dosya: surucunun yazdigi; o basliksizsa (Tuzaklar 8fi) surucuden bagimsiz sentetik gecerli dosya.
+    // Bozulmus kopyalar ve pozitif kontrol AYNI kaynaktan: kabul edilen dosyanin bozulmusu reddedilmeli.
+    const char *good_path = cache_path;
+    char s_path[600];
+    if (basliksiz) {
+      std::snprintf(s_path, sizeof s_path, "%s/sentetik.bin", dir);
+      CHECK(pso_write_synthetic(s_path, id));
+      good_path = s_path;
+    }
     // (a) yuk kurcalanmis -> ozet tutmaz
     std::snprintf(probe_path, sizeof probe_path, "%s/bozuk_yuk.bin", dir);
     char v_path[600], u_path[600], t_path[600], g_path[600];
@@ -624,10 +709,10 @@ ENGINE_TEST(rhi_pso_cache_warms_pipeline_creation) {
     std::snprintf(u_path, sizeof u_path, "%s/baska_uuid.bin", dir);
     std::snprintf(t_path, sizeof t_path, "%s/kesik.bin", dir);
     std::snprintf(g_path, sizeof g_path, "%s/copluk.bin", dir);
-    CHECK(pso_copy(cache_path, probe_path));
-    CHECK(pso_copy(cache_path, v_path));
-    CHECK(pso_copy(cache_path, u_path));
-    CHECK(pso_copy(cache_path, t_path));
+    CHECK(pso_copy(good_path, probe_path));
+    CHECK(pso_copy(good_path, v_path));
+    CHECK(pso_copy(good_path, u_path));
+    CHECK(pso_copy(good_path, t_path));
     CHECK(pso_poke(probe_path, (long)sizeof(PsoFileHeader) + 3, 0x5A)); // yuk baytini cevir
     CHECK(pso_poke(v_path, 12, 0x01));  // PsoFileHeader::vendor_id
     CHECK(pso_poke(u_path, 40, 0x01));  // PsoFileHeader::cache_uuid[0]
@@ -665,11 +750,11 @@ ENGINE_TEST(rhi_pso_cache_warms_pipeline_creation) {
     // her seyi reddediyor olabilirdi ve yukaridaki bes satir hicbir sey olcmezdi.
     void *payload = nullptr;
     size_t pn = 0;
-    PsoReject good = pso_cache_read_file(cache_path, id, &payload, &pn, nullptr);
+    PsoReject good = pso_cache_read_file(good_path, id, &payload, &pn, nullptr);
     bool accepted = good == PsoReject::None && payload != nullptr && pn > 0;
     CHECK(accepted);
-    std::printf("    [bilgi] pozitif kontrol: bozulmamis dosya KABUL (%s, %llu B yuk)\n", pso_reject_str(good),
-                (unsigned long long)pn);
+    std::printf("    [bilgi] pozitif kontrol: bozulmamis %s dosya KABUL (%s, %llu B yuk)\n",
+                basliksiz ? "SENTETIK" : "surucunun", pso_reject_str(good), (unsigned long long)pn);
     std::free(payload);
   }
 
