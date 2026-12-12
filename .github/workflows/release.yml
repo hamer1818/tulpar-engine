@@ -1532,7 +1532,29 @@ jobs:
           [ -n "$SDK" ] && [ -d "$SDK" ] || { echo "::error::Android SDK yok (ANDROID_HOME)"; exit 1; }
           NDK="$SDK/ndk/$NDK_SURUM"
           if [ ! -f "$NDK/source.properties" ]; then
-            yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_SURUM" > /dev/null
+            # v0.37.0 kosumu (2026-12-12) burada "yes: Broken pipe" + cikis 1 ile dustu ve SEBEP GORUNMEDI:
+            # cikti /dev/null'a gidiyordu. Simdi: (1) `yes | ...` pipefail DISINDA — sdkmanager bitince yes
+            # SIGPIPE alir (141) ve bu ariza degildir; yalniz sdkmanager'in kodu sayilir. (2) cikti gunluge,
+            # hata olursa son satirlari basilir. (3) bir kez daha denenir (indirme yarida kesilebiliyor).
+            SDKM=""
+            for c in "$SDK/cmdline-tools/latest/bin/sdkmanager" "$SDK"/cmdline-tools/*/bin/sdkmanager; do
+              [ -x "$c" ] && { SDKM="$c"; break; }
+            done
+            [ -n "$SDKM" ] || { echo "::error::sdkmanager yok ($SDK/cmdline-tools)"; ls "$SDK" || true; exit 1; }
+            kur_rc=1
+            for deneme in 1 2; do
+              # pipefail kapaliyken boru hattinin kodu = sdkmanager'in kodu; `if` icinde set -e tetiklenmez.
+              set +o pipefail
+              if yes 2>/dev/null | "$SDKM" --install "ndk;$NDK_SURUM" > "$RUNNER_TEMP/ndk_kur_$deneme.log" 2>&1; then
+                kur_rc=0
+              else
+                kur_rc=$?
+              fi
+              set -o pipefail
+              [ "$kur_rc" = 0 ] && [ -f "$NDK/source.properties" ] && break
+              echo "::warning::sdkmanager deneme $deneme: cikis $kur_rc"
+              tail -40 "$RUNNER_TEMP/ndk_kur_$deneme.log"
+            done
           fi
           # Kurulan NDK GERCEKTEN istenen surum mu (dizin adi degil, NDK'nin kendi beyani).
           grep -qx "Pkg.Revision = $NDK_SURUM" "$NDK/source.properties" \
