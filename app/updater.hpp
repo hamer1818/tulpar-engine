@@ -81,6 +81,23 @@ constexpr uint32_t kUpdHashBudget = 512 * 1024;
 constexpr const char *kUpdDefaultApiUrl =
     "https://api.github.com/repos/hamer1818/tulpar-engine/releases/latest";
 
+// ANDROID KITI (A7, 2026-12-12): `tulpar build --target=android` motorun Android arsivlerini
+// (tulpar-ext.json link.android: lib_dirs android/{abi}) eklenti paketinin `android/<abi>/`
+// dizininde arar. Masaustu paketleri bunlari TASIMAZ (~100 MB/ABI); her Release onlari ayri bir
+// varlik olarak yayinlar: `tulpar-engine-android-kit.tar.gz` = `android/SURUM` ("Tulpar Engine
+// <etiket>\n") + `android/<abi>/lib<ad>.a`, ozeti ayni SHA256SUMS'ta (release.yml "Android kiti").
+// Kit `<kurulum>/tulpar-ext/android/` altina kurulur: ilk kez `download_android_kit()` ile
+// (`engine_editor --guncelleme android`), sonra her surum guncellemesi kurulu kiti de yeniler
+// (motor yeni, kit eski kalsaydi APK eski arsivlere linklenirdi; kit inmeden hicbir dosya degismez).
+// Kit kurulmadan once acilip upd_android_kit_check'ten gecer: eksik arsiv ya da baska surum = ret,
+// eski kit yerinde kalir. Dosya adi sabit (TulparLang'in tulpar-android-kit.tar.gz'si gibi):
+// indirme adresi etiketi zaten tasir.
+constexpr const char *kUpdAndroidKitName = "tulpar-engine-android-kit.tar.gz";
+// Kit indirme koku: <kok>/<etiket>/<varlik>. TULPAR_GUNCELLEME_INDIRME ezer (file:// kabul — sinama).
+constexpr const char *kUpdDefaultDownloadBase = "https://github.com/hamer1818/tulpar-engine/releases/download";
+constexpr uint32_t kUpdAndroidKitAbiCount = 2;
+constexpr uint32_t kUpdAndroidKitLibCount = 13;
+
 // --- Saf yardimcilar (ag/surec/dosya YOK; engine_tests dogrudan sinar) -----
 
 // Surum: "v1.2.3" ya da "v1.2.3-rc.1" (release.yml'deki kalip). Bastaki 'v'
@@ -141,6 +158,15 @@ bool upd_manifest_path_ok(const char *path, size_t len);
 // guncelleyici Disabled'dir; yeni paketinki Release etiketine esit olmali.
 bool upd_surum_parse(const char *text, size_t len, char *version, size_t vcap, char *platform, size_t pcap);
 
+// Kitin ABI'leri ("arm64-v8a", "x86_64") ve arsivleri (dosya `lib<ad>.a`; sira tulpar-ext.json
+// link.android.libs ile AYNI — engine_tests bildirimle karsilastirir). Aralik disi: "".
+const char *upd_android_kit_abi(uint32_t i);
+const char *upd_android_kit_lib(uint32_t i);
+// `android_dir` (kitin `android/` dizini) `tag` surumunun TAM kiti mi: `SURUM` tam olarak
+// "Tulpar Engine <tag>\n", her ABI icin her arsiv var, bos degil ve `!<arch>\n` ile basliyor.
+// Ilk ihlalde false + Turkce sebep (eksik dosyanin adi / bulunan surum). DOSYA okur (ag/surec yok).
+bool upd_android_kit_check(const char *android_dir, const char *tag, char *err, size_t err_cap);
+
 // curl cikis kodu (+ stderr metni) -> Turkce sebep. 6/7 ag yok, 22 HTTP
 // hatasi (stderr'deki durum kodundan: 403/429 GitHub istek siniri, 404 yok),
 // 28 zaman asimi, 1 protokol reddi (https disi), 37 file:// okunamadi;
@@ -170,6 +196,7 @@ struct UpdPlanSummary {
   uint32_t same = 0;      // zaten ayni (dokunulmaz)
   uint32_t kept_user = 0; // kullanici degistirmis: yerinde kalir, yenisi <ad>.yeni
   uint32_t remove = 0;    // yeni pakette yok ve degismemis: yedege tasinir
+  bool android_kit = false; // tulpar-ext/android de (dogrulanmis) yeni kitle degisecek
 };
 
 struct UpdaterConfig {
@@ -183,6 +210,9 @@ struct UpdaterConfig {
   // manifest/SURUM.txt aranmaz, Release'in .AppImage'i indirilir, ozetle dogrulanir ve bu dosyanin
   // yerine konur (eski dosya <dizin>/.tulpar-editor-guncelleme/yedek-<surum>.AppImage; cleanup siler).
   const char *appimage = nullptr;
+  // Android kiti indirme koku (yalniz download_android_kit): null -> kUpdDefaultDownloadBase ya da
+  // TULPAR_GUNCELLEME_INDIRME. Ana guncelleme kiti Release'in ozet dosyasinin yanindan alir.
+  const char *download_base = nullptr;
 };
 
 // Sayaclar: reddedilen/sigmayan her sey burada gorunur (sessiz kirpma yok).
@@ -205,6 +235,10 @@ public:
 
   void check();                           // Idle/UpToDate/Available/Failed -> Checking
   void download();                        // Available -> Downloading -> Verifying -> Extracting -> Staged
+  // Calisan surumun Android kitini kur (kurulu kit yoksa da, varsa da): Idle/UpToDate/Available/Failed
+  // -> Downloading (ozet + kit) -> Verifying -> Extracting (+ upd_android_kit_check) -> Staged;
+  // install() yalniz tulpar-ext/android'i degistirir. AppImage kipinde Failed (paket salt okunur).
+  void download_android_kit();
   bool install(char *err, size_t err_cap); // Staged -> Installed (senkron; hata: geri alinir, Failed)
   void cancel();                          // calisan alt sureci oldur; Available (ya da Idle)
   void poll();                            // her kare; is yoksa O(1), ayirma yok
@@ -220,6 +254,7 @@ public:
   const UpdCounters &counters() const;
   const char *install_dir() const;        // cozulmus kurulum dizini (UTF-8)
   const char *appimage() const;           // AppImage kipinde calisan dosya, degilse ""
+  bool android_kit_only() const;          // son is download_android_kit mi (install yalniz kiti degistirir)
 
 
   // Acilista bir kez: `.guncelleme/` altindaki eski yedekleri ve yarim kalmis

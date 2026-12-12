@@ -207,6 +207,25 @@
   (`bridge/android_host.cpp`). Ya silinsin ya Y2 (AdMob, Gradle host) ile güncellensin — bayat taslak
   yanıltıyor.
   *Kaynak:* Copilot · android/host/README.md · **İHTİYAÇ**
+- [x] **A7** Kurulu motor (sürüm paketi / editör) **APK üretemiyordu**: `tulpar-ext.json` Android için
+  `android/{abi}` arşivlerini istiyor ama `release.yml` bunları yayınlamıyordu (yalnız kaynak ağacında
+  `tools/build_bridge_android.sh`, ~100 MB/ABI). 2026-12-12'de Windows PC'de (editör v0.36.34, TulparLang v3.48.11)
+  Warlords of Era emülatör APK'sı bu yüzden derlenemedi. **Bitti** (2026-12-12): `release.yml` `android_kit` işi
+  (sabit NDK 27.0.12077973, iki ABI) `tulpar-engine-android-kit.tar.gz` yayınlar (SHA256SUMS'ta, `toplama`
+  masaüstü testlerini de bekler); `engine_editor --guncelleme android` kiti `tulpar-ext/android/`'a kurar, sonraki
+  her güncelleme kurulu kiti de yeniler; sürüm uyuşmazsa / dosya eksikse ret, eski kit yerinde. Kapılar:
+  `engine_tests updater_android_kit_*` (denetimler kapatılınca 3 test kırmızı, ölçüldü) + sürümde
+  `tools/android_kiti_link_kapisi.sh` (yayınlanacak kitle örnek oyun iki ABI'de linklenir; kit çıkarılınca düşer).
+  Yerelde: kit kurulmuş `tulpar-ext` ile `tulpar build --target=android` `engine_ilk_oyun`'u linkledi.
+  `release.yml` provası GitHub'da **koşmadı** (push yok); işin adımları yerelde taklit edildi. KOPRU §2.1.
+  *Kaynak:* Kullanıcı (iki PC'li geliştirme)
+- [ ] **A8** Windows host'ta Android paketleme: kurulu editör kiti artık kuruyor (A7) ama TulparLang'in Android
+  hattı NDK araç yolunu `prebuilt/linux-x86_64` diye sabit yazıyor (`src/aot/aot_pipeline.cpp`, v3.48) ve
+  `package_apk.sh` bash istiyor; TulparLang'in kendi kit kapısı da Windows'u "Android hedefini derlemiyor" diye
+  atlıyor. Editörün `--arac apk` düğmesi Windows'ta "henüz yok" diyor. Seçenekler: TulparLang'de
+  `prebuilt/windows-x86_64` + MSYS2 bash'le paketleme, ya da WSL'den Linux `tulpar` + Linux NDK (kit `tulpar-ext`'i
+  `/mnt/c/...` yolundan okunur). Ölçülmeli.
+  *Kaynak:* A7 bulgusu (2026-12-12) · **SIRADA**
 
 ## E — Editör ve kullanım kolaylığı
 

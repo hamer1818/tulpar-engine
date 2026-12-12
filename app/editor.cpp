@@ -1,7 +1,7 @@
 // engine_editor — masaustu editor (GLFW dlopen pencere) ya da headless.
 //   engine_editor [--scene x.sahne] [--headless N --out x.ppm] [--size WxH] [--validation] [--komut anahtar]
 //   engine_editor --surum                     surum + platform, cikar
-//   engine_editor --guncelleme denetle|kur    editor ici guncelleme, PENCERESIZ (app/editor_update.hpp)
+//   engine_editor --guncelleme denetle|kur|android  editor ici guncelleme (android: A7 kiti), PENCERESIZ (app/editor_update.hpp)
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>

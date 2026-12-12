@@ -62,7 +62,7 @@ yapi/tulpar-ext/                    (CMake hedefi engine_tulpar_ext, her derleme
 
 Dağıtım paketi (`tools/package.sh`) aynı dizini `<paket>/tulpar-ext/` olarak taşır — editör F5'te
 onu `<editör dizini>/tulpar-ext`'te arar. Ne konacağı bildirimden türetilir (`modules` +
-`link.<platform>.libs`; `android/` masaüstü paketine girmez). Paket kapısı, `tulpar` bulunduğunda,
+`link.<platform>.libs`; `android/` masaüstü paketine girmez — aşağıdaki **Android kiti**). Paket kapısı, `tulpar` bulunduğunda,
 paketlenmiş eklentiyle `engine_ilk_oyun`'u depo dışındaki geçici bir dizinde penceresiz 60 kare
 koşturur ve HUD fontunun **paketten** yüklendiğini ölçer (Tuzaklar 8cp); bir arşivi silinmiş
 kopyayla aynı oyunun link hatasında arşivi adıyla düşmesi pozitif kontroldür. CI'da **ve sürümde**
@@ -192,6 +192,33 @@ makinede `TULPAR_ENGINE_NO_VULKAN=1` ile koşar ve kurulum başarılı olursa k�
 kontrol: o değişken olmadan yerelde RTX 5080'de `Fail: 1`). ICD'siz makineler için `--gpusuz-izinli`
 bayrağı ve paket kapısının `gpusuz` kipi duruyor; CI'da ikisi de artık kullanılmıyor (`release.yml`'in
 Windows işi 2026-10-05'ten, #86, beri `ci.yml` ile aynı `tools/windows_kapilar.sh` betiğiyle tam kipte).
+
+
+### Android kiti: kurulu motorla APK (A7, 2026-12-12)
+
+`link.android` arşivleri (`android/<abi>/libtulpar_engine_android.a` + 12 `libengine_*.a`, ~100 MB/ABI) masaüstü
+paketine girmiyor; 2026-12-12'ye kadar yalnız kaynak ağacında `tools/build_bridge_android.sh` üretiyordu ve **kurulu
+editör APK üretemiyordu** (Windows PC, editör v0.36.34 + TulparLang v3.48.11: Warlords of Era emülatör APK'sı
+derlenemedi). TulparLang'in `tulpar-android-kit.tar.gz` + `tulpar update --android` (#495) düzeninin motor ikizi:
+
+| adım | nerede | ne |
+|---|---|---|
+| derle | `release.yml` `android_kit` işi | iki ABI, **sabit NDK 27.0.12077973** (`sdkmanager`, `source.properties` beyanı doğrulanır), `TULPAR_SURUM` arşive gömülür |
+| paketle | `tools/android_kiti_paketle.sh` | `tulpar-engine-android-kit.tar.gz` = `android/SURUM` (`Tulpar Engine <etiket>`) + `android/<abi>/lib<ad>.a`; arşiv listesi `tulpar-ext.json` `link.android.libs`'ten; eksik/boş/ar olmayan arşiv = hata (pozitif kontrol: tek arşivi eksik girdi kit **üretmez**) |
+| ölç | `tools/android_kiti_link_kapisi.sh` | **yayınlanacak kit baytları** kurulu bir `tulpar-ext` gibi açılır, yayınlanmış `tulpar` + TulparLang kitiyle `engine_ilk_oyun` iki ABI'de linklenir (`libtulpargame.so`); pozitif kontrol: kit çıkarılınca aynı derleme `-ltulpar_engine_android` aranarak **düşer** |
+| yayınla | `toplama` → `yayin` | kit SHA256SUMS'a girer; `toplama` `needs: [linux, macos, windows, android_kit]` — masaüstü testleri kırmızıysa kit de yayınlanmaz |
+| kur | `engine_editor --guncelleme android` | çalışan sürümün kiti `<kurulum>/tulpar-ext/android/`'a; özet doğrulanır, açılır, `SURUM` = çalışan sürüm ve 26 arşivin tamamı (ar başlığıyla) denetlenir — **eksik dosya ya da başka sürüm = ret, eski kit yerinde** |
+| yenile | editör içi güncelleme (`--guncelleme kur` + pencere) | kit kuruluysa yeni sürümün kiti de iner ve doğrulanır; **kit inmeden hiçbir dosya değişmez**, kit taşıması `DOSYALAR.txt`'den önce, düşerse paket de geri alınır (motor yeni, kit eski kalmaz) |
+
+NDK iki tane, bilerek: kit **eski** sabit NDK'yla derlenir (eski NDK'nın arşivi yeni NDK'nın libc++'ıyla linklenir:
+27.0 kit + NDK 30 link ölçüldü), link kapısı TulparLang runtime'ının derlendiği koşucu NDK'sıyla koşar. TulparLang
+v3.48 runtime'ı NDK 30'un libc++'ını istiyor (`std::__ndk1::__hash_memory`): NDK 27 / 28 ile link **düşer**
+(2026-12-12, yerel, TulparLang v3.48.1) — kullanıcının NDK'sı en az TulparLang'inki kadar yeni olmalı, motor kiti
+bir alt sınır getirmez. Ölçüldü (2026-12-12, Ryzen 9800X3D yerel): iki ABI derlemesi 79 s (16 çekirdek, soğuk),
+kit 46 016 913 B (26 arşiv), kurulum (`--guncelleme android`, file://) 2,6 s, link kapısı 4,9 s. Kapılar
+`engine_tests updater_android_kit_*` (docs/GUNCELLEME.md "Android kiti"). AppImage kipinde kit kurulmaz (paket
+salt okunur; Linux'ta kaynaktan `tools/build_bridge_android.sh`). Windows'ta paketleme yolu (`package_apk.sh`:
+bash + NDK) ayrı bir iş (YAPILACAKLAR A8).
 
 ## 3. Sözleşme
 
