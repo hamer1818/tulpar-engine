@@ -501,6 +501,9 @@ struct Bridge {
   uint64_t shaped_draws = 0, shaped_fallbacks = 0;
   bridge::BridgeHost host;
   bool host_open = false;
+  bool surface_stale = false;   // yuzey guncel pencerenin degil: kare basinda yenilenir (Tuzaklar 8fj)
+  uint32_t surface_retries = 0; // ust uste dusen yenileme
+  uint32_t skipped_run = 0;     // acquire dustugu icin ust uste atlanan kare
   // mesh'ler
   renderer::MeshHandle cube, sphere, plane;
   renderer::MaterialHandle ground_mat;
@@ -1380,10 +1383,13 @@ void render_frame() {
     // Yeniden kurma TEK YERDEN: teng_frame_begin'deki sync_size. OUT_OF_DATE
     // bayragi kalir ve sonraki karenin basinda oradan islenir — cizim ile
     // hedef olcusu ayni karede ayrismasin.
-    BDBG("swapchain acquire basarisiz (kare %u), kare atlandi; sonraki kare basinda yeniden kurulacak", b.frame);
+    BDBG("swapchain acquire basarisiz (kare %u, VkResult %d), kare atlandi; sonraki kare basinda yeniden kurulacak", b.frame, (int)b.swap.last_failure());
+    // Bos ekran SESSIZ olmasin: ayni durum surerse bir kez HATA.
+    if (++b.skipped_run == 60) BERR("60 karedir ekrana cizilemiyor (son VkResult %d, kare %u)", (int)b.swap.last_failure(), b.frame);
     b.hud_n = 0; b.hud_text_n = 0;
     return;
   }
+  b.skipped_run = 0;
   {
     const GpuScope gs; // kare yuvasinin fence beklemesi
     b.ren.begin_frame(b.headless ? 0 : fc.frame_index);
@@ -1720,6 +1726,52 @@ int teng_shadows(int on) {
   return simdi ? 1 : 0;
 }
 
+// Yuzey + swapchain'i GUNCEL pencereye yeniden kur (pencere degisti ya da yuzey
+// oldu). Eski yuzey ONCE birakilir: Android'de ayni ANativeWindow'a ikinci
+// VkSurface VK_ERROR_NATIVE_WINDOW_IN_USE verir. false: kurulamadi — cagiran
+// sonraki karede yeniden dener (pencere tam o anda yine gidiyor olabilir).
+static bool yuzey_yenile(Bridge &b, uint32_t fw, uint32_t fh) {
+  b.dev.api().vkDeviceWaitIdle(b.dev.handle());
+  b.swap.shutdown();
+  b.dev.replace_surface(VK_NULL_HANDLE);
+  VkSurfaceKHR ns = VK_NULL_HANDLE;
+  if (!b.host.create_surface(b.host.user, b.api, b.dev.instance(), &ns)) return false;
+  b.dev.replace_surface(ns);
+  return b.swap.init(b.dev, b.sys, ns, fw, fh);
+}
+
+// Kurulumun ortasinda pencereyi bekle. Yuzey yaratildiktan sonra cihaz kurulurken
+// (~yuzlerce ms) Android pencereyi yeniden yaratabilir; olay BURADA, tek seferlik
+// gelir. Sonucu atmak = olu yuzeye swapchain = oturum boyu bos ekran, hata satiri
+// bile yok (Tuzaklar 8fj). Donus false: cikis istendi ya da pencere gelmedi.
+static bool kurulumda_pencere_bekle(Bridge &b, VkSurfaceKHR *surface, uint32_t *fw, uint32_t *fh, const char **neden) {
+  constexpr uint64_t kSabirNs = 10000000000ull; // on planda 10 sn (bridge_host_open ile ayni)
+  uint64_t t0 = platform::now_ns();
+  bool gitti = false;
+  for (;;) {
+    switch (b.host.poll(b.host.user, fw, fh)) {
+    case bridge::HostPoll::Quit: *neden = "kurulum sirasinda cikis istendi"; return false;
+    case bridge::HostPoll::Run:
+      if (*fw && *fh) return true;
+      break;
+    case bridge::HostPoll::WindowChanged:
+      BINFO("pencere KURULUM SIRASINDA yeniden yaratildi: yuzey yenileniyor");
+      b.dev.replace_surface(VK_NULL_HANDLE);
+      *surface = VK_NULL_HANDLE;
+      if (!b.host.create_surface(b.host.user, b.api, b.dev.instance(), surface)) { *neden = "Vulkan yuzeyi yeniden olusturulamadi"; return false; }
+      b.dev.replace_surface(*surface);
+      if (*fw && *fh) return true;
+      break;
+    case bridge::HostPoll::NoWindow: break;
+    }
+    if (!gitti) { gitti = true; BINFO("pencere kurulum sirasinda gitti ya da olcusu 0: bekleniyor"); }
+    // Oyuncu acilirken ana ekrana dondu: arka planda gecen sure sayilmaz.
+    if (b.host.system && b.host.system(b.host.user)->paused) t0 = platform::now_ns();
+    if (platform::now_ns() - t0 > kSabirNs) { *neden = "pencere kurulum sirasinda kayboldu (10 sn)"; return false; }
+    platform::thread_sleep_us(2000);
+  }
+}
+
 // YARIM KURULUMUN GERI ALINMASI (Tuzaklar 8cq). teng_init'in arena rezervinden
 // sonraki HER basarisiz cikisi buradan gecer: o ana kadar kurulan ne varsa
 // ters sirada (teng_shutdown'un sirasi) birakilir — worker thread'leri, GPU
@@ -1765,6 +1817,7 @@ int init_geri_al(Bridge &b, const char *asama) {
   return 0;
 }
 
+static bool (*g_test_host_open)(bridge::BridgeHost *) = nullptr; // bridge_host_test_open
 static void apply_time_scale(Bridge &b, double scale);
 int teng_init(const char *title, int width, int height) {
   if (!g) g = new (g_storage) Bridge();
@@ -1839,7 +1892,7 @@ int teng_init(const char *title, int width, int height) {
   // Pencere (host) — acilamazsa headless'a dus (loglayarak), betik yine calissin.
   if (!b.headless) {
     char herr[256] = {0};
-    if (bridge::bridge_host_open(&b.host, b.title, b.width, b.height, herr, sizeof herr)) {
+    if (g_test_host_open ? g_test_host_open(&b.host) : bridge::bridge_host_open(&b.host, b.title, b.width, b.height, herr, sizeof herr)) {
       b.host_open = true;
       BINFO("pencere acildi: %ux%u", b.width, b.height);
       // Host ayni etkinlikte onceki oturumlardan basis sayaci tasiyor: o basislar
@@ -1885,8 +1938,9 @@ int teng_init(const char *title, int width, int height) {
     BDBG("offscreen hedef %ux%u sRGB, %u kare", b.width, b.height, b.headless_frames);
   } else {
     uint32_t fw = 0, fh = 0;
-    b.host.poll(b.host.user, &fw, &fh);
-    if (!b.swap.init(b.dev, b.sys, surface, fw ? fw : b.width, fh ? fh : b.height)) { BERR("swapchain kurulamadi (%ux%u)", fw, fh); return init_geri_al(b, "swapchain kurulamadi"); }
+    const char *neden = "";
+    if (!kurulumda_pencere_bekle(b, &surface, &fw, &fh, &neden)) { BERR("%s", neden); return init_geri_al(b, neden); }
+    if (!b.swap.init(b.dev, b.sys, surface, fw, fh)) { BERR("swapchain kurulamadi (%ux%u)", fw, fh); return init_geri_al(b, "swapchain kurulamadi"); }
     rp = b.swap.render_pass();
     image_count = b.swap.image_count();
     b.fb_w = b.swap.extent().width; b.fb_h = b.swap.extent().height;
@@ -2210,20 +2264,40 @@ int teng_frame_begin(void) {
     switch (b.host.poll(b.host.user, &fw, &fh)) {
     case bridge::HostPoll::Quit: b.running = false; BINFO("host kapatma istedi (kare %u)", b.frame); break;
     case bridge::HostPoll::NoWindow: b.have_window = false; break;
-    case bridge::HostPoll::WindowChanged: {
+    case bridge::HostPoll::WindowChanged:
       BINFO("pencere yeniden yaratildi: swapchain + yuzey yeniden (kare %u)", b.frame);
-      b.dev.api().vkDeviceWaitIdle(b.dev.handle());
-      b.swap.shutdown();
-      VkSurfaceKHR ns = VK_NULL_HANDLE;
-      if (!b.host.create_surface(b.host.user, b.api, b.dev.instance(), &ns)) { BERR("yuzey yeniden olusturulamadi"); b.running = false; break; }
-      b.dev.replace_surface(ns);
-      if (!b.swap.init(b.dev, b.sys, ns, fw, fh)) { BERR("swapchain yeniden kurulamadi"); b.running = false; break; }
-      b.ren.set_render_size(b.swap.extent().width, b.swap.extent().height);
-      b.fb_w = fw; b.fb_h = fh;
-      b.have_window = true;
+      b.surface_stale = true;
+      b.have_window = fw && fh;
       break;
+    case bridge::HostPoll::Run: b.have_window = fw && fh; break;
     }
-    case bridge::HostPoll::Run: b.have_window = fw && fh; if (fw && fh) { b.fb_w = fw; b.fb_h = fh; } break;
+    if (b.have_window) { b.fb_w = fw; b.fb_h = fh; }
+    // Yuzey olaysiz da olebilir (acquire/present SURFACE_LOST): ayni yenileme.
+    if (b.swap.surface_lost() && !b.surface_stale) {
+      blog(1, "UYARI Vulkan yuzeyi kayboldu (VK_ERROR_SURFACE_LOST_KHR, kare %u): yeniden kuruluyor", b.frame);
+      g_log.warnings++;
+      b.surface_stale = true;
+    }
+    if (b.surface_stale && b.have_window && b.running) {
+      // Pencere tam bu anda yine gidiyor olabilir: tek dususte oyun kapanmaz, her
+      // kare yeniden denenir. Kare hizi 60 iken ~5 sn; sonra pes edilir (SESLI).
+      constexpr uint32_t kDeneme = 300;
+      if (yuzey_yenile(b, fw, fh)) {
+        if (b.surface_retries) BINFO("yuzey %u. denemede kuruldu (kare %u)", b.surface_retries + 1, b.frame);
+        b.surface_stale = false;
+        b.surface_retries = 0;
+        b.ren.set_render_size(b.swap.extent().width, b.swap.extent().height);
+      } else {
+        b.have_window = false; // bu kare cizilmez
+        if (b.surface_retries++ == 0) {
+          blog(1, "UYARI yuzey/swapchain yeniden kurulamadi (kare %u, VkResult %d): sonraki karelerde yeniden denenecek", b.frame, (int)b.swap.last_failure());
+          g_log.warnings++;
+        } else if (b.surface_retries >= kDeneme) {
+          BERR("yuzey %u denemede kurulamadi (VkResult %d): oyun kapaniyor", b.surface_retries, (int)b.swap.last_failure());
+          b.running = false;
+        }
+        platform::thread_sleep_us(16000); // cizim yok, vsync de yok: bosa donme
+      }
     }
     // --- PENCERE OLCUSU -> SWAPCHAIN, KAYITTAN ONCE --------------------------
     // Tam ekran / yeniden boyutlandirma BURADA yakalanir. Yalniz OUT_OF_DATE
@@ -7718,6 +7792,7 @@ void bridge_notify_sched_host(int (*at)(const char *, const char *, int, int), i
   g_notify.due = due;
 }
 void bridge_notify_test_clock(long long now_s) { g_zamanli_saat = now_s; }
+void bridge_host_test_open(bool (*open)(BridgeHost *)) { g_test_host_open = open; }
 } // namespace tulpar::engine::bridge
 extern "C" {
 int teng_notify(const char *title, const char *text, int id) {

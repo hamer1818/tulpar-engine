@@ -3126,3 +3126,34 @@ Atlama gerekçesinde "Vulkan" kelimesi bilerek yok: CI o kelimeyi "loader/ICD ge
 **Kural:** bir kapı sürücünün çıktısının **biçimine** dayanıyorsa, o biçimin ölçüldüğü yer ve tarih yazılır. Biçim
 tutmayınca "bizim kod reddetti" ile "sürücü vermedi" ayrı mesajlarla basılır. Sürücü güncellemesi kırmızı değil,
 gerekçeli ATLANDI üretir.
+
+### 8fj. Kurulum sırasında gelen pencere olayı atılıyordu — oyun arada bir boş ekranla açılıyordu
+**Belirti (2026-12-23, bir oyun geliştiricisi bildirdi):** oyun bir kez boş ekranla açıldı, sonraki 14 açılışta
+tekrarlamadı; tamamen kapatıp açınca düzeldi. O koşumun günlüğü yok, yani o olayın **bu** yol olduğu kanıtlanmadı;
+aşağıdaki hata ise aynı belirtiyi üretiyor ve ölçüldü.
+**Kök sebep:** `teng_init` yüzeyi yaratıp Vulkan cihazını kuruyor, sonra pencere ölçüsü için host'u bir kez yokluyordu
+ve `poll`un **dönüşünü atıyordu**. Android pencereyi tam o arada yeniden yarattıysa (`TERM_WINDOW` + `INIT_WINDOW`)
+`WindowChanged` orada, **tek sefer** döner. Atılınca swapchain ölü pencerenin yüzeyine kurulur, oyun ses ve mantıkla
+yaşar, bütün kareler görünmeyen yüzeye gider. Günlükte hata satırı yoktur. Pencere değişimi o dar aralığa düşmezse
+(çoğu açılış) olay ilk karede doğru işlenir: bu yüzden seyrek. `app/demo_app.cpp` aynı hatayı taşıyordu.
+**Yanında bulunan (aynı belirti, ikinci yol):** `VK_ERROR_SURFACE_LOST_KHR` acquire ve present'te sessizce
+yutuluyordu; yüzey bir kez ölünce ekran oturum boyunca boş kalırdı. Yüzey özellikleri sorgusunun sonucu da
+denetlenmiyordu, zincir kurulamayınca emekli zincirden acquire ediliyordu.
+**Ölçüm** (sahte host + gerçek `VK_EXT_headless_surface`, lavapipe, Linux, 12 kare; her sunumun hangi pencereye gittiği
+sayılır):
+
+| senaryo | önce: güncel / eski pencere | sonra |
+|---|---|---|
+| kontrol (olay yok) | 12 / 0 | 12 / 0 |
+| pencere kurulumda değişti | **0 / 12** | 12 / 0 |
+| acquire SURFACE_LOST (kare 3) | 3 / 0, sonra hiç | 11 / 0 |
+| present SURFACE_LOST (kare 3) | 3 / 9 | 11 / 1 |
+| oyunda değişti, yüzey 2 kez kurulamadı | 2 / 0, oyun kapandı | 10 / 0 |
+
+**Düzeltme:** kurulum pencereyi `kurulumda_pencere_bekle` ile bekler (değiştiyse yüzey yenilenir; gittiyse ön planda en
+çok 10 sn beklenir, arka plan sayılmaz; çıkış istenirse kurulum geri alınır). `Swapchain::surface_lost()` kare başında
+aynı yenilemeyi tetikler; yenileme düşerse oyun hemen kapanmaz, sonraki karelerde yeniden denenir. 60 kare üst üste
+çizilemezse günlüğe HATA düşer. Kapı: `bridge_window_replaced_during_init_is_not_blank` (düzeltmesiz motorda 9 kontrol
+KIRMIZI). **Fiziksel Android cihazında ölçülmedi.**
+**Kural:** tek seferlik olay veren bir fonksiyonun dönüşü atılmaz. Yalnız ölçüsü için çağırıyorsan bile olayı tüketmiş
+olursun. Ve sunum hatası asla sessiz geçmez: boş ekranın ilk kanıtı günlükteki o satırdır.

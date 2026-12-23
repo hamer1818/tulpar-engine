@@ -3,7 +3,7 @@
 
 Bu sayfa motorun **bütün özelliklerinin** aranabilir haritasıdır: bir şey nerede, hangi köprü fonksiyonu, hangi editör komutu, hangi test, hangi belge. Kaynaktan üretilir (eskirse `tools/ozellik_haritasi.py --denetle` kırmızı döner). Hızlı arama: `python3 tools/ozellik_haritasi.py --ara <kelime>` ya da bu dosyada grep.
 
-**Sayılar:** köprü 470 fonksiyon · 962 `ENGINE_TEST` · ~32 editör komutu.
+**Sayılar:** köprü 470 fonksiyon · 963 `ENGINE_TEST` · ~32 editör komutu.
 
 ## 0. Zihin haritası (üst düzey)
 
@@ -151,7 +151,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `core/profiler/profiler.hpp` — Profiler (Faz 0'da yazilir, sonra degil: "olcemedigin seyi
 - `core/reflect/reflect.hpp` — Core reflection interface placeholder - see content/reflect.hpp for SceneEntity reflection
 
-### rhi — L2 (17 dosya, 4099 satır)
+### rhi — L2 (17 dosya, 4133 satır)
 
 - `rhi/command_pools.cpp` — 
 - `rhi/command_pools.hpp` — thread basina komut havuzu (plan L2: "command buffer'lar paralel
@@ -364,7 +364,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `content/wind.cpp` — 
 - `content/wind.hpp` — Prosedurel ruzgar alani (500 madde listesi #472 "Wind
 
-### app — L6 (81 dosya, 40695 satır)
+### app — L6 (81 dosya, 40708 satır)
 
 - `app/android_main.cpp` — Android NativeActivity host (native_app_glue). Iki kip, sistem
 - `app/baslatici_win.cpp` — Windows baslaticisi "Tulpar Editor.exe" (docs/EDITOR-UYGULAMA-PLANI.md U7b).
@@ -448,7 +448,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `app/virtual_stick.cpp` — 
 - `app/virtual_stick.hpp` — sanal joystick: ekranin sol yarisi hareket cubugu (dokunulan
 
-### bridge — L6 (11 dosya, 11375 satır)
+### bridge — L6 (11 dosya, 11454 satır)
 
 - `bridge/android_host.cpp` — Android NativeActivity host: Tulpar oyununun (libtulpargame.so)
 - `bridge/android_lifecycle.hpp` — Android yasam dongusu: native_app_glue komutlarinin adlari.
@@ -1161,12 +1161,12 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 
 ## 4. Testler ve kapılar
 
-`./yapi/engine_tests [alt dize]` — adın ALT DİZE eşleşmesi. Toplam **962** `ENGINE_TEST` (koşan sayı için özet satırı: `M atlandi`'yı oku). Yeni test dosyası `CMakeLists.txt` `ENGINE_TEST_SOURCES`'a ELLE eklenir.
+`./yapi/engine_tests [alt dize]` — adın ALT DİZE eşleşmesi. Toplam **963** `ENGINE_TEST` (koşan sayı için özet satırı: `M atlandi`'yı oku). Yeni test dosyası `CMakeLists.txt` `ENGINE_TEST_SOURCES`'a ELLE eklenir.
 
 ### Ad önekine göre (öne göre süz: `engine_tests <önek>`)
 
 - `editor` — 146
-- `bridge` — 77
+- `bridge` — 78
 - `scene` — 61
 - `renderer` — 42
 - `content` — 31
@@ -1305,7 +1305,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `tests/test_audio.cpp` — 18 test
 - `tests/test_behavior_tree.cpp` — 7 test
 - `tests/test_boids.cpp` — 1 test
-- `tests/test_bridge.cpp` — 56 test
+- `tests/test_bridge.cpp` — 57 test
 - `tests/test_bridge_log.cpp` — 1 test
 - `tests/test_bridge_net.cpp` — 11 test
 - `tests/test_bridge_para.cpp` — 3 test
@@ -1715,6 +1715,8 @@ Kaynak yorumları buraya "Tuzaklar 8l" diye atıf yapar. Bir şey kırıldığı
 - **8ff** — Muafiyet bayatladı, kapı susmaya devam etti
 - **8fg** — Geçmişe giren yuva yerinde değişiyordu — ve fırça kamerayı yontuyordu
 - **8fh** — Döndürülmüş dörtgen, eksen hizalı kutu varsayımıyla sıralanıyordu (önlendi)
+- **8fi** — Sürücü güncellenince PSO önbellek kapısı "yüklenmedi" diye kırmızıya döndü (önlendi)
+- **8fj** — Kurulum sırasında gelen pencere olayı atılıyordu — oyun arada bir boş ekranla açılıyordu
 
 ## 8. Ortam değişkenleri (`TULPAR_*`)
 
@@ -1766,7 +1768,7 @@ Hangi dizinde geçtiği yanında; anlamı için ilgili dosyada/`CLAUDE.md`'de ar
 - `TULPAR_ENGINE_GOOGLE_SAHTE` — bridge, tests
 - `TULPAR_ENGINE_GOVDE_DENETIM` — bridge, tests
 - `TULPAR_ENGINE_GPU` — app, tests
-- `TULPAR_ENGINE_HEADLESS` — app, bridge, tools
+- `TULPAR_ENGINE_HEADLESS` — app, bridge, tests, tools
 - `TULPAR_ENGINE_HIZ` — bridge, tests, tools
 - `TULPAR_ENGINE_INSET_ESKI` — bridge, tests
 - `TULPAR_ENGINE_JOLT_ALLOC_TRACE` — sim

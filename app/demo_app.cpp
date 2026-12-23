@@ -19,6 +19,7 @@
 #include "core/profiler/profiler.hpp"
 #include "platform/crash.hpp"
 #include "platform/paths.hpp"
+#include "platform/thread.hpp"
 #include "platform/time.hpp"
 #include "renderer/renderer.hpp"
 #include "rhi/device.hpp"
@@ -158,7 +159,19 @@ int demo_run(const DemoOptions &opts, const DemoHost *host) {
     render_w = width; render_h = height;
   } else {
     uint32_t fw = 0, fh = 0;
-    if (host->poll(host->user, &fw, &fh) == HostPoll::Quit) return 0;
+    // Pencere cihaz kurulurken yeniden yaratilmis olabilir: olay TEK SEFERLIK, atilirsa
+    // swapchain olu yuzeye kurulur ve ekran bos kalir (Tuzaklar 8fj).
+    for (HostPoll hp;;) {
+      hp = host->poll(host->user, &fw, &fh);
+      if (hp == HostPoll::Quit) return 0;
+      if (hp == HostPoll::WindowChanged) {
+        dev.replace_surface(VK_NULL_HANDLE);
+        if (!host->create_surface(host->user, api, dev.instance(), &surface)) { std::fprintf(stderr, "yuzey (yeniden, kurulumda)\n"); return 1; }
+        dev.replace_surface(surface);
+      }
+      if (hp != HostPoll::NoWindow && fw && fh) break;
+      platform::thread_sleep_us(2000);
+    }
     if (!swap.init(dev, sys, surface, fw, fh, swap_cfg)) { std::fprintf(stderr, "swapchain\n"); return 1; }
     rp = swap.render_pass();
     render_w = swap.extent().width; render_h = swap.extent().height;

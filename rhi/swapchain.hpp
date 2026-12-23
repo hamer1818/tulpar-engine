@@ -107,6 +107,12 @@ public:
   VkPresentModeKHR present_mode() const { return present_mode_; }
   uint32_t image_count() const { return image_count_; }
   bool needs_recreate() const { return needs_recreate_; }
+  // Yuzey OLDU (VK_ERROR_SURFACE_LOST_KHR): zinciri yeniden kurmak yetmez, cagiran
+  // yeni VkSurfaceKHR yaratip shutdown + init eder. Bayrak init'te iner. Eskiden
+  // bu hata sessizce yutuluyordu: ekran oturum boyunca bos kalirdi (Tuzaklar 8fj).
+  bool surface_lost() const { return surface_lost_; }
+  // Son basarisiz acquire/present/kurma sonucu (VK_SUCCESS: hic dusmedi).
+  VkResult last_failure() const { return last_failure_; }
   // En son create_swapchain'e ISTENEN olcu (Wayland'de goruntu olcusu budur;
   // X11'de surucu currentExtent'i dayatabilir, o zaman extent() ondan gelir).
   VkExtent2D requested_extent() const { return requested_; }
@@ -147,6 +153,9 @@ private:
   uint32_t frame_ = 0;
   uint64_t frames_ = 0;
   bool needs_recreate_ = false;
+  bool surface_lost_ = false;
+  VkResult last_failure_ = VK_SUCCESS;
+  bool fail(VkResult r); // sonucu kaydet, bayraklari kur; hep false doner
   uint64_t suboptimal_ = 0;
   SwapchainConfig cfg_;
   VkExtent2D logical_extent_{};
