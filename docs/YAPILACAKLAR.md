@@ -64,6 +64,11 @@
   `tests/test_wind.cpp` (pozitif kontrol: runtime bağlantısı yokken kayma 0,06 → KIRMIZI), köprü testi,
   `tools/arayuz_kapi.sh` "rüzgar". Kalan: G15.
   *Kaynak:* EDITOR-DURUM C.7c, D.5 · **bitti** (commit: toplu commit'te)
+- [ ] **H6** Oyun arada bir boş ekranla açılıyordu: pencere kurulum sırasında yeniden yaratılınca olay atılıyor,
+  swapchain ölü yüzeye kuruluyordu; `SURFACE_LOST` da sessizce yutuluyordu. **Kodda düzeltildi 2026-12-23**
+  (Tuzaklar 8fj; kapı `bridge_window_replaced_during_init_is_not_blank`). Kapatma ölçütü: gerçek bir Android cihazda
+  art arda soğuk açılış (ekran döndürme / kilit açma sırasında da) boş ekransız; tekrar olursa `engine_log.txt`
+  alınır. *Kaynak:* oyun geliştiricisi 2026-12-23 · **ŞİMDİ**
 
 ## G — Görüntü
 

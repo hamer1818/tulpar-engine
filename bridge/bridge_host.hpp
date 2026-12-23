@@ -111,4 +111,8 @@ void bridge_store_test_allowed(bool on);
 bool bridge_host_open(BridgeHost *out, const char *title, uint32_t w, uint32_t h, char *err, size_t err_cap);
 void bridge_host_close(BridgeHost *h);
 
+// Testler: teng_init'in penceresini platform yerine bu acar (pencere olaylarini
+// kurulumun ORTASINDA verebilen sahte host; Tuzaklar 8fj). nullptr: platforma don.
+void bridge_host_test_open(bool (*open)(BridgeHost *out));
+
 } // namespace tulpar::engine::bridge

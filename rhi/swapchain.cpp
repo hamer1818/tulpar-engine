@@ -22,8 +22,17 @@ const char *resize_action_str(ResizeAction a) {
   }
 }
 
+bool Swapchain::fail(VkResult r) {
+  last_failure_ = r;
+  if (r == VK_ERROR_SURFACE_LOST_KHR) surface_lost_ = true;
+  else needs_recreate_ = true; // sonraki karenin sync_size'i yeniden dener
+  return false;
+}
+
 bool Swapchain::init(Device &dev, Arena &, VkSurfaceKHR surface, uint32_t w, uint32_t h, const SwapchainConfig &cfg) {
   dev_ = &dev;
+  surface_lost_ = false;
+  needs_recreate_ = false;
   surface_ = surface;
   cfg_ = cfg;
   VkApi &a = dev.api();
@@ -120,15 +129,18 @@ bool Swapchain::create_render_pass() {
 
 bool Swapchain::create_swapchain(uint32_t w, uint32_t h) {
   VkApi &a = dev_->api();
-  VkSurfaceCapabilitiesKHR caps;
-  a.vkGetPhysicalDeviceSurfaceCapabilitiesKHR(dev_->physical(), surface_, &caps);
+  VkSurfaceCapabilitiesKHR caps{};
+  // Sonuc DENETLENIR: olu yuzeyde caps yazilmaz, eskiden cop olcuyle devam ediliyordu.
+  if (const VkResult cr = a.vkGetPhysicalDeviceSurfaceCapabilitiesKHR(dev_->physical(), surface_, &caps); cr != VK_SUCCESS) return fail(cr);
   // ISTENEN olcu: sync_size karsilastirmasi BUNU kullanir, surucunun dayattigi
   // currentExtent'i DEGIL. X11'de currentExtent bir kare ileride olabilir;
   // istenen olcuyu saklamak "her karede yeniden kur" dongusunu onler.
   requested_ = VkExtent2D{w, h};
-  logical_extent_ = caps.currentExtent;
-  if (logical_extent_.width == 0xFFFFFFFFu) logical_extent_ = VkExtent2D{w, h};
-  if (logical_extent_.width == 0 || logical_extent_.height == 0) return false; // kucultulmus pencere
+  VkExtent2D le = caps.currentExtent;
+  if (le.width == 0xFFFFFFFFu) le = VkExtent2D{w, h};
+  // Kucultulmus pencere: eski zincir ve olculer yerinde kalir, sonraki kare yeniden dener.
+  if (le.width == 0 || le.height == 0) { needs_recreate_ = true; return false; }
+  logical_extent_ = le;
   // On-dondurme: 90/270'te goruntu olcusu devriktir (Android on-dondurme kurali).
   const bool quarter = (caps.currentTransform & (VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR | VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR)) != 0;
   extent_ = logical_extent_;
@@ -177,12 +189,17 @@ bool Swapchain::create_swapchain(uint32_t w, uint32_t h) {
   ci.clipped = VK_TRUE;
   ci.oldSwapchain = swap_;
   VkSwapchainKHR ns = VK_NULL_HANDLE;
-  if (a.vkCreateSwapchainKHR(dev_->handle(), &ci, nullptr, &ns) != VK_SUCCESS) return false;
+  if (const VkResult cr = a.vkCreateSwapchainKHR(dev_->handle(), &ci, nullptr, &ns); cr != VK_SUCCESS) {
+    destroy_swapchain(); // oldSwapchain kurma DUSSE de emekli olur: ondan acquire edilmez
+    return fail(cr);
+  }
   if (cfg_.hooks.on_create) cfg_.hooks.on_create(cfg_.hooks.user, dev_->physical(), dev_->handle(), dev_->queue(), dev_->queue_family(), ns);
   destroy_swapchain();
   swap_ = ns;
   image_count_ = kMaxImages;
   a.vkGetSwapchainImagesKHR(dev_->handle(), swap_, &image_count_, images_);
+  // Yarim kurulan zincir BIRAKILIR (cizilemez); sonraki kare yeniden dener.
+  auto yarim = [this] { destroy_swapchain(); return fail(VK_ERROR_INITIALIZATION_FAILED); };
   // depth (transient, tercihen lazily allocated)
   VkImageCreateInfo ii{};
   ii.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
@@ -193,12 +210,12 @@ bool Swapchain::create_swapchain(uint32_t w, uint32_t h) {
   ii.samples = VK_SAMPLE_COUNT_1_BIT;
   ii.tiling = VK_IMAGE_TILING_OPTIMAL;
   ii.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT;
-  if (a.vkCreateImage(dev_->handle(), &ii, nullptr, &depth_) != VK_SUCCESS) return false;
+  if (a.vkCreateImage(dev_->handle(), &ii, nullptr, &depth_) != VK_SUCCESS) return yarim();
   VkMemoryRequirements req;
   a.vkGetImageMemoryRequirements(dev_->handle(), depth_, &req);
   // Derinlik belleginin omru PENCEREYE bagli: her yeniden boyutlandirmada serbest
   // birakilabilmeli (blok ayirici bump'tir, geri vermez).
-  if (!dev_->allocate_dedicated(req, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, true, &depth_mem_)) return false;
+  if (!dev_->allocate_dedicated(req, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, true, &depth_mem_)) return yarim();
   a.vkBindImageMemory(dev_->handle(), depth_, depth_mem_.memory, depth_mem_.offset);
   VkImageViewCreateInfo vi{};
   vi.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
@@ -206,7 +223,7 @@ bool Swapchain::create_swapchain(uint32_t w, uint32_t h) {
   vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
   vi.format = VK_FORMAT_D32_SFLOAT;
   vi.subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
-  if (a.vkCreateImageView(dev_->handle(), &vi, nullptr, &depth_view_) != VK_SUCCESS) return false;
+  if (a.vkCreateImageView(dev_->handle(), &vi, nullptr, &depth_view_) != VK_SUCCESS) return yarim();
   for (uint32_t i = 0; i < image_count_; i++) {
     VkImageViewCreateInfo ci2{};
     ci2.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
@@ -214,7 +231,7 @@ bool Swapchain::create_swapchain(uint32_t w, uint32_t h) {
     ci2.viewType = VK_IMAGE_VIEW_TYPE_2D;
     ci2.format = format_;
     ci2.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-    if (a.vkCreateImageView(dev_->handle(), &ci2, nullptr, &views_[i]) != VK_SUCCESS) return false;
+    if (a.vkCreateImageView(dev_->handle(), &ci2, nullptr, &views_[i]) != VK_SUCCESS) return yarim();
     VkImageView atts[2] = {views_[i], depth_view_};
     VkFramebufferCreateInfo fi{};
     fi.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
@@ -222,7 +239,7 @@ bool Swapchain::create_swapchain(uint32_t w, uint32_t h) {
     fi.attachmentCount = 2;
     fi.pAttachments = atts;
     fi.width = extent_.width; fi.height = extent_.height; fi.layers = 1;
-    if (a.vkCreateFramebuffer(dev_->handle(), &fi, nullptr, &fbs_[i]) != VK_SUCCESS) return false;
+    if (a.vkCreateFramebuffer(dev_->handle(), &fi, nullptr, &fbs_[i]) != VK_SUCCESS) return yarim();
   }
   needs_recreate_ = false;
   return true;
@@ -261,7 +278,7 @@ bool Swapchain::recreate(uint32_t w, uint32_t h) {
 }
 
 bool Swapchain::sync_size(uint32_t w, uint32_t h) {
-  if (!dev_) return false;
+  if (!dev_ || surface_lost_) return false; // olu yuzeye zincir kurulmaz: cagiran yuzeyi yeniler
   last_action_ = swapchain_resize_action(requested_, w, h, needs_recreate_);
   if (last_action_ == ResizeAction::None) return false;
   return recreate(w, h);
@@ -275,10 +292,17 @@ void Swapchain::shutdown() {
   for (uint32_t i = 0; i < kFramesInFlight; i++) {
     if (acquire_sem_[i]) a.vkDestroySemaphore(dev_->handle(), acquire_sem_[i], nullptr);
     if (fences_[i]) a.vkDestroyFence(dev_->handle(), fences_[i], nullptr);
+    acquire_sem_[i] = VK_NULL_HANDLE; fences_[i] = VK_NULL_HANDLE;
   }
-  for (uint32_t i = 0; i < kMaxImages; i++) if (render_sem_[i]) a.vkDestroySemaphore(dev_->handle(), render_sem_[i], nullptr);
+  for (uint32_t i = 0; i < kMaxImages; i++) {
+    if (render_sem_[i]) a.vkDestroySemaphore(dev_->handle(), render_sem_[i], nullptr);
+    render_sem_[i] = VK_NULL_HANDLE;
+  }
   if (rp_) a.vkDestroyRenderPass(dev_->handle(), rp_, nullptr);
-  a.vkFreeCommandBuffers(dev_->handle(), dev_->command_pool(), kFramesInFlight, cmds_);
+  rp_ = VK_NULL_HANDLE;
+  // Yarida dusen init'ten sonra da cagrilir (yeniden deneme): kurulmamis olan atlanir.
+  if (cmds_[0]) a.vkFreeCommandBuffers(dev_->handle(), dev_->command_pool(), kFramesInFlight, cmds_);
+  for (uint32_t i = 0; i < kFramesInFlight; i++) cmds_[i] = VK_NULL_HANDLE;
   dev_ = nullptr;
 }
 
@@ -289,6 +313,7 @@ bool Swapchain::begin_frame(FrameContext *out) {
 }
 
 bool Swapchain::acquire(FrameContext *out) {
+  if (!dev_ || !swap_ || surface_lost_) return false; // zincir yok / yuzey olu: kare atlanir
   VkApi &a = dev_->api();
   uint32_t f = frame_;
   a.vkWaitForFences(dev_->handle(), 1, &fences_[f], VK_TRUE, UINT64_MAX);
@@ -296,7 +321,7 @@ bool Swapchain::acquire(FrameContext *out) {
   VkResult r = a.vkAcquireNextImageKHR(dev_->handle(), swap_, UINT64_MAX, acquire_sem_[f], VK_NULL_HANDLE, &idx);
   if (r == VK_ERROR_OUT_OF_DATE_KHR) { needs_recreate_ = true; return false; }
   if (r == VK_SUBOPTIMAL_KHR) suboptimal_++;
-  if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) return false;
+  if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) return fail(r);
   // Fence gonderimden hemen once sifirlanir (end_frame): burada sifirlayip
   // gonderim basarisiz olursa bir sonraki bekleme sonsuza kadar takilir.
   VkCommandBuffer cb = cmds_[f];
@@ -377,7 +402,7 @@ bool Swapchain::end_frame(const FrameContext &fc) {
   // olur, on-dondurme ile kapanir. Tuzaklar 8m.
   if (r == VK_ERROR_OUT_OF_DATE_KHR) { needs_recreate_ = true; return false; }
   if (r == VK_SUBOPTIMAL_KHR) { suboptimal_++; return true; }
-  return r == VK_SUCCESS;
+  return r == VK_SUCCESS || fail(r);
 }
 
 } // namespace tulpar::engine::rhi

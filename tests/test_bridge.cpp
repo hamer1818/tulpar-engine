@@ -58,6 +58,7 @@ static inline int unsetenv(const char *k) { return _putenv_s(k, ""); }
 
 #include "bridge/android_lifecycle.hpp"
 #include "bridge/asset_filter.hpp"
+#include "bridge/bridge_host.hpp"
 #include "tests/test.hpp"
 
 using namespace tulpar::engine;
@@ -2702,6 +2703,171 @@ ENGINE_TEST(bridge_android_lifecycle_names_every_glue_command) {
   std::printf("    [bilgi] android komut adlari: %d/%d adli, %d cift; KONTROL: eski tabloda %d adsiz komut (INPUT_CHANGED, "
               "WINDOW_REDRAW_NEEDED, CONTENT_RECT_CHANGED, SAVE_STATE)\n",
               adli, (int)kAndroidCmdCount, cift, eski_eksik);
+}
+
+// --- Pencere kurulum sirasinda degisirse (Tuzaklar 8fj) --------------------------
+// Belirti (bir oyun gelistiricisi, 2026-12): "oyun bir kez BOS EKRANLA acildi,
+// sonraki 14 acilista tekrarlamadi". teng_init kurulumun ortasinda host'u bir
+// kez yokluyor ve sonucu ATIYORDU: Android'de pencere tam o arada yeniden
+// yaratildiysa (TERM_WINDOW + INIT_WINDOW) WindowChanged bir kez doner, atilinca
+// bir daha gelmez — swapchain OLU pencerenin yuzeyine kurulur ve oyun oturum
+// boyunca kimsenin gormedigi bir yuzeye cizer. Ayni sonucun ikinci yolu:
+// VK_ERROR_SURFACE_LOST_KHR sessizce yutuluyordu.
+//
+// Olcu: sahte host pencereye NESIL verir, gercek Vulkan yuzeyi
+// VK_EXT_headless_surface'tir; vkQueuePresentKHR sarilir ve her sunumun GUNCEL
+// pencereye mi eski pencereye mi gittigi sayilir. KONTROL: olaysiz oturum.
+namespace {
+using tulpar::engine::bridge::BridgeHost;
+using tulpar::engine::bridge::HostPoll;
+struct SahtePencere {
+  const HostPoll *senaryo = nullptr; // yoklama basina olay; bitince hep Run
+  int senaryo_n = 0, yoklama = 0;
+  int nesil = 1;                     // yasayan pencere
+  int yuzey_kurma = 0, yuzey_dusur = 0; // dusur: siradaki N create_surface basarisiz
+  VkSurfaceKHR yuzey[16] = {};
+  int yuzey_nesil[16] = {};
+  VkSwapchainKHR zincir = VK_NULL_HANDLE;
+  int zincir_nesil = 0;
+  int guncel = 0, bayat = 0;         // guncel / eski pencereye sunum
+  int sunum_kayip = -1, alma_kayip = -1; // kacinci cagri SURFACE_LOST donsun (-1: hic)
+  int sunum_n = 0, alma_n = 0;
+  int alma_olu = -1;                 // acquire'i kayip donen yuzey (kacinci kurma)
+  int olu_kurma = -1;                // sunumu kayip donen yuzey (kacinci kurma)
+  rhi::VkApi *api = nullptr;
+  PFN_vkCreateSwapchainKHR g_create = nullptr;
+  PFN_vkAcquireNextImageKHR g_acquire = nullptr;
+  PFN_vkQueuePresentKHR g_present = nullptr;
+} g_sp;
+VKAPI_ATTR VkResult VKAPI_CALL sp_create(VkDevice d, const VkSwapchainCreateInfoKHR *ci, const VkAllocationCallbacks *al, VkSwapchainKHR *out) {
+  const VkResult r = g_sp.g_create(d, ci, al, out);
+  if (r == VK_SUCCESS) {
+    g_sp.zincir = *out;
+    g_sp.zincir_nesil = 0;
+    for (int i = 0; i < 16; i++) if (g_sp.yuzey[i] == ci->surface) g_sp.zincir_nesil = g_sp.yuzey_nesil[i]; // en son eslesen
+  }
+  return r;
+}
+VKAPI_ATTR VkResult VKAPI_CALL sp_acquire(VkDevice d, VkSwapchainKHR s, uint64_t t, VkSemaphore sem, VkFence f, uint32_t *i) {
+  if (g_sp.alma_n++ == g_sp.alma_kayip) g_sp.alma_olu = g_sp.yuzey_kurma;
+  if (g_sp.alma_olu == g_sp.yuzey_kurma) return VK_ERROR_SURFACE_LOST_KHR;
+  return g_sp.g_acquire(d, s, t, sem, f, i);
+}
+VKAPI_ATTR VkResult VKAPI_CALL sp_present(VkQueue q, const VkPresentInfoKHR *pi) {
+  if (g_sp.zincir_nesil == g_sp.nesil) g_sp.guncel++; else g_sp.bayat++;
+  const VkResult r = g_sp.g_present(q, pi);
+  // Kayip yuzey KALICIDIR: ayni yuzeye her sunum yine kayip doner.
+  if (g_sp.sunum_n++ == g_sp.sunum_kayip) g_sp.olu_kurma = g_sp.yuzey_kurma;
+  if (g_sp.olu_kurma == g_sp.yuzey_kurma) { g_sp.guncel--; g_sp.bayat++; return VK_ERROR_SURFACE_LOST_KHR; }
+  return r;
+}
+const char *const *sp_exts(void *, uint32_t *n) {
+  static const char *e[] = {"VK_KHR_surface", "VK_EXT_headless_surface"};
+  *n = 2;
+  return e;
+}
+bool sp_surface(void *, rhi::VkApi &api, VkInstance inst, VkSurfaceKHR *out) {
+  g_sp.api = &api;
+  if (g_sp.yuzey_dusur > 0) { g_sp.yuzey_dusur--; return false; }
+  auto fn = (PFN_vkCreateHeadlessSurfaceEXT)api.vkGetInstanceProcAddr(inst, "vkCreateHeadlessSurfaceEXT");
+  if (!fn || g_sp.yuzey_kurma >= 16) return false;
+  VkHeadlessSurfaceCreateInfoEXT ci{};
+  ci.sType = VK_STRUCTURE_TYPE_HEADLESS_SURFACE_CREATE_INFO_EXT;
+  if (fn(inst, &ci, nullptr, out) != VK_SUCCESS) return false;
+  g_sp.yuzey[g_sp.yuzey_kurma] = *out;
+  g_sp.yuzey_nesil[g_sp.yuzey_kurma++] = g_sp.nesil;
+  return true;
+}
+HostPoll sp_poll(void *, uint32_t *w, uint32_t *h) {
+  // Cihaz tablosu init_device'ta dolar: kancalar ilk yoklamada (swapchain'den once) takilir.
+  if (!g_sp.g_present && g_sp.api) {
+    g_sp.g_create = g_sp.api->vkCreateSwapchainKHR;
+    g_sp.g_acquire = g_sp.api->vkAcquireNextImageKHR;
+    g_sp.g_present = g_sp.api->vkQueuePresentKHR;
+    g_sp.api->vkCreateSwapchainKHR = sp_create;
+    g_sp.api->vkAcquireNextImageKHR = sp_acquire;
+    g_sp.api->vkQueuePresentKHR = sp_present;
+  }
+  const HostPoll p = g_sp.yoklama < g_sp.senaryo_n ? g_sp.senaryo[g_sp.yoklama] : HostPoll::Run;
+  g_sp.yoklama++;
+  if (p == HostPoll::NoWindow) return p; // Android gibi: olcu YAZILMAZ
+  *w = 320; *h = 180;
+  if (p == HostPoll::WindowChanged) g_sp.nesil++;
+  return p;
+}
+bool sp_open(BridgeHost *out) {
+  *out = BridgeHost{};
+  out->instance_extensions = sp_exts;
+  out->create_surface = sp_surface;
+  out->poll = sp_poll;
+  return true;
+}
+// Bir oturum: kur, kKare kare cagir, kapat. Donus teng_init sonucu.
+constexpr int kPencereKare = 12;
+int sp_oturum(const char *ad, const HostPoll *s, int n, int dusur, int alma_kayip, int sunum_kayip) {
+  g_sp = SahtePencere{};
+  g_sp.senaryo = s; g_sp.senaryo_n = n;
+  g_sp.alma_kayip = alma_kayip; g_sp.sunum_kayip = sunum_kayip;
+  tulpar::engine::bridge::bridge_host_test_open(sp_open);
+  const int ok = teng_init(ad, 320, 180);
+  tulpar::engine::bridge::bridge_host_test_open(nullptr);
+  g_sp.yuzey_dusur = dusur;
+  int surdu = 0;
+  for (int i = 0; ok && i < kPencereKare && teng_running(); i++) { teng_frame_begin(); teng_frame_end(); surdu++; }
+  if (ok) teng_shutdown();
+  std::printf("    [bilgi] %-34s kurulum %d, %2d kare: guncel pencereye %2d sunum, ESKI pencereye %2d; yuzey kurma %d\n", ad, ok, surdu,
+              g_sp.guncel, g_sp.bayat, g_sp.yuzey_kurma);
+  return ok;
+}
+} // namespace
+
+ENGINE_TEST(bridge_window_replaced_during_init_is_not_blank) {
+  if (std::getenv("TULPAR_ENGINE_HEADLESS")) { skip("TULPAR_ENGINE_HEADLESS acik: pencere yolu kosmaz"); return; }
+  rhi::VkApi api;
+  if (!rhi::vk_api_load(api)) { skip("Vulkan loader yok"); return; }
+  uint32_t en = 0;
+  api.vkEnumerateInstanceExtensionProperties(nullptr, &en, nullptr);
+  static VkExtensionProperties ep[128];
+  if (en > 128) en = 128;
+  api.vkEnumerateInstanceExtensionProperties(nullptr, &en, ep);
+  bool var = false;
+  for (uint32_t i = 0; i < en; i++) var = var || std::strcmp(ep[i].extensionName, "VK_EXT_headless_surface") == 0;
+  if (!var) { skip("VK_EXT_headless_surface yok: sahte pencere kurulamaz"); return; }
+  teng_log_level(1);
+
+  // KONTROL: olaysiz acilis — her kare guncel pencereye.
+  if (!sp_oturum("kontrol", nullptr, 0, 0, -1, -1)) { skip("bu surucude penceresiz yuzeye sunum kurulamadi"); return; }
+  CHECK(g_sp.guncel == kPencereKare && g_sp.bayat == 0 && g_sp.yuzey_kurma == 1);
+
+  // Pencere cihaz kurulurken yeniden yaratildi: olay teng_init'in KENDI yoklamasina duser.
+  const HostPoll degisti[] = {HostPoll::WindowChanged};
+  CHECK(sp_oturum("kurulumda pencere degisti", degisti, 1, 0, -1, -1) == 1);
+  CHECK(g_sp.bayat == 0);
+  CHECK(g_sp.guncel == kPencereKare);
+
+  // TERM_WINDOW kurulumda, INIT_WINDOW biraz sonra.
+  const HostPoll gitti_geldi[] = {HostPoll::NoWindow, HostPoll::NoWindow, HostPoll::WindowChanged};
+  CHECK(sp_oturum("kurulumda pencere gitti, geldi", gitti_geldi, 3, 0, -1, -1) == 1);
+  CHECK(g_sp.bayat == 0);
+  CHECK(g_sp.guncel == kPencereKare);
+
+  // Kurulum sirasinda cikis: yarim oturum kalmaz.
+  const HostPoll cik[] = {HostPoll::Quit};
+  CHECK(sp_oturum("kurulumda cikis", cik, 1, 0, -1, -1) == 0);
+
+  // Yuzey kaybi (olaysiz): acquire / present SURFACE_LOST. En cok 2 kare kayip.
+  CHECK(sp_oturum("acquire SURFACE_LOST (kare 3)", nullptr, 0, 0, 3, -1) == 1);
+  CHECK(g_sp.yuzey_kurma == 2);
+  CHECK(g_sp.guncel >= kPencereKare - 2);
+  CHECK(sp_oturum("present SURFACE_LOST (kare 3)", nullptr, 0, 0, -1, 3) == 1);
+  CHECK(g_sp.yuzey_kurma == 2);
+  CHECK(g_sp.guncel >= kPencereKare - 2);
+
+  // Oyun surerken pencere degisti, yuzey ilk 2 denemede kurulamadi: oyun kapanmaz, sonraki kare yeniden dener.
+  const HostPoll ortada[] = {HostPoll::Run, HostPoll::Run, HostPoll::Run, HostPoll::WindowChanged};
+  CHECK(sp_oturum("oyunda degisti, yuzey 2 kez dustu", ortada, 4, 2, -1, -1) == 1);
+  CHECK(g_sp.bayat == 0);
+  CHECK(g_sp.guncel >= kPencereKare - 3);
 }
 
 // --- Geri tusu (Geri bildirim #8) ------------------------------------------------
