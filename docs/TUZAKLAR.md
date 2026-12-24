@@ -3209,3 +3209,24 @@ kendiliğinden hiç bitmiyor. "Penceresiz" yine iki soruya birden yanıt veriyor
 **Ölçüm:** paket kapısı (`ajan_kapi.py --proje`) yolu Windows'ta ilk kez koşturdu ve ilk koşuda yakaladı.
 **Düzeltme:** dosya `"wb"`; istemci satır sonundaki `\r`'yi atar. Kapı: `ajan_kapi.py` "\\r\\n ile biten yanıt tanınır" + Windows paket işi.
 **Kural:** başka bir programın ayrıştırdığı dosya ikili kipte yazılır; "ölçülmedi" notu, ölçen kapı gelene kadar açık iştir.
+
+### 8fn. Windows'ta kullanıcı adı `Çağrı` ise "Yeni oyun" çalışmıyordu — süreç iki kodlama konuşuyordu
+**Belirti (2026-12-24, v0.37.4):** `C:\Çağrı` altında proje: "Dizin yaratılamadı". `engine_sahnec` İngilizce Windows'ta
+aynı yoldaki sahneyi "dosya açılamadı" diye reddediyor. ASCII yolda ikisi de çalışıyor.
+**Kök sebep:** 8cl'nin çizdiği sınır tutmamıştı. `argv`, `getenv`, `fopen`, `exe_dir` ANSI kod sayfasını; `fs_*` ve
+`process_*` UTF-8'i konuşuyor. Bir yol ikisinden de geçince (`getenv("USERPROFILE")` → `fs_mkdir_p`) ya reddediliyor ya
+bozuluyor. 131 `fopen` çağrısı olan bir kodda sınırı çağrı çağrı korumak yürümedi.
+**Ölçüm** (Wine 9, küçük sonda; yol `C:/Çağrı/…ğış…`):
+
+| manifest | kod sayfası | `fopen` | `argv` UTF-8 | W-API aynı dosyayı görür |
+|---|---|---|---|---|
+| yok | 1254 (Türkçe) | açar | hayır | hayır |
+| yok | 1252 (İngilizce) | **açamaz** | hayır | hayır |
+| var | 65001 | açar | evet | evet |
+
+**Düzeltme:** bütün Windows ikilileri `activeCodePage=UTF-8` manifesti taşır (`tools/kurulum/windows_utf8.manifest`): dar API'ler
+de UTF-8 konuşur, tek kodlama kalır. Windows 10 1903 ve sonrası gerekir; daha eskisinde davranış eskisi gibidir. Oyun
+ikilisini `tulpar` bağlar, manifest taşımaz: `asset_path` orada göreli yolu da dener.
+**Kapı:** paket kapısı paketi, projeyi ve geçici dizini `Çağrı Işık` / `Geçici ğış` altında koşturur (yeni oyun, MCP, F5);
+her `.exe`'de manifest aranır; `yollar_dar_ve_genis_api_ayni_dosyayi_gorur` ve ACP testi manifest düşerse kırmızı verir.
+**Kural:** kodlama sınırı kod gözden geçirmesiyle değil süreç ayarıyla kapatılır; kapının yolu hep ASCII dışı harf taşır.

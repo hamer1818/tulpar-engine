@@ -30,6 +30,7 @@ if not PROJE_KIPI and not os.path.isdir(VARLIKLAR):
     shutil.copytree(os.path.join(KOK, "tests", "assets"), VARLIKLAR)
 SAHNE = os.path.join(VARLIKLAR, "editor.sahne")
 kirmizi = 0
+DERLEYICI = os.environ.get("TULPAR") or shutil.which("tulpar")
 
 
 def olc(ad, kosul, ayrinti=""):
@@ -236,12 +237,18 @@ def cokme(o):
     olc("nazik kapanis", o.bitir() and not o.canli())
 
 
-def mcp_ac(komut, cwd=None):
+def mcp_ac(komut, cwd=None, proje_mi=False):
     """MCP sunucusunu istemci gibi acar: (surec, gonder, iste, arac)."""
     env = {k: v for k, v in os.environ.items() if k not in ("TULPAR_ARAYUZ_DIZIN", "TULPAR_PROJE")}
     if PROJE_KIPI:
         env.pop("ED", None)              # editoru araclar KENDILERI bulmali
         env.pop("TULPAR_ENGINE_DIR", None)
+    if proje_mi:                         # Windows'ta gecici dizin kullanici adini tasir (Tuzaklar 8fn)
+        gecici = os.path.join(D, "Ge\u00e7ici \u011f\u0131\u015f")
+        os.makedirs(gecici, exist_ok=True)
+        env.update(TEMP=gecici, TMP=gecici, TMPDIR=gecici)
+        if DERLEYICI:
+            env["TULPAR_MOTOR_DERLEYICI"] = DERLEYICI
     p = subprocess.Popen(komut, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env, cwd=cwd)
 
     def gonder(m):
@@ -261,6 +268,21 @@ def mcp_ac(komut, cwd=None):
     return p, gonder, iste, arac
 
 
+def proje_oyna(arac):
+    """F5: oyun projede derlenir, baglanir, acilir ve ilk karesini cizer."""
+    ok, c = arac("editor_komut", anahtar="oynat.baslat_durdur")
+    t0, d = time.monotonic(), {}
+    while ok and time.monotonic() - t0 < 150:
+        d = json.loads(arac("editor_durum")[1]["text"])
+        if d["oyun_kare_geldi"] or (d["oyun"] != "calisiyor" and time.monotonic() - t0 > 5):
+            break
+        time.sleep(0.5)
+    hatalar = arac("konsol", duzey="hata")[1]["text"]
+    geldi = bool(d.get("oyun_kare_geldi"))
+    olc("F5: oyun projede derlenir ve ilk karesi gelir", geldi and '"seq"' not in hatalar,
+        "" if geldi and '"seq"' not in hatalar else f"{c['text']} oyun={d.get('oyun')} {hatalar[-900:]} {arac('konsol')[1]['text'][-1500:]}")
+
+
 def proje(kok, motor=None):
     """Kullanicinin yolu: oyun klasorunde istemciyi ac, .mcp.json'daki komut calissin, sahne projeninki olsun."""
     print("oyun projesi (.mcp.json)")
@@ -271,7 +293,7 @@ def proje(kok, motor=None):
     komut = [shutil.which(s["command"]) or s["command"], *s["args"]]
     p = None
     try:
-        p, _, iste, arac = mcp_ac(komut, kok)
+        p, _, iste, arac = mcp_ac(komut, kok, proje_mi=True)
         olc("sunucu .mcp.json komutuyla acilir", "serverInfo" in iste(1, "initialize", protocolVersion="2025-06-18")["result"])
         konular = next(t for t in iste(2, "tools/list")["result"]["tools"] if t["name"] == "rehber")["inputSchema"]["properties"]["konu"]["enum"]
         for k in konular:
@@ -290,6 +312,10 @@ def proje(kok, motor=None):
             sahneler = sorted(f for f in os.listdir(os.path.join(kok, "assets")) if f.endswith(".sahne"))
             ok, c = arac("sahne_kaydet", yol="assets/" + sahneler[0])       # goreli yol PROJEYE gore
             olc("goreli yola kayit projeye yazar", ok and "Kapi Kulesi" in open(os.path.join(kok, "assets", sahneler[0]), encoding="utf-8").read(), str(c))
+            if DERLEYICI:
+                proje_oyna(arac)
+            else:
+                print("  ATLANDI: tulpar yok (TULPAR ya da PATH) — projeden F5 OLCULMEDI")
             olc("editor_bitir", arac("editor_bitir")[0])
         p.stdin.close()
         olc("sunucu kapanir", p.wait(30) == 0)

@@ -1,0 +1,4 @@
+// Surecin ANSI kod sayfasi UTF-8 olsun (Windows 10 1903+): fopen, getenv, argv ve A-API'ler motorun geri kalaniyla
+// AYNI baytlari konusur (Tuzaklar 8fn). Dil 9,1: MinGW'nin varsayilan manifesti dil 0'dadir ve bununla ezilir.
+LANGUAGE 9, 1
+1 24 "@CMAKE_CURRENT_SOURCE_DIR@/tools/kurulum/windows_utf8.manifest"
