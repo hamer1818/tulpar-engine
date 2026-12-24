@@ -3157,3 +3157,28 @@ aynı yenilemeyi tetikler; yenileme düşerse oyun hemen kapanmaz, sonraki karel
 KIRMIZI). **Fiziksel Android cihazında ölçülmedi.**
 **Kural:** tek seferlik olay veren bir fonksiyonun dönüşü atılmaz. Yalnız ölçüsü için çağırıyorsan bile olayı tüketmiş
 olursun. Ve sunum hatası asla sessiz geçmez: boş ekranın ilk kanıtı günlükteki o satırdır.
+
+### 8fk. Editör sürücüsü anlamadığını "tamam" diye geçiyordu — yapay zekâ başarısız işi başarılı sanıyordu
+**Belirti (2026-12-24, denetim taraması):** editörü komutla süren istemci hata almıyor, ama iş de olmuyordu. Ölçülenler:
+
+| komut / durum | önce | sonra |
+|---|---|---|
+| `tikla "Dosya" pencre=Menu` (yazım hatası) | tamam, seçenek atıldı | HATA + kullanım |
+| `bekle 500` | 96 karede kesildi, tamam | 500 kare |
+| canlı oturuma yorum satırı | yanıt yok; oturum o andan sonra **kalıcı** bozuk | yanıtlanır |
+| iki istemci aynı anda | birbirinin yanıtını okudu | `@kimlik` ile ayrılır |
+| editör çöktükten sonra komut | istemci sonsuza kadar bekledi | hata + günlüğün sonu |
+| `engine_editor --headles 3` | çıkış 0, seçenek atıldı | çıkış 2 |
+| `engine_editor x.sahne` (dosyaya çift tık) | **başka** sahne açıldı | o sahne açılır |
+| başarısız kayıt (`KAYDEDİLEMEDİ`) | Konsol'da "bilgi" | "hata" |
+| F5 ile oyunu oynamak | şablon oyunu **otopilota** geçti | oyuncuyla açılır |
+
+**Kök sebep:** ayrıştırıcı "tanımadığımı atla" diye yazılmıştı ve protokol yanıtı istekle **sayarak** eşliyordu; sayı
+bir kez kayınca hiçbir şey bunu fark etmiyordu. Otopilot ayrı bir zincir: istemci, editörden açılan oyun pencere açmasın diye
+`TULPAR_ENGINE_HEADLESS` veriyor, `kit_oyun` aynı değişkeni "kimse oynamıyor" diye okuyordu. Tek değişken iki soruya
+("pencere var mı", "oyuncu var mı") yanıt veriyordu. Ekran görüntüsünde top hareket ettiği için tuş çalışıyor
+**görünüyordu**; fark 60 karede 16 parıltı toplanmasıyla anlaşıldı.
+**Düzeltme:** komutlar tek tabloda (`kKomutlar`: seçenekler, argüman sayısı, kullanım), tabloya uymayan her şey HATA. İstek
+`@kimlik` taşır, yanıt aynısıyla biter. Gömülü oyunda `TULPAR_GOMULU_OYUNCU` ayrı sorulur. Kapı: `tools/ajan_kapi.py`.
+**Kural:** makineyle konuşan yüzey anlamadığı girdiyi **reddeder**. Yanıt istekle sırayla değil kimlikle eşlenir. "Çalışıyor
+görünüyor" ekran görüntüsü, girdisiz bir koşumla karşılaştırılmadan kanıt sayılmaz.

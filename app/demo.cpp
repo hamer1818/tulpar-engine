@@ -60,6 +60,11 @@ int main(int argc, char **argv) {
     else if (!std::strcmp(argv[i], "--present") && i + 1 < argc) o.present_mode = argv[++i];
     else if (!std::strcmp(argv[i], "--no-prerotate")) o.prerotate = false;
     else if (!std::strcmp(argv[i], "--scene") && i + 1 < argc) o.scene_blob = argv[++i];
+    else if (!std::strncmp(argv[i], "-psn_", 5)) continue;   // macOS Finder'in surec numarasi
+    else { // sessizce yutulan `--headles 30` pencere acip cikis 0 veriyordu
+      std::fprintf(stderr, "engine_demo: bilinmeyen secenek ya da eksik deger: %s\n", argv[i]);
+      return 2;
+    }
   }
   if (!o.scene_blob) o.scene_blob = std::getenv("TULPAR_ENGINE_SCENE");
   o.gpu_prefer = std::getenv("TULPAR_ENGINE_GPU");

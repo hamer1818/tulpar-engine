@@ -37,15 +37,42 @@ size_t surucu_gorunen(const char *etiket, char *out, size_t cap);
 // (ASCII buyuk/kucuk harf duyarsiz), 0 = yok.
 int surucu_eslesir(const char *etiket, const char *aranan);
 
+// Komut tablosu satiri: `yardim` ciktisi ve arguman denetimi AYNI satirdan gelir.
+struct SurucuKomut {
+  const char *ad;
+  uint8_t secenek;            // kabul edilen secenekler (pencere= sira= kare=)
+  uint8_t en_az, en_cok;      // seceneksiz arguman sayisi
+  bool sahne;                 // sahne/editor komutu: surucu_sahne_bagla ile baglanan isleyiciye gider
+  const char *kullanim, *aciklama;
+};
+const SurucuKomut *surucu_komutlar(uint32_t *n);
+const SurucuKomut *surucu_komut_bul(const char *ad);
+struct SurucuCagri {
+  static constexpr uint32_t kArg = 32;
+  const SurucuKomut *komut = nullptr;
+  const char *arg[kArg] = {};
+  uint32_t n = 0;
+  const char *pencere = "";
+  uint32_t sira = 0, kare = 0;   // 0 = verilmedi
+};
+// Jetonlari tabloya gore denetler. false: bilinmeyen komut/secenek, eksik/fazla arguman (err: kullanim satiriyla).
+bool surucu_ayristir(const char *const *jeton, uint32_t n, SurucuCagri *out, char *err, size_t cap);
+
 // ---- calisma ---------------------------------------------------------------------------------
 struct SurucuAyar {
-  const char *komutlar = nullptr;   // betik dosyasi ya da FIFO (canli). "-" = stdin.
+  const char *komutlar = nullptr;   // betik dosyasi; canli: FIFO ya da sonuna eklenen siradan dosya. "-" = stdin.
   const char *dizin = nullptr;      // ekran goruntuleri + yanit.txt (null: gecici dizin)
-  bool canli = false;               // FIFO: EOF'ta yeniden ac, hatada DURMA
+  bool canli = false;               // komutlar geldikce islenir, hatada DURMA
 };
 // Kancalari kurar (ImGui baglami kurulduktan SONRA). false: komut kaynagi acilamadi (sebep basilir).
 bool surucu_baslat(const SurucuAyar &a);
 bool surucu_acik();
+// Sahne komutlari (durum, varliklar, varlik_ayarla ...): surucu ImGui'yi bilir, editorun durumunu BILMEZ; isleyiciyi
+// editor_app baglar. Donus: basari; `ozet` yanitin son satiridir ("tamam: ..." / "HATA: ..."). Veri satirlari
+// surucu_satir ile yazilir (kesilmez).
+using SurucuSahneFn = bool (*)(void *ctx, const char *komut, const char *const *arg, uint32_t n, char *ozet, size_t ozet_cap);
+void surucu_sahne_bagla(SurucuSahneFn fn, void *ctx);
+void surucu_satir(const char *s);
 // Kare basinda (ui.begin_frame'den ONCE): onceki karenin ogeleri/pikselleriyle komut isler ve `in`'i
 // doldurur. rgba: onceki karenin pikselleri (RGBA8, w*h*4; ekran icin alfa 255'e cekilir).
 // Donus: false = surucu `cik` dedi (ya da betik bitti) — editor kapanmali.

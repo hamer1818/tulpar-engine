@@ -316,6 +316,11 @@
   doku kurar, uzun oturumda tavan dolabilir (dolunca söyleniyor mu ölçülmedi).
   *Kaynak:* H4 / E13 (2026-12-04) · **SIRADA**
 
+- [ ] **E15** Yapay zekâ denetimi: MCP sunucusu, sahne komutları, `@kimlik` protokolü, belgeler. **Kodda bitti
+  2026-12-24**, Linux'ta ölçüldü (`tools/ajan_kapi.py`, Tuzaklar 8fk). Kalan: Windows ve macOS'ta canlı kip ile süreç
+  denetimi **ölçülmedi**; ebeveyn değişince dünya konumunu koruma seçeneği yok. *Kaynak:* kullanıcı isteği ·
+  **SIRADA**
+
 ## İ — İçerik hattı
 
 - [ ] **İ1** `.tpak` oyun çalışma zamanında açılmıyor (köprü ve `SceneRuntime`'da 0 atıf; yalnız CLI/test).

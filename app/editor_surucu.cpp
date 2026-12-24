@@ -15,6 +15,7 @@
 #include "platform/fs.hpp"
 #ifndef _WIN32
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 #include "platform/fs_ops.hpp"
@@ -102,6 +103,109 @@ bool surucu_tus_coz(const char *s, SurucuTus *out) {
   return true;
 }
 
+// --- KOMUT TABLOSU. Tek kaynak: arguman/secenek denetimi, `yardim` ve "bilinmeyen komut" iletisi buradan cikar.
+// Eskiden denetim yoktu: `tikla "Kaydet" pencre=Menu` yazim hatasi sessizce yutulup baska ogeye tikliyordu.
+namespace {
+enum : uint8_t { kPencere = 1, kSira = 2, kKare = 4 };
+constexpr uint8_t kHedef = kPencere | kSira | kKare;
+const SurucuKomut kKomutlar[] = {
+    {"tikla", kHedef, 1, 2, false, "tikla \"etiket\" | x y", "sol tik; oge gorunene kadar bekler (soluk oge HATA)"},
+    {"sag_tikla", kHedef, 1, 2, false, "sag_tikla \"etiket\" | x y", "sag tik"},
+    {"cift_tikla", kHedef, 1, 2, false, "cift_tikla \"etiket\" | x y", "cift tik"},
+    {"uzerine", kHedef, 1, 2, false, "uzerine \"etiket\" | x y", "fareyi ustune getir (ipucu)"},
+    {"surukle", kHedef, 3, 4, false, "surukle \"etiket\" dx dy | x y dx dy", "bas, 10 karede surukle, birak"},
+    {"kaydir", kHedef, 2, 3, false, "kaydir \"etiket\" miktar | x y miktar", "fare tekeri"},
+    {"tus", kKare, 1, 1, false, "tus Ctrl+S [kare=N]", "bas ve birak; kare=N: N kare basili tut (oyunda yurumek icin)"},
+    {"tus_bas", 0, 1, 1, false, "tus_bas W", "tusu basili birak (tus_birak'a kadar); baska komutlarla birlikte calisir"},
+    {"tus_birak", 0, 0, 1, false, "tus_birak [W]", "basili tusu birak; argumansiz hepsini"},
+    {"yaz", 0, 1, 1, false, "yaz \"metin\"", "odaktaki kutuya karakter girisi (UTF-8)"},
+    {"fare", 0, 2, 2, false, "fare x y", "fareyi tasi"},
+    {"bekle", 0, 0, 1, false, "bekle [kare]", "N kare bekle"},
+    {"birak", 0, 1, 1, false, "birak <dosya>", "isletim sisteminden pencereye dosya birakilmis gibi"},
+    {"dogrula_oge", kHedef, 1, 1, false, "dogrula_oge \"etiket\"", "oge gorunene kadar bekle, yoksa HATA"},
+    {"bekle_oge", kHedef, 1, 1, false, "bekle_oge \"etiket\"", "dogrula_oge ile ayni"},
+    {"dogrula_yok", kHedef, 1, 1, false, "dogrula_yok \"etiket\"", "oge kaybolana kadar bekle, yoksa HATA"},
+    {"dogrula_metin", kKare, 1, 1, false, "dogrula_metin \"metin\"", "ekranda cizilen metin gorunene kadar bekle"},
+    {"metin_yok", kKare, 1, 1, false, "metin_yok \"metin\"", "ekrandan metin kaybolana kadar bekle"},
+    {"ekran", 0, 0, 1, false, "ekran [ad]", "PNG ekran goruntusu (surucu dizinine)"},
+    {"ogeler", kPencere, 0, 1, false, "ogeler [suzgec]", "gorunen arayuz ogeleri: etiket, pencere, merkez, olcu, durum"},
+    {"metinler", kPencere, 0, 1, false, "metinler [suzgec]", "ekranda cizilen metinler"},
+    {"durum", 0, 0, 0, true, "durum", "JSON: sahne, kirli mi, secim, oynatma, oyun, kamera, konsol sayaclari"},
+    {"komutlar", 0, 0, 1, true, "komutlar [suzgec]", "JSON satirlari: editor komutlari (anahtar, etkin mi, kisayol)"},
+    {"komut", 0, 1, 1, true, "komut oynat.baslat_durdur", "editor komutunu anahtariyla calistir (kapaliysa HATA)"},
+    {"konsol", 0, 0, 2, true, "konsol [sonra_seq] [bilgi|uyari|hata]", "JSON satirlari: Konsol kayitlari (seq'ten sonrakiler, en az o duzey)"},
+    {"varliklar", 0, 0, 1, true, "varliklar [suzgec]", "JSON satirlari: indeks, ad, bilesenler, dunya konumu, ekrandaki yeri"},
+    {"varlik", 0, 1, 1, true, "varlik \"ad\" | #indeks", "varligin .sahne metni"},
+    {"varlik_ayarla", 0, 2, 32, true, "varlik_ayarla \"ad\" \"konum 1 2 3\" [\"-govde\" ...]", ".sahne satirlarini degistir/ekle, '-anahtar' siler (tek geri al)"},
+    {"varlik_ekle", 0, 1, 32, true, "varlik_ekle \"ad\" [\"satir\" ...]", "yeni varlik (.sahne satirlariyla)"},
+    {"varlik_sil", 0, 1, 32, true, "varlik_sil \"ad\" ...", "varliklari sil (tek geri al)"},
+    {"sec", 0, 0, 32, true, "sec [\"ad\" ...]", "secimi ayarla (ilki ana secili); argumansiz temizler"},
+    {"dunya", 0, 0, 32, true, "dunya [\"sis acik ...\" ...]", "dunya satirlarini oku ya da degistir: isik-yon isik-ortam isik-gunes golge huzme zaman sis"},
+    {"kamera", 0, 0, 6, true, "kamera [hx hy hz yaw pitch uzaklik]", "sahne kamerasini oku ya da ayarla (radyan, metre)"},
+    {"kaynaklar", 0, 0, 0, true, "kaynaklar", "JSON satirlari: kaynak ve doku tablosu (satirlardaki indeksler)"},
+    {"kaynak_ekle", 0, 1, 1, true, "kaynak_ekle \"model.gltf\"", "modeli kaynak tablosuna ekle (sahne dizinine goreli); indeksini doner"},
+    {"doku_ekle", 0, 1, 1, true, "doku_ekle \"doku.png\"", "gorseli doku tablosuna ekle; indeksini doner"},
+    {"sahne_yaz", 0, 1, 1, true, "sahne_yaz <dosya>", "bellekteki sahnenin metnini dosyaya dok (acik dosya degismez)"},
+    {"sahne_uygula", 0, 1, 1, true, "sahne_uygula <dosya>", "dosyadaki .sahne metnini acik sahneye uygula (tek geri al)"},
+    {"sahne_ac", 0, 1, 2, true, "sahne_ac <dosya> [zorla]", "sahne ac; kaydedilmemis degisiklik varken 'zorla' gerekir"},
+    {"sahne_yeni", 0, 0, 1, true, "sahne_yeni [zorla]", "bos adsiz sahne"},
+    {"sahne_kaydet", 0, 0, 1, true, "sahne_kaydet [dosya]", "kaydet; dosya verilirse farkli kaydet"},
+    {"yardim", 0, 0, 1, false, "yardim [komut]", "bu liste"},
+    {"cik", 0, 0, 0, false, "cik", "editoru kapat"},
+};
+constexpr uint32_t kKomutSayisi = (uint32_t)(sizeof kKomutlar / sizeof kKomutlar[0]);
+} // namespace
+
+const SurucuKomut *surucu_komut_bul(const char *ad) {
+  for (const SurucuKomut &k : kKomutlar) if (!std::strcmp(k.ad, ad)) return &k;
+  return nullptr;
+}
+const SurucuKomut *surucu_komutlar(uint32_t *n) { *n = kKomutSayisi; return kKomutlar; }
+
+bool surucu_ayristir(const char *const *j, uint32_t n, SurucuCagri *out, char *err, size_t cap) {
+  *out = SurucuCagri{};
+  const SurucuKomut *k = n ? surucu_komut_bul(j[0]) : nullptr;
+  if (!k) { std::snprintf(err, cap, "bilinmeyen komut '%s' (liste: yardim)", n ? j[0] : ""); return false; }
+  out->komut = k;
+  auto sayi = [](const char *s, uint32_t *v) {
+    char *e = nullptr;
+    const unsigned long u = std::strtoul(s, &e, 10);
+    *v = (uint32_t)u;
+    return *s >= '0' && *s <= '9' && *e == 0 && u > 0 && u <= 1000000ul;
+  };
+  for (uint32_t i = 1; i < n; i++) {
+    const char *a = j[i];
+    // Secenek yalniz onu ALAN komutta secenektir: `yaz "sira=3"` metindir (eskiden sessizce yutuluyordu).
+    if ((k->secenek & kPencere) && !std::strncmp(a, "pencere=", 8)) { out->pencere = a + 8; continue; }
+    if ((k->secenek & kSira) && !std::strncmp(a, "sira=", 5)) {
+      if (!sayi(a + 5, &out->sira)) { std::snprintf(err, cap, "%s: sira=N 1'den baslayan bir sayi olmali: %s", k->ad, a); return false; }
+      continue;
+    }
+    if ((k->secenek & kKare) && !std::strncmp(a, "kare=", 5)) {
+      if (!sayi(a + 5, &out->kare)) { std::snprintf(err, cap, "%s: kare=N pozitif bir sayi olmali: %s", k->ad, a); return false; }
+      continue;
+    }
+    // Yazim hatali secenek (`pencre=Menu`) suzgec ya da ikinci arguman sanilmasin: `sozcuk=` bicimindeki her sey
+    // secenektir. Hedefli komutta ILK arguman etikettir ("a=b" adli bir oge olabilir), ona dokunulmaz.
+    if ((k->secenek & kPencere) && (k->en_az == 0 || out->n > 0)) {
+      const char *e = std::strchr(a, '=');
+      bool sozcuk = e && e != a;
+      for (const char *p = a; sozcuk && p < e; p++) sozcuk = (*p >= 'a' && *p <= 'z') || *p == '_';
+      if (sozcuk) {
+        std::snprintf(err, cap, "%s: bilinmeyen secenek %s (var olanlar: pencere=AD%s)", k->ad, a, (k->secenek & kSira) ? " sira=N kare=N" : "");
+        return false;
+      }
+    }
+    if (out->n >= k->en_cok || out->n >= SurucuCagri::kArg) {
+      std::snprintf(err, cap, "%s: fazla arguman \"%s\". Kullanim: %s", k->ad, a, k->kullanim);
+      return false;
+    }
+    out->arg[out->n++] = a;
+  }
+  if (out->n < k->en_az) { std::snprintf(err, cap, "%s: eksik arguman. Kullanim: %s", k->ad, k->kullanim); return false; }
+  return true;
+}
+
 uint32_t surucu_jetonla(const char *satir, char *tampon, size_t tampon_cap, const char **jeton, uint32_t cap) {
   uint32_t n = 0;
   size_t w = 0;
@@ -110,6 +214,8 @@ uint32_t surucu_jetonla(const char *satir, char *tampon, size_t tampon_cap, cons
     while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
     if (!*p) break;
     if (w + 1 >= tampon_cap) break;
+    // Satir sonu yorumu: tek basina, tirnaksiz `#`. (`#12` varlik indeksi, `###pencere` etiket: onlar jetondur.)
+    if (n && *p == '#' && (p[1] == ' ' || p[1] == '\t' || p[1] == '\r' || p[1] == '\n' || p[1] == 0)) break;
     jeton[n++] = tampon + w;
     if (*p == '"') {
       p++;
@@ -249,8 +355,11 @@ struct Adim {
   uint32_t chars[16];
   uint32_t nchar;
   bool birak;          // bu karede isletim sisteminden bir dosya BIRAKILIR (g_d.birak_yol)
+  uint32_t tekrar;     // adim bu kadar kare DAHA surer (bekle N, tus kare=N)
 };
 constexpr uint32_t kAdim = 96;
+constexpr uint32_t kSatirMax = 16384;   // komut satiri (varlik_ayarla cok satir tasir)
+constexpr uint32_t kTutulan = 8;
 
 enum class Bekleyen { Yok, Tikla, Uzerine, Surukle, Kaydir, DogrulaOge, DogrulaYok, DogrulaMetin, MetinYok, Bekle };
 
@@ -262,7 +371,9 @@ struct Durum {
   // kare cizilmiyor, gomulu oyun 5 s sonra "editor sessiz" UYARISIYLA kapaniyordu (2026-11-11, UX turu
   // sirasinda olculdu). O_RDWR: kanal kendi yazanini tasir, istemci her komutta kapatsa da EOF gelmez.
   int fd = -1;
-  char kuyruk[2048] = "";
+  bool dosya_kuyrugu = false;   // kaynak SIRADAN bir dosya: sona eklenen satirlar okunur (Windows'ta FIFO yok)
+  char kuyruk[2 * kSatirMax] = "";
+  bool satir_tasti = false;     // siniri asan satir satir sonuna kadar atilir, sonra HATA ile yanitlanir
   char birak_yol[1100] = "";
   uint32_t kuyruk_n = 0;
   char kaynak_yol[1024] = "";
@@ -270,19 +381,27 @@ struct Durum {
   uint32_t komut_no = 0, hata = 0, ekran_no = 0;
   Adim plan[kAdim];
   uint32_t plan_n = 0, plan_i = 0;
-  bool plan_bitince_yanitla = false;
+  bool plan_bitince_yanitla = false, plan_ok = true;
   char yanit_metni[512] = "";
+  char kimlik[40] = "";         // istemcinin "@kimlik" oneki; `.son` satirinda geri verilir
+  SurucuTus tutulan[kTutulan];  // tus_bas ile basili birakilanlar
+  uint32_t tutulan_n = 0;
+  int birakilacak[kTutulan] = {};   // tus_birak: bir sonraki karede birakilir
+  uint32_t birakilacak_n = 0;
   // Hedef bekleyen komut (otomatik bekleme: oge gorunene kadar).
   Bekleyen bekleyen = Bekleyen::Yok;
   uint32_t kalan = 0;
   char hedef[160] = "", pencere_suz[64] = "";
-  int sira = 0, dugme = 0, tik = 1;
+  uint32_t sira = 0;
+  int dugme = 0, tik = 1;
   float dx = 0, dy = 0, miktar = 0;
   float fx = 0, fy = 0;   // son fare konumu
   char hedef_etiket[160] = "";
   int tus_basili = 0;     // onceki adimin bastigi tus (birakmak icin)
 };
 Durum g_d;
+SurucuSahneFn g_sahne = nullptr;
+void *g_sahne_ctx = nullptr;
 
 void yaz_yanit(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void yaz_yanit(const char *fmt, ...) {
@@ -296,7 +415,10 @@ void yaz_yanit(const char *fmt, ...) {
 }
 void yanit_bitir(bool ok) {
   if (!ok) g_d.hata++;
-  if (g_d.yanit) { std::fprintf(g_d.yanit, ".son %u %s\n", g_d.komut_no, ok ? "tamam" : "HATA"); std::fflush(g_d.yanit); }
+  if (g_d.yanit) {
+    std::fprintf(g_d.yanit, ".son %u %s%s%s\n", g_d.komut_no, ok ? "tamam" : "HATA", g_d.kimlik[0] ? " " : "", g_d.kimlik);
+    std::fflush(g_d.yanit);
+  }
   if (!g_d.canli) std::fflush(stdout);
   if (!ok && !g_d.canli) g_d.bitti = true;   // betik: ilk hatada dur (sonraki adimlar anlamsiz)
 }
@@ -306,12 +428,12 @@ const OgeTablo &son_metin() { return g_metin[g_yaz ^ 1]; }
 
 // Hedefi son karede ara. Donus: 1 bulundu, 0 yok, -1 belirsiz (hata metni doldurulur).
 // Once ogeler (etiketiyle), hic yoksa cizilen metinler ("##"li gizli etiketli satirlar, ozel cizimler).
-int bul_tabloda(const OgeTablo &t, const char *aranan, const char *pencere, int sira, const Oge **out, char *hata, size_t cap);
-int bul(const char *aranan, const char *pencere, int sira, const Oge **out, char *hata, size_t cap) {
+int bul_tabloda(const OgeTablo &t, const char *aranan, const char *pencere, uint32_t sira, const Oge **out, char *hata, size_t cap);
+int bul(const char *aranan, const char *pencere, uint32_t sira, const Oge **out, char *hata, size_t cap) {
   const int r = bul_tabloda(son_oge(), aranan, pencere, sira, out, hata, cap);
   return r != 0 ? r : bul_tabloda(son_metin(), aranan, pencere, sira, out, hata, cap);
 }
-int bul_tabloda(const OgeTablo &t, const char *aranan, const char *pencere, int sira, const Oge **out, char *hata, size_t cap) {
+int bul_tabloda(const OgeTablo &t, const char *aranan, const char *pencere, uint32_t sira, const Oge **out, char *hata, size_t cap) {
   const Oge *aday[64];
   uint32_t an = 0;
   int en_iyi = 0;
@@ -329,7 +451,7 @@ int bul_tabloda(const OgeTablo &t, const char *aranan, const char *pencere, int 
   }
   if (!an) return 0;
   if (sira > 0) {
-    if ((uint32_t)sira > an) { std::snprintf(hata, cap, "\"%s\": %u aday var, sira=%d yok", aranan, an, sira); return -1; }
+    if (sira > an) { std::snprintf(hata, cap, "\"%s\": %u aday var, sira=%u yok", aranan, an, sira); return -1; }
     *out = aday[sira - 1];
     return 1;
   }
@@ -364,11 +486,12 @@ void git(float x, float y, uint8_t dugme) {
   a.konum = true; a.x = x; a.y = y; a.dugme = dugme;
   g_d.fx = x; g_d.fy = y;
 }
-void bos_adim(uint32_t n) { for (uint32_t i = 0; i < n; i++) adim_ekle(); }
+void bos_adim(uint32_t n) { if (n) adim_ekle().tekrar = n - 1; }
 
-void plan_baslat(const char *yanit) {
+void plan_baslat(const char *yanit, bool ok = true) {
   g_d.plan_i = 0;
   g_d.plan_bitince_yanitla = true;
+  g_d.plan_ok = ok;
   std::snprintf(g_d.yanit_metni, sizeof g_d.yanit_metni, "%s", yanit);
 }
 
@@ -483,7 +606,11 @@ void metinleri_yaz(const char *suz) {
 }
 
 // UTF-8 -> kod noktalari, adim basina en cok 16.
-void yaz_plani(const char *s) {
+constexpr uint32_t kYazMax = (kAdim - 1) * 16;
+bool yaz_plani(const char *s) {
+  uint32_t kod = 0;
+  for (const char *p = s; *p; p++) kod += ((unsigned char)*p & 0xC0u) != 0x80u;
+  if (kod > kYazMax) return false;   // eskiden sonu sessizce kayboluyordu
   g_d.plan_n = 0;
   Adim *a = &adim_ekle();
   const unsigned char *p = (const unsigned char *)s;
@@ -496,29 +623,54 @@ void yaz_plani(const char *s) {
     a->chars[a->nchar++] = c;
   }
   bos_adim(1);
+  return true;
+}
+
+void yardim_yaz(const char *ad) {
+  for (const SurucuKomut &k : kKomutlar) {
+    if (ad && std::strcmp(k.ad, ad) != 0) continue;
+    yaz_yanit("%-58s %s%s%s", k.kullanim, k.aciklama, (k.secenek & kPencere) ? " [pencere=AD]" : "",
+              (k.secenek & kSira) ? " [sira=N] [kare=N]" : (k.secenek & kKare) ? " [kare=N]" : "");
+  }
 }
 
 // Tek satiri yorumla. Donus: true = bu karede baska komut okunabilir (aninda biten komut).
 bool komut_isle(const char *satir, uint8_t *rgba, uint32_t w, uint32_t h) {
-  char tampon[1024];
-  const char *j[16];
-  const uint32_t n = surucu_jetonla(satir, tampon, sizeof tampon, j, 16);
-  if (!n || j[0][0] == '#') return true;
+  static char tampon[kSatirMax + 64];
+  const char *jj[40];
+  uint32_t n = surucu_jetonla(satir, tampon, sizeof tampon, jj, 40);
+  const char *const *j = jj;
+  // "@kimlik komut ...": istemci yaniti SAYARAK degil kimligiyle bulur. Sayac yolu kirilgandi: bir yorum satiri
+  // (sayilmaz) istemcinin sayacini kaydiriyor, sonraki BUTUN komutlar yanitsiz kaliyordu.
+  g_d.kimlik[0] = 0;
+  if (n && j[0][0] == '@' && j[0][1]) { std::snprintf(g_d.kimlik, sizeof g_d.kimlik, "%s", j[0]); j++; n--; }
+  if (!n || j[0][0] == '#') {
+    if (g_d.kimlik[0]) yanit_bitir(true);   // kimlikli bos/yorum satiri da yanitlanir: istemci beklemesin
+    return true;
+  }
   g_d.komut_no++;
   if (g_d.yanit) { std::fprintf(g_d.yanit, "> %s", satir); if (!std::strchr(satir, '\n')) std::fputc('\n', g_d.yanit); }
   if (!g_d.canli) std::printf("[surucu] > %s%s", satir, std::strchr(satir, '\n') ? "" : "\n");
-  const char *k = j[0];
-  // Ortak secenekler: pencere=AD sira=N kare=N
-  g_d.pencere_suz[0] = 0;
-  g_d.sira = 0;
-  uint32_t kare = 120;
-  const char *arg[8];
-  uint32_t an = 0;
-  for (uint32_t i = 1; i < n; i++) {
-    if (!std::strncmp(j[i], "pencere=", 8)) std::snprintf(g_d.pencere_suz, sizeof g_d.pencere_suz, "%s", j[i] + 8);
-    else if (!std::strncmp(j[i], "sira=", 5)) g_d.sira = std::atoi(j[i] + 5);
-    else if (!std::strncmp(j[i], "kare=", 5)) kare = (uint32_t)std::atoi(j[i] + 5);
-    else if (an < 8) arg[an++] = j[i];
+  SurucuCagri c;
+  {
+    char err[512];
+    if (n >= 40) { yaz_yanit("HATA: cok fazla arguman (en cok 38)"); yanit_bitir(false); return true; }
+    if (!surucu_ayristir(j, n, &c, err, sizeof err)) { yaz_yanit("HATA: %s", err); yanit_bitir(false); return true; }
+  }
+  const char *k = c.komut->ad;
+  const char *const *arg = c.arg;
+  const uint32_t an = c.n, kare = c.kare ? c.kare : 120;
+  std::snprintf(g_d.pencere_suz, sizeof g_d.pencere_suz, "%s", c.pencere);
+  g_d.sira = c.sira;
+  if (c.komut->sahne) {
+    if (!g_sahne) { yaz_yanit("HATA: %s: bu kipte acik sahne yok", k); yanit_bitir(false); return true; }
+    char ozet[512] = "";
+    const bool ok = g_sahne(g_sahne_ctx, k, arg, an, ozet, sizeof ozet);
+    // Yanit iki kare SONRA: sonraki komut (ekran, ogeler) degisikligi cizilmis gorsun.
+    g_d.plan_n = 0;
+    bos_adim(2);
+    plan_baslat(ozet, ok);
+    return false;
   }
   auto sayi = [](const char *s, float *out) {
     char *e = nullptr;
@@ -526,8 +678,12 @@ bool komut_isle(const char *satir, uint8_t *rgba, uint32_t w, uint32_t h) {
     return e && e != s && *e == 0;
   };
   auto hedefli = [&](Bekleyen b) {
-    if (!an) { yaz_yanit("HATA: %s: hedef gerekir (\"etiket\" ya da x y)", k); yanit_bitir(false); return true; }
     float x = 0, y = 0;
+    if (b != Bekleyen::Surukle && b != Bekleyen::Kaydir && an == 2 && (!sayi(arg[0], &x) || !sayi(arg[1], &y))) {
+      yaz_yanit("HATA: %s: iki arguman x y sayisi olmali: \"%s\" \"%s\"", k, arg[0], arg[1]);
+      yanit_bitir(false);
+      return true;
+    }
     if (an >= 2 && sayi(arg[0], &x) && sayi(arg[1], &y) && b != Bekleyen::DogrulaOge && b != Bekleyen::DogrulaYok) {
       // Koordinatla: bekleme yok, dogrudan eylem.
       Oge o;
@@ -560,7 +716,6 @@ bool komut_isle(const char *satir, uint8_t *rgba, uint32_t w, uint32_t h) {
   if (!std::strcmp(k, "dogrula_oge") || !std::strcmp(k, "bekle_oge")) return hedefli(Bekleyen::DogrulaOge);
   if (!std::strcmp(k, "dogrula_yok")) return hedefli(Bekleyen::DogrulaYok);
   if (!std::strcmp(k, "dogrula_metin") || !std::strcmp(k, "metin_yok")) {
-    if (!an) { yaz_yanit("HATA: %s \"metin\"", k); yanit_bitir(false); return true; }
     std::snprintf(g_d.hedef, sizeof g_d.hedef, "%s", arg[0]);
     g_d.bekleyen = k[0] == 'd' ? Bekleyen::DogrulaMetin : Bekleyen::MetinYok;
     g_d.kalan = kare;
@@ -569,10 +724,12 @@ bool komut_isle(const char *satir, uint8_t *rgba, uint32_t w, uint32_t h) {
   if (!std::strcmp(k, "bekle")) {
     float f = 1;
     if (an && !sayi(arg[0], &f)) { yaz_yanit("HATA: bekle <kare>"); yanit_bitir(false); return true; }
+    if (!(f >= 0 && f <= 1000000.0f)) { yaz_yanit("HATA: bekle 0..1000000 kare"); yanit_bitir(false); return true; }
+    const uint32_t bk = f < 1 ? 1u : (uint32_t)f;   // eskiden 96'da SESSIZCE kesiliyordu
     g_d.plan_n = 0;
-    bos_adim(f < 1 ? 1u : (uint32_t)f > kAdim ? kAdim : (uint32_t)f);
+    bos_adim(bk);
     char b[64];
-    std::snprintf(b, sizeof b, "%u kare", g_d.plan_n);
+    std::snprintf(b, sizeof b, "%u kare", bk);
     plan_baslat(b);
     return false;
   }
@@ -585,18 +742,43 @@ bool komut_isle(const char *satir, uint8_t *rgba, uint32_t w, uint32_t h) {
   }
   if (!std::strcmp(k, "tus")) {
     SurucuTus t;
-    if (!an || !surucu_tus_coz(arg[0], &t)) { yaz_yanit("HATA: bilinmeyen tus: %s", an ? arg[0] : "(bos)"); yanit_bitir(false); return true; }
+    if (!surucu_tus_coz(arg[0], &t)) { yaz_yanit("HATA: bilinmeyen tus: %s", arg[0]); yanit_bitir(false); return true; }
     g_d.plan_n = 0;
-    Adim &a = adim_ekle(); a.tus = t;
+    Adim &a = adim_ekle(); a.tus = t; a.tekrar = c.kare ? c.kare - 1 : 0;
     bos_adim(2);
-    char b[64];
-    std::snprintf(b, sizeof b, "tus %s", arg[0]);
+    char b[96];
+    std::snprintf(b, sizeof b, c.kare ? "tus %s (%u kare basili)" : "tus %s", arg[0], c.kare);
     plan_baslat(b);
     return false;
   }
+  if (!std::strcmp(k, "tus_bas")) {
+    SurucuTus t;
+    if (!surucu_tus_coz(arg[0], &t)) { yaz_yanit("HATA: bilinmeyen tus: %s", arg[0]); yanit_bitir(false); return true; }
+    bool var = false;
+    for (uint32_t i = 0; i < g_d.tutulan_n; i++) var = var || g_d.tutulan[i].tus == t.tus;
+    if (!var && g_d.tutulan_n >= kTutulan) { yaz_yanit("HATA: en cok %u tus basili tutulur (tus_birak)", kTutulan); yanit_bitir(false); return true; }
+    if (!var) g_d.tutulan[g_d.tutulan_n++] = t;
+    g_d.plan_n = 0; bos_adim(1);
+    plan_baslat("basili");
+    return false;
+  }
+  if (!std::strcmp(k, "tus_birak")) {
+    SurucuTus t;
+    if (an && !surucu_tus_coz(arg[0], &t)) { yaz_yanit("HATA: bilinmeyen tus: %s", arg[0]); yanit_bitir(false); return true; }
+    uint32_t m = 0, birakilan = 0;
+    for (uint32_t i = 0; i < g_d.tutulan_n; i++) {
+      if (an && g_d.tutulan[i].tus != t.tus) { g_d.tutulan[m++] = g_d.tutulan[i]; continue; }
+      g_d.birakilacak[g_d.birakilacak_n++] = g_d.tutulan[i].tus;
+      birakilan++;
+    }
+    g_d.tutulan_n = m;
+    if (an && !birakilan) { yaz_yanit("HATA: %s basili degil", arg[0]); yanit_bitir(false); return true; }
+    g_d.plan_n = 0; bos_adim(2);
+    plan_baslat("birakildi");
+    return false;
+  }
   if (!std::strcmp(k, "yaz")) {
-    if (!an) { yaz_yanit("HATA: yaz \"metin\""); yanit_bitir(false); return true; }
-    yaz_plani(arg[0]);
+    if (!yaz_plani(arg[0])) { yaz_yanit("HATA: yaz en cok %u karakter alir; metni bol", kYazMax); yanit_bitir(false); return true; }
     plan_baslat("yazildi");
     return false;
   }
@@ -604,7 +786,6 @@ bool komut_isle(const char *satir, uint8_t *rgba, uint32_t w, uint32_t h) {
   if (!std::strcmp(k, "ogeler")) { ogeleri_yaz(an ? arg[0] : nullptr); return true; }
   if (!std::strcmp(k, "metinler")) { metinleri_yaz(an ? arg[0] : nullptr); return true; }
   if (!std::strcmp(k, "birak")) { // birak <dosya>: isletim sisteminden pencereye dosya BIRAKILMIS gibi (GLFW drop ile ayni girdi yolu)
-    if (!an) { yaz_yanit("HATA: birak <dosya yolu>"); yanit_bitir(false); return true; }
     g_d.plan_n = 0;
     std::snprintf(g_d.birak_yol, sizeof g_d.birak_yol, "%s", arg[0]);
     Adim &a = adim_ekle(); a.birak = true;
@@ -613,8 +794,14 @@ bool komut_isle(const char *satir, uint8_t *rgba, uint32_t w, uint32_t h) {
     return false;
   }
   if (!std::strcmp(k, "cik")) { yaz_yanit("cikiliyor (%u hata)", g_d.hata); yanit_bitir(true); g_d.bitti = true; return false; }
-  yaz_yanit("HATA: bilinmeyen komut '%s' (tikla sag_tikla cift_tikla uzerine surukle kaydir tus yaz birak fare bekle "
-            "dogrula_oge dogrula_yok dogrula_metin metin_yok ekran ogeler metinler cik)", k);
+  if (!std::strcmp(k, "yardim")) {
+    if (an && !surucu_komut_bul(arg[0])) { yaz_yanit("HATA: '%s' diye bir komut yok", arg[0]); yanit_bitir(false); return true; }
+    yardim_yaz(an ? arg[0] : nullptr);
+    yanit_bitir(true);
+    return true;
+  }
+  // Tabloda olup burada islenmeyen komut: tablo ile dal ayrismis (sessiz degil).
+  yaz_yanit("HATA: '%s' tabloda var ama islenmiyor", k);
   yanit_bitir(false);
   return true;
 }
@@ -664,8 +851,40 @@ bool bekleyeni_isle() {
   return true;
 }
 
-// Donus: 1 satir var, 0 henuz yok (canli kip: kare cizmeye devam), -1 kaynak bitti.
+// Kuyrukta tam satir varsa b'ye al. Donus: 1 satir, 0 yok, 2 satir siniri asti (HATA yanitlanmali).
+int kuyruktan_satir(char *b, size_t cap) {
+  for (uint32_t i = 0; i < g_d.kuyruk_n; i++) {
+    if (g_d.kuyruk[i] != '\n') continue;
+    const bool uzun = g_d.satir_tasti || i + 2 > cap;
+    const uint32_t n = i + 1 < cap ? i + 1 : (uint32_t)cap - 1;
+    std::memcpy(b, g_d.kuyruk, n);
+    b[n] = 0;
+    std::memmove(g_d.kuyruk, g_d.kuyruk + i + 1, g_d.kuyruk_n - i - 1);
+    g_d.kuyruk_n -= i + 1;
+    g_d.satir_tasti = false;
+    return uzun ? 2 : 1;
+  }
+  if (g_d.kuyruk_n >= sizeof g_d.kuyruk - 1) {
+    // Satir sonu olmayan dev girdi: BASI (kimlik) tutulur, gerisi satir sonuna kadar atilir ve HATA ile yanitlanir.
+    // Eskiden sessizce atiliyor, istemci zaman asimina kadar bekliyordu.
+    g_d.satir_tasti = true;
+    g_d.kuyruk_n = kSatirMax;
+  }
+  return 0;
+}
+
+// Donus: 1 satir var, 0 henuz yok (canli kip: kare cizmeye devam), -1 kaynak bitti, 2 satir cok uzun.
 int satir_oku(char *b, size_t cap) {
+  if (g_d.dosya_kuyrugu) {
+    for (;;) {
+      const int s = kuyruktan_satir(b, cap);
+      if (s) return s;
+      std::clearerr(g_d.kaynak);   // EOF yapiskandir: dosya buyudu mu diye her kare yeniden bakilir
+      const size_t r = std::fread(g_d.kuyruk + g_d.kuyruk_n, 1, sizeof g_d.kuyruk - 1 - g_d.kuyruk_n, g_d.kaynak);
+      if (!r) return 0;
+      g_d.kuyruk_n += (uint32_t)r;
+    }
+  }
 #ifndef _WIN32
   if (g_d.canli && g_d.kaynak_yol[0] && std::strcmp(g_d.kaynak_yol, "-") != 0) {
     if (g_d.fd < 0) {
@@ -673,17 +892,10 @@ int satir_oku(char *b, size_t cap) {
       if (g_d.fd < 0) return -1;
     }
     for (;;) {
-      for (uint32_t i = 0; i < g_d.kuyruk_n; i++)
-        if (g_d.kuyruk[i] == '\n') {
-          const uint32_t n = i + 1 < cap ? i + 1 : (uint32_t)cap - 1;
-          std::memcpy(b, g_d.kuyruk, n);
-          b[n] = 0;
-          std::memmove(g_d.kuyruk, g_d.kuyruk + i + 1, g_d.kuyruk_n - i - 1);
-          g_d.kuyruk_n -= i + 1;
-          return 1;
-        }
-      if (g_d.kuyruk_n >= sizeof g_d.kuyruk - 1) g_d.kuyruk_n = 0; // satir sonu olmayan dev girdi: at
-      const ssize_t r = ::read(g_d.fd, g_d.kuyruk + g_d.kuyruk_n, sizeof g_d.kuyruk - 1 - g_d.kuyruk_n);
+      const int s = kuyruktan_satir(b, cap);
+      if (s) return s;
+      const uint32_t bos = g_d.kuyruk_n < sizeof g_d.kuyruk - 1 ? (uint32_t)(sizeof g_d.kuyruk - 1) - g_d.kuyruk_n : 0u;
+      const ssize_t r = ::read(g_d.fd, g_d.kuyruk + g_d.kuyruk_n, bos);
       if (r <= 0) return 0; // EAGAIN: komut yok, kare cizilsin
       g_d.kuyruk_n += (uint32_t)r;
     }
@@ -721,9 +933,17 @@ bool surucu_baslat(const SurucuAyar &a) {
   std::snprintf(yol, sizeof yol, "%s/yanit.txt", g_d.dizin);
   g_d.yanit = std::fopen(yol, "w");
   if (!g_d.yanit) { std::fprintf(stderr, "surucu: yanit dosyasi acilamadi: %s\n", yol); return false; }
+  // Canli kaynak siradan bir dosyaysa sonuna eklenenler izlenir (tail -f). Her platformda calisir; FIFO'nun iki
+  // tuzagi yok: okuyan olunce yazan SONSUZA dek bloklanirdi ve Windows'ta FIFO hic yok.
+  bool fifo = false;
+#ifndef _WIN32
+  struct stat sb;
+  fifo = ::stat(a.komutlar, &sb) == 0 && S_ISFIFO(sb.st_mode);
+#endif
+  g_d.dosya_kuyrugu = a.canli && !fifo && std::strcmp(a.komutlar, "-") != 0;
   if (!std::strcmp(a.komutlar, "-")) g_d.kaynak = stdin;
-  else if (!a.canli) {
-    g_d.kaynak = std::fopen(a.komutlar, "r");
+  else if (!a.canli || g_d.dosya_kuyrugu) {
+    g_d.kaynak = std::fopen(a.komutlar, "rb");
     if (!g_d.kaynak) { std::fprintf(stderr, "surucu: komut dosyasi acilamadi: %s\n", a.komutlar); return false; }
   }
   GImGuiTulparMetinKonumKanca = &metin_konum_kanca;
@@ -735,6 +955,12 @@ bool surucu_baslat(const SurucuAyar &a) {
 }
 
 bool surucu_acik() { return g_d.acik; }
+
+void surucu_sahne_bagla(SurucuSahneFn fn, void *ctx) { g_sahne = fn; g_sahne_ctx = ctx; }
+void surucu_satir(const char *s) {
+  if (g_d.yanit) { std::fputs(s, g_d.yanit); std::fputc('\n', g_d.yanit); }
+  if (!g_d.canli) std::printf("[surucu] %s\n", s);
+}
 
 bool surucu_kare(platform::InputState &in, uint8_t *rgba, uint32_t w, uint32_t h) {
   if (!g_d.acik) return true;
@@ -749,6 +975,16 @@ bool surucu_kare(platform::InputState &in, uint8_t *rgba, uint32_t w, uint32_t h
   if (g_d.tus_basili) { in.key_down[g_d.tus_basili] = false; g_d.tus_basili = 0; }
   in.key_down[GLFW_KEY_LEFT_CONTROL] = in.key_down[GLFW_KEY_LEFT_SHIFT] = in.key_down[GLFW_KEY_LEFT_ALT] = in.key_down[GLFW_KEY_LEFT_SUPER] = false;
   for (int b = 0; b < 3; b++) in.mouse_down[b] = false;
+  for (uint32_t i = 0; i < g_d.birakilacak_n; i++) in.key_down[g_d.birakilacak[i]] = false;
+  g_d.birakilacak_n = 0;
+  for (uint32_t i = 0; i < g_d.tutulan_n; i++) {
+    const SurucuTus &t = g_d.tutulan[i];
+    in.key_down[t.tus] = true;
+    if (t.ctrl) in.key_down[GLFW_KEY_LEFT_CONTROL] = true;
+    if (t.shift) in.key_down[GLFW_KEY_LEFT_SHIFT] = true;
+    if (t.alt) in.key_down[GLFW_KEY_LEFT_ALT] = true;
+    if (t.super) in.key_down[GLFW_KEY_LEFT_SUPER] = true;
+  }
 
   if (!g_d.hazir) {
     // Isinma: dock agaci ve ilk yerlesim otursun (ilk karelerde ogeler henuz yerinde degil).
@@ -760,7 +996,8 @@ bool surucu_kare(platform::InputState &in, uint8_t *rgba, uint32_t w, uint32_t h
 
   for (;;) {
     if (g_d.plan_i < g_d.plan_n) {
-      const Adim &a = g_d.plan[g_d.plan_i++];
+      Adim &a = g_d.plan[g_d.plan_i];
+      if (a.tekrar) a.tekrar--; else g_d.plan_i++;
       // ORTULME: fare onceki karede hedefe geldi; ImGui'nin "fare hangi pencerede" karari hedefin
       // penceresi degilse (ustunde baska pencere/acilir pencere var) TIKLAMA YAPILMAZ — gercek
       // kullanici da oraya tiklayamazdi.
@@ -782,10 +1019,10 @@ bool surucu_kare(platform::InputState &in, uint8_t *rgba, uint32_t w, uint32_t h
       if (a.tus.tus) {
         in.key_down[a.tus.tus] = true;
         g_d.tus_basili = a.tus.tus;
-        in.key_down[GLFW_KEY_LEFT_CONTROL] = a.tus.ctrl;
-        in.key_down[GLFW_KEY_LEFT_SHIFT] = a.tus.shift;
-        in.key_down[GLFW_KEY_LEFT_ALT] = a.tus.alt;
-        in.key_down[GLFW_KEY_LEFT_SUPER] = a.tus.super;
+        if (a.tus.ctrl) in.key_down[GLFW_KEY_LEFT_CONTROL] = true;
+        if (a.tus.shift) in.key_down[GLFW_KEY_LEFT_SHIFT] = true;
+        if (a.tus.alt) in.key_down[GLFW_KEY_LEFT_ALT] = true;
+        if (a.tus.super) in.key_down[GLFW_KEY_LEFT_SUPER] = true;
       }
       for (uint32_t i = 0; i < a.nchar && i < platform::InputState::kMaxChars; i++) in.chars[in.char_count++] = a.chars[i];
       if (a.birak) { in.drop_count = 1; std::snprintf(in.drop_paths[0], platform::InputState::kDropLen, "%s", g_d.birak_yol); }
@@ -793,15 +1030,15 @@ bool surucu_kare(platform::InputState &in, uint8_t *rgba, uint32_t w, uint32_t h
     }
     if (g_d.plan_bitince_yanitla) {
       g_d.plan_bitince_yanitla = false;
-      yaz_yanit("tamam: %s", g_d.yanit_metni);
-      yanit_bitir(true);
+      if (g_d.yanit_metni[0] || !g_d.plan_ok) yaz_yanit("%s: %s", g_d.plan_ok ? "tamam" : "HATA", g_d.yanit_metni);
+      yanit_bitir(g_d.plan_ok);
     }
     if (g_d.bekleyen != Bekleyen::Yok) {
       if (!bekleyeni_isle()) return true;   // bir kare daha bekle
       continue;                              // plan basladiysa ustteki dal uygular
     }
     if (g_d.bitti) return false;
-    char satir[1024];
+    static char satir[kSatirMax];
     if (g_d.yanit) std::fflush(g_d.yanit);
     const int so = satir_oku(satir, sizeof satir);
     if (so == 0) { // canli: komut yok, bu kare bos gecsin (editor ve gomulu oyun yasamaya devam eder)
@@ -811,6 +1048,14 @@ bool surucu_kare(platform::InputState &in, uint8_t *rgba, uint32_t w, uint32_t h
     if (so < 0) {
       if (!g_d.canli) yaz_yanit("betik bitti (%u komut, %u hata)", g_d.komut_no, g_d.hata);
       return false;
+    }
+    if (so == 2) {
+      g_d.komut_no++;
+      g_d.kimlik[0] = 0;
+      if (satir[0] == '@') { size_t kn = std::strcspn(satir, " \n"); if (kn < sizeof g_d.kimlik) { std::memcpy(g_d.kimlik, satir, kn); g_d.kimlik[kn] = 0; } }
+      yaz_yanit("HATA: komut satiri en cok %u bayt (uzun icerik icin sahne_uygula <dosya>)", kSatirMax);
+      yanit_bitir(false);
+      continue;
     }
     if (komut_isle(satir, rgba, w, h)) continue;   // aninda biten komut: ayni karede devam
   }

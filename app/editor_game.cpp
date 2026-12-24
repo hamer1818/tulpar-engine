@@ -243,7 +243,7 @@ bool start_common(GameRun &r, const char *compiler, const char *ext_dir, const c
   std::snprintf(r.game, sizeof r.game, "%s", game_rel ? game_rel : "");
   static char env_kanal[128];
   static char env_ext[2200];
-  const char *env[3] = {nullptr, nullptr, nullptr};
+  const char *env[5] = {nullptr, nullptr, nullptr, nullptr, nullptr};
   int ne = 0;
   if (ext_dir && *ext_dir) {
     // Eklenti paketi ONCE, kullanicinin kendi TULPAR_EXT_PATH'i arkasinda
@@ -272,6 +272,13 @@ bool start_common(GameRun &r, const char *compiler, const char *ext_dir, const c
     }
     std::snprintf(env_kanal, sizeof env_kanal, "%s=%s", platform::kGameChannelEnv, r.chan.name());
     env[ne++] = env_kanal;
+    // Canli surucuyle oynayan bir OYUNCU var (tools/arayuz.py, MCP): gomulu oyun zaten pencere acmaz, ama ortamdaki
+    // TULPAR_ENGINE_HEADLESS kit_oyun'a "kimse yok" der ve oyun OTOPILOTA gecer — basilan tuslar ise yaramaz, oyun kendi
+    // kendine biter (Tuzaklar 8fk). Hoparlor yine acilmaz (NULL arka uc).
+    if (const char *oy = std::getenv(kGomuluOyuncuEnv); oy && *oy && *oy != '0') {
+      env[ne++] = "TULPAR_ENGINE_HEADLESS=";
+      env[ne++] = "TULPAR_ENGINE_AUDIO_NULL=1";
+    }
     r.embedded = true;
   }
   const char *argv[] = {compiler, game_rel, nullptr};

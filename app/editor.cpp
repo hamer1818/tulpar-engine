@@ -110,6 +110,14 @@ int main(int argc, char **argv) {
     else if (!std::strcmp(argv[i], "--kod") && i + 1 < argc) o.kod_dosyasi = argv[++i];
     else if (!std::strcmp(argv[i], "--proje") && i + 1 < argc) o.kod_proje = argv[++i];
     else if (!std::strcmp(argv[i], "--kutuphane") && i + 1 < argc) o.kod_kutuphane = argv[++i];
+    else if (!std::strncmp(argv[i], "-psn_", 5)) continue;   // macOS Finder'in surec numarasi
+    else if (argv[i][0] != '-' && argv[i][0] && !o.scene_path) o.scene_path = argv[i];   // dosya yoneticisi: `engine_editor X.sahne`
+    else {
+      // Eskiden SESSIZCE yok sayiliyordu: `--headles 3` pencere aciyor, `engine_editor oyun.sahne` (masaustu kaydinin
+      // cift tikla calistirdigi bicim) baska bir sahneyi aciyordu. Cikis 0 oldugu icin bir betik/ajan fark edemiyordu.
+      std::fprintf(stderr, "engine_editor: %s: %s\n", argv[i][0] == '-' ? "bilinmeyen secenek ya da eksik deger" : "fazla arguman", argv[i]);
+      return 2;
+    }
   }
   if (std::getenv("TULPAR_ENGINE_VK_VALIDATION")) o.validation = true;
   // Surucu her zaman penceresiz (pencere acmadan dogrulama) ve yerlesik kapilar KOSMAZ (sahte tiklama

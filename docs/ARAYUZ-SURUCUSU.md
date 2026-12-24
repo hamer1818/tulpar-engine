@@ -36,9 +36,15 @@ tools/arayuz.py bitir
 ```
 
 Oturum dizini `$TULPAR_ARAYUZ_DIZIN`, yoksa `$TMPDIR/tulpar_arayuz` olur. Editör
-`--surucu-canli <fifo>` ile koşar; her komut `yanit.txt` dosyasına `.son <n> tamam|HATA`
-satırıyla biter. İstemci `HATA` aldığında 1 ile çıkar. Editörden açılan oyun da penceresizdir:
-istemci `TULPAR_ENGINE_HEADLESS` değişkenini verir.
+`--surucu-canli <dosya>` ile koşar; istemci komutu dosyanın **sonuna ekler** (FIFO ve stdin de okunur).
+Komut `@kimlik` ile başlarsa yanıtı `yanit.txt` içinde `.son <n> tamam|HATA @kimlik` satırıyla biter: birden çok
+istemci aynı oturumu kullanabilir. İstemci `HATA` aldığında 1 ile çıkar. `tools/arayuz.py -` komutları stdin'den
+satır satır okur ve ilk hatada durur.
+
+Editörden açılan oyun da penceresizdir ve onu sürücü oynar: istemci `TULPAR_ENGINE_HEADLESS` ile birlikte
+`TULPAR_GOMULU_OYUNCU=1` verir (`0`: şablon oyunları otopilota geçer).
+
+Yapay zekâ istemcileri için: [YAPAY-ZEKA.md](YAPAY-ZEKA.md).
 
 ## Betik
 
@@ -66,7 +72,8 @@ Hedef `"etiket"` ya da `x y` (piksel) olarak verilir. Etiket eşleşmesi:
 | `uzerine` hedef | fareyi üstüne getir (ipucu) |
 | `surukle` hedef dx dy / `surukle` x y dx dy | bas, 10 karede sürükle, bırak |
 | `kaydir` hedef miktar | fare tekeri |
-| `tus` Ctrl+S / Escape / F5 / Delete / Alt+1 … | kombinasyon, bir kare basılı |
+| `tus` Ctrl+S / Escape / F5 / Delete / Alt+1 … [`kare=N`] | kombinasyon, bir (ya da N) kare basılı |
+| `tus_bas` W / `tus_birak` [W] | tuşu başka komutlar koşarken basılı tut / bırak |
 | `yaz` "metin" | UTF-8 karakter girişi (kare başına 16) |
 | `fare` x y / `bekle` N | fare taşı / N kare bekle |
 | `dogrula_oge` / `bekle_oge` hedef | görünene kadar bekle, yoksa HATA |
@@ -74,7 +81,27 @@ Hedef `"etiket"` ya da `x y` (piksel) olarak verilir. Etiket eşleşmesi:
 | `dogrula_metin` / `metin_yok` "metin" | çizilen metinde var / yok |
 | `ekran` [ad] | PNG ekran görüntüsü (önceki kare) |
 | `ogeler` / `metinler` [süzgeç] [pencere=AD] | görünenlerin listesi (DOM görüntüsü gibi) |
+| `birak` dosya | işletim sisteminden dosya bırakılmış gibi |
+| `yardim` [komut] | komut listesi ve kullanımları |
 | `cik` | editörü kapat |
+
+Bu tablodaki komutlar arayüzü sürer. Aşağıdakiler sahneyle **doğrudan** konuşur; her düzenleme tek geri al adımıdır.
+Satırların biçimi: [SAHNE-BICIMI.md](SAHNE-BICIMI.md).
+
+| komut | ne yapar |
+|---|---|
+| `durum` | JSON: sahne, kirli mi, seçim, oynatma, oyun, kamera, Konsol sayaçları |
+| `komutlar` [süzgeç] / `komut` anahtar | editör komutlarını listele / çalıştır (kapalıysa HATA) |
+| `konsol` [sonra_seq] [bilgi\|uyari\|hata] | Konsol kayıtları, JSON satırları |
+| `varliklar` [süzgeç] / `varlik` "ad" | liste (dünya konumu, ekrandaki yeri) / tek varlığın `.sahne` metni |
+| `varlik_ayarla` "ad" "satır" … / `varlik_ekle` "ad" "satır" … / `varlik_sil` "ad" … | `-anahtar` bileşeni siler |
+| `sec` ["ad" …] / `dunya` ["satır" …] / `kamera` [hx hy hz yaw pitch uzaklık] | oku ya da ayarla |
+| `kaynaklar` / `kaynak_ekle` model / `doku_ekle` görsel | model ve doku tabloları |
+| `sahne_yaz` dosya / `sahne_uygula` dosya | sahne metnini dışarı dök / dosyadaki metnin farkını uygula |
+| `sahne_ac` dosya [zorla] / `sahne_yeni` [zorla] / `sahne_kaydet` [dosya] | kaydedilmemiş değişiklik `zorla` ister |
+
+Varlık adı yerine `#indeks` yazılabilir. Tanınmayan seçenek, fazla argüman ve bozuk sayı HATA verir. `#` ile başlayan
+satır ve boşlukla ayrılmış satır sonu `#` yorumdur. Bir satır en çok 16 384 bayttır; aşan satır HATA ile yanıtlanır.
 
 ## Kapı ve pozitif kontrol
 
@@ -128,11 +155,12 @@ Hedef `"etiket"` ya da `x y` (piksel) olarak verilir. Etiket eşleşmesi:
 
 - Canlı kip (POSIX) komut kanalını **bloklamadan** okur: komut yokken editör kare çizmeye devam eder
   (boşta ~60 Hz). 2026-11-11'e kadar bloklayarak okuyordu; düşünürken geçen her saniye editörü
-  durduruyor, gömülü oyun 5 s sonra "editör sessiz" diye kapanıyordu. Windows'ta canlı kip yok (FIFO).
+  durduruyor, gömülü oyun 5 s sonra "editör sessiz" diye kapanıyordu. Windows'ta FIFO yok; 2026-12-24'ten beri
+  canlı kip düz dosyayı da izler (Windows'ta ölçülmedi).
 
 - Metnin yeri, metnin kendisidir: üst üste çizilen iki metin (menü altında kalan araç
   çubuğu) ayırt edilmez. Öge eşleşmesi önce gelir ve görünürlük kırpmaya bakar, z-sırasına
   bakmaz.
 - 3B görünümdeki nesneler öge değildir; onlara `tikla x y` ile, ekran görüntüsüne bakarak
   tıklanır.
-- Windows'ta FIFO yok: canlı kip yalnız Linux/macOS'ta çalışır, betik kipi her yerde.
+- Kamera, varlık ve sahne işleri için piksel gerekmez: `varliklar` her nesnenin ekrandaki yerini verir.

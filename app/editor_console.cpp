@@ -389,6 +389,9 @@ ConsoleLevel console_classify_level(const char *line, bool from_stderr) {
   // yanlislikla kirmiziya boyanmaz. Ingilizce isaretler harf duyarsizdir
   // (kutuphaneler "Error:", "ERROR", "error" hepsini yazar).
   if (std::strstr(line, "HATA") || contains_ci(line, "error")) return ConsoleLevel::Hata;
+  // "KAYDEDILEMEDI: ...", "DERLENEMEDI", "YUKLENEMEDI": yorum bunu hep vaat ediyordu ama kod yalniz "HATA" ariyordu;
+  // basarisiz bir kayit Konsol'a BILGI diye dusuyordu (hata suzgeci onu gizliyordu).
+  if (std::strstr(line, "EMEDI") || std::strstr(line, "EMED\xC4\xB0") || std::strstr(line, "AMADI")) return ConsoleLevel::Hata;
   if (std::strstr(line, "UYARI") || contains_ci(line, "warning")) return ConsoleLevel::Uyari;
   if (std::strstr(line, "VUID")) return ConsoleLevel::Hata;
   // Isaretsiz stderr satiri: motorun olumcul yollari ("instance: %s", "arena")

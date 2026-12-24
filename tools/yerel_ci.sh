@@ -163,6 +163,14 @@ cp "$IS/arayuz.log" yapi/yerel_ci_arayuz.log
 [ "$r" = OK ] && r="OK $(grep -o '[0-9]* komut tamam' "$IS/arayuz.log"); pozitif kontrol dustu"
 asama "Arayuz surucusu (betikli)" $(( $(zaman) - t )) "$r"
 
+# 5b4) Yapay zeka denetimi (docs/YAPAY-ZEKA.md): canli protokol, sahne komutlari, MCP sunucusu, cokme, F5 oyununa
+# giden tuslar (tulpar yoksa ATLANDI). Beklenen HATA'lar pozitif kontroldur.
+t=$(zaman); r="OK"
+python3 tools/ajan_kapi.py "$IS/ajan" > "$IS/ajan.log" 2>&1 || r="HATA $(grep -m1 KIRMIZI "$IS/ajan.log")"
+cp "$IS/ajan.log" yapi/yerel_ci_ajan.log
+[ "$r" = OK ] && r="OK $(grep -c '^  tamam' "$IS/ajan.log") olcum$(grep -q ATLANDI "$IS/ajan.log" && echo '; F5 oyunu ATLANDI')"
+asama "Yapay zeka denetimi" $(( $(zaman) - t )) "$r"
+
 # 5c) Oyun fabrikasi (docs/FABRIKA.md asama 2): sablondan uretilen oyun ilk gun dogrulamadan
 # gecmeli; POZITIF KONTROL YENI_OYUN_BOZ=1 (sablona bozuk satir) KIRMIZI donmeli. Ikisi paralel.
 t=$(zaman); r="OK"
