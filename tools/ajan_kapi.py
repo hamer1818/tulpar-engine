@@ -271,15 +271,6 @@ def mcp_ac(komut, cwd=None, proje_mi=False):
 def proje_oyna(arac):
     """F5: oyun projede derlenir, baglanir, acilir ve ilk karesini cizer."""
     ok, c = arac("editor_komut", anahtar="oynat.baslat_durdur")
-    if os.name == "nt":
-        with open(shutil.which(DERLEYICI) or DERLEYICI, "rb") as f:
-            utf8 = b"activeCodePage" in f.read()
-        if not utf8:                     # derleyici duzelince bu dal kendiliginden kapanir, F5 ZORUNLU olur (Tuzaklar 8fn)
-            time.sleep(1)
-            m = arac("konsol", duzey="hata")[1]["text"]
-            olc("F5 engeli anlasilir soylenir", "karakterli yolda derleyemiyor" in m, m[-900:])
-            print("  ATLANDI: tulpar.exe UTF-8 manifesti tasimiyor — Turkce karakterli yolda F5 OLCULMEDI (TulparLang)")
-            return
     t0, d = time.monotonic(), {}
     while ok and time.monotonic() - t0 < 150:
         d = json.loads(arac("editor_durum")[1]["text"])

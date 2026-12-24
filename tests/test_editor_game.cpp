@@ -269,7 +269,7 @@ ENGINE_TEST(editor_game_turkce_yolda_manifestsiz_derleyici_soylenir) {
 #if defined(_WIN32)
   const char *cmd = std::getenv("COMSPEC"); // manifestinde activeCodePage yok
   CHECK(cmd && !platform::process_exe_utf8(cmd));
-  CHECK(app::game_yol_engeli(cmd, turkce, ".", err, sizeof err) && std::strstr(err, turkce));
+  CHECK(app::game_yol_engeli(cmd, turkce, ".", err, sizeof err) && std::strstr(err, turkce) && std::strstr(err, "tulpar update"));
   CHECK(!app::game_yol_engeli(cmd, "C:/motor/tulpar-ext", "C:/oyun", err, sizeof err)); // KONTROL: ASCII yol engellenmez
   static app::GameRun r;
   r = app::GameRun{};

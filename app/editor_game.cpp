@@ -171,7 +171,10 @@ bool game_find_compiler(const char *exe_dir, const char *ext_dir, char *out, uin
     return false;
   }
   if (!ext_dir || !*ext_dir) return true;
-  if (game_yol_engeli(out, ext_dir, nullptr, why, why_cap)) return false;   // sonda da duserdi, "eski tulpar" derdik
+  if (game_yol_engeli(out, ext_dir, nullptr, why, why_cap)) {   // sonda da duserdi, ama nedenini soylemeden
+    if (eksik) *eksik = DerleyiciEksik::Eski;                   // guncel tulpar bu yolda derler: "Guncelle" onerilir
+    return false;
+  }
   int kod = -1;
   if (compiler_takes_extension(out, ext_dir, exe_dir, &kod)) return true;
   char sonda[1100];
@@ -239,9 +242,9 @@ bool game_yol_engeli(const char *compiler, const char *ext_dir, const char *proj
   if ((ascii && platform::process_yol_ansi(proje)) || platform::process_exe_utf8(compiler)) return false;
   if (err && err_cap)
     std::snprintf(err, err_cap,
-                  "bu tulpar s\xC3\xBCr\xC3\xBCm\xC3\xBC T\xC3\xBCrk\xC3\xA7" "e karakterli yolda derleyemiyor: %s. %s C:/Tulpar gibi T\xC3\xBCrk\xC3\xA7" "e "
-                  "karaktersiz bir klas\xC3\xB6re ta\xC5\x9F\xC4\xB1y\xC4\xB1n",
-                  ascii ? proje : ext_dir, ascii ? "Projeyi" : "Tulpar Editor'\xC3\xBC ve projeyi");
+                  "bu tulpar s\xC3\xBCr\xC3\xBCm\xC3\xBC T\xC3\xBCrk\xC3\xA7" "e karakterli yolda derleyemiyor: %s. `tulpar update` ile v3.49.2 ya da "
+                  "yenisine g\xC3\xBCncelleyin (olmazsa https://tulparlang.dev adresinden kurun)",
+                  ascii ? proje : ext_dir);
   return true;
 }
 
