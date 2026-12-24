@@ -3188,3 +3188,14 @@ Derleyici mesajları da sistem diline göre değişiyor: `LANG` Türkçe değilk
 okuyucusu yalnız `hata:` / `Tip Hatasi:` tanıyordu ve o aşamada her dosyaya "temiz" diyordu. İkisi de tanınır.
 **Kural:** makineyle konuşan yüzey anlamadığı girdiyi **reddeder**. Yanıt istekle sırayla değil kimlikle eşlenir. "Çalışıyor
 görünüyor" ekran görüntüsü, girdisiz bir koşumla karşılaştırılmadan kanıt sayılmaz.
+
+### 8fl. Oyun çalışırken canlı editör kapanmıyordu — istemci onu öldürüyordu
+**Belirti (2026-12-24):** F5'ten sonra `bitir`: komut `tamam` alıyor, süreç yaşıyor, 10 s sonra "kapanmadı, öldürüldü".
+MCP istemcisi oyun açıkken gidince de aynısı.
+**Kök sebep:** penceresiz kipte editör, kapanırken oyunun **kendiliğinden** bitmesini 120 s'ye kadar bekliyor
+(`--komut oynat.oyunu_calistir` doğrulaması için doğru). 8fk'dan beri canlı oturumda oyun otopilotsuz açılıyor, yani
+kendiliğinden hiç bitmiyor. "Penceresiz" yine iki soruya birden yanıt veriyordu: ekran yok / doğrulama koşusu.
+**Ölçüm:** gdb yığını `editor_run → thread_sleep_us`; önce 10,3 s + SIGKILL, sonra nazik kapanış ve
+`calisan oyun durduruldu`.
+**Düzeltme:** `--surucu-canli` oturumunda beklenmez, oyun durdurulur. Kapı: `ajan_kapi.py` "oyun calisirken bitir".
+**Kural:** kapanış yolu, çalışan alt süreçle de ölçülür; yalnız boş editörü kapatan kapı bunu göremezdi.

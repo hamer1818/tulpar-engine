@@ -63,7 +63,7 @@ ENGINE_TEST(fabrika_uretir_dolu_dizine_yazmaz) {
   const FabrikaSonuc s = fabrika_uret(r);
   if (!s.ok) std::printf("    hata: %s\n", s.hata);
   CHECK(s.ok);
-  CHECK(s.dosya == 14u);   // 9 metin (yayin.env dahil) + 2 kit atlasi + sablon sahnesi + betik toplayicisi (U10 B1) + ikon
+  CHECK(s.dosya == 17u);   // 12 metin (yayin.env + 3 yapay zeka dosyasi dahil) + 2 kit atlasi + sablon sahnesi + betik toplayicisi (U10 B1) + ikon
   CHECK(std::strcmp(s.paket, "dev.tulparlang.ilkoyun") == 0);
   std::snprintf(p, sizeof p, "%s/oyun.tpr", hedef);
   CHECK(oku(p, buf, sizeof buf));
@@ -76,7 +76,7 @@ ENGINE_TEST(fabrika_uretir_dolu_dizine_yazmaz) {
   CHECK(oku(p, buf, sizeof buf) && std::strstr(buf, "package = \"dev.tulparlang.ilkoyun\"") && std::strstr(buf, "İlk Oyun"));
   static const char *const beklenen[] = {"tools/dogrula.sh", "tools/ortam.sh", "tools/android_dene.sh", "apk_derle.sh",
                                          ".gitignore", "OKUBENI.md", "assets/resimler/acilis.png", "assets/resimler/arayuz.png",
-                                         "assets/arena.sahne", "yayin.env"};
+                                         "assets/arena.sahne", "yayin.env", "AGENTS.md", ".mcp.json", "tools/yapay_zeka.py"};
   std::snprintf(p, sizeof p, "%s/yayin.env", hedef);   // paket adi + dosya adi doldurulmus, yer tutucu kalmamis
   CHECK(oku(p, buf, sizeof buf) && std::strstr(buf, "PAKET=dev.tulparlang.ilkoyun\n") && std::strstr(buf, "DOSYA=ilk_oyun\n") &&
         std::strstr(buf, "{{") == nullptr);
@@ -84,6 +84,13 @@ ENGINE_TEST(fabrika_uretir_dolu_dizine_yazmaz) {
     std::snprintf(p, sizeof p, "%s/%s", hedef, f);
     CHECK(platform::fs_kind(p) == platform::FsKind::File);
   }
+  // Yapay zeka: rehber oyunun adini tasir, istemci baslaticiyi calistirir, motor bagi URETIMDE kurulur (ilk F5'i beklemez).
+  std::snprintf(p, sizeof p, "%s/AGENTS.md", hedef);
+  CHECK(oku(p, buf, sizeof buf) && std::strstr(buf, "İlk Oyun") && std::strstr(buf, "{{") == nullptr);
+  std::snprintf(p, sizeof p, "%s/.mcp.json", hedef);
+  CHECK(oku(p, buf, sizeof buf) && std::strstr(buf, "\"tools/yapay_zeka.py\"") && std::strstr(buf, "\"python") && std::strstr(buf, "{{") == nullptr);
+  std::snprintf(p, sizeof p, "%s/.motor/tulpar-ext/tulpar-ext.json", hedef);
+  CHECK(s.motor == (platform::fs_kind(p) == platform::FsKind::File));   // sonuc gercegi soyler (eklenti paketi derlenmediyse ikisi de hayir)
   // Ikon: PNG imzasi + 512x512 (IHDR).
   std::snprintf(p, sizeof p, "%s/ikon.png", hedef);
   std::FILE *f = std::fopen(p, "rb");

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "tulpar-engine": {
+      "command": "{{PYTHON}}",
+      "args": ["tools/yapay_zeka.py"]
+    }
+  }
+}

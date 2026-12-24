@@ -364,7 +364,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `content/wind.cpp` — 
 - `content/wind.hpp` — Prosedurel ruzgar alani (500 madde listesi #472 "Wind
 
-### app — L6 (83 dosya, 41849 satır)
+### app — L6 (83 dosya, 41893 satır)
 
 - `app/android_main.cpp` — Android NativeActivity host (native_app_glue). Iki kip, sistem
 - `app/baslatici_win.cpp` — Windows baslaticisi "Tulpar Editor.exe" (docs/EDITOR-UYGULAMA-PLANI.md U7b).
@@ -464,7 +464,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `bridge/tulpar_kopru.cpp` — TulparLang yerel eklenti yapistiricisi (bkz. tulpar_kopru.h).
 - `bridge/tulpar_kopru.h` — TulparLang yerel eklenti yapistiricisi (K303, 2026-10-02).
 
-### tools — L7 (79 dosya, 19026 satır)
+### tools — L7 (79 dosya, 19212 satır)
 
 - `tools/ajan_kapi.py` — Yapay zeka denetim kapisi (docs/YAPAY-ZEKA.md): canli oturum + sahne komutlari + MCP sunucusu, uctan uca.
 - `tools/android_adb_hazir.sh` — Tulpar Engine — adb cihazi HAZIR mi? (tools/android_*.sh kaynak olarak okur: `. android_adb_hazir.sh`)
@@ -1729,6 +1729,7 @@ Kaynak yorumları buraya "Tuzaklar 8l" diye atıf yapar. Bir şey kırıldığı
 - **8fi** — Sürücü güncellenince PSO önbellek kapısı "yüklenmedi" diye kırmızıya döndü (önlendi)
 - **8fj** — Kurulum sırasında gelen pencere olayı atılıyordu — oyun arada bir boş ekranla açılıyordu
 - **8fk** — Editör sürücüsü anlamadığını "tamam" diye geçiyordu — yapay zekâ başarısız işi başarılı sanıyordu
+- **8fl** — Oyun çalışırken canlı editör kapanmıyordu — istemci onu öldürüyordu
 
 ## 8. Ortam değişkenleri (`TULPAR_*`)
 
@@ -1834,6 +1835,7 @@ Hangi dizinde geçtiği yanında; anlamı için ilgili dosyada/`CLAUDE.md`'de ar
 - `TULPAR_PREROTATE` — tools
 - `TULPAR_PRESENT` — tools
 - `TULPAR_PROBE_DIR` — tests
+- `TULPAR_PROJE` — tools
 - `TULPAR_READ` — app
 - `TULPAR_ROOT` — tools
 - `TULPAR_SAHTE_VAZGEC` — tests

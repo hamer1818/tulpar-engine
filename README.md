@@ -204,6 +204,9 @@ editörü penceresiz açar, varlıkları **adıyla** okur ve değiştirir, ekran
 kaydeder. Aynı komutlar `tools/arayuz.py` ile kabuktan da çalışır. Giriş: `AGENTS.md`, ayrıntı:
 `docs/YAPAY-ZEKA.md`, `.sahne` biçimi: `docs/SAHNE-BICIMI.md`.
 
+Kendi oyununda da aynısı hazır gelir: "Yeni oyun" projeye `AGENTS.md`, `.mcp.json` ve `tools/yapay_zeka.py` koyar;
+yapay zekâ istemcisini oyun klasöründe açmak yeter (kurulu editör ve AppImage dahil, depo gerekmez).
+
 ## Test
 
 ```bash

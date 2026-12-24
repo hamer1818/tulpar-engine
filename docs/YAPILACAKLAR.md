@@ -318,8 +318,11 @@
 
 - [ ] **E15** Yapay zekâ denetimi: MCP sunucusu, sahne komutları, `@kimlik` protokolü, belgeler. **Kodda bitti
   2026-12-24**, Linux'ta ölçüldü (`tools/ajan_kapi.py`, Tuzaklar 8fk). Kalan: Windows ve macOS'ta canlı kip ile süreç
-  denetimi **ölçülmedi**; ebeveyn değişince dünya konumunu koruma seçeneği yok. *Kaynak:* kullanıcı isteği ·
+  denetimi **ölçülmedi** (CI yalnız paket kapısının proje yolunu koşar); ebeveyn değişince dünya konumunu koruma seçeneği yok. *Kaynak:* kullanıcı isteği ·
   **SIRADA**
+- [x] **E16** Yapay zekâ araçları sürüm paketinde ve AppImage'da; yeni oyun projesi `AGENTS.md`, `.mcp.json` ve
+  `tools/yapay_zeka.py` ile gelir, `.motor` üretimde bağlanır. **2026-12-24** (`tools/package.sh`, `tools/ajan_kapi.py --proje`).
+  *Kaynak:* kullanıcı isteği
 
 ## İ — İçerik hattı
 

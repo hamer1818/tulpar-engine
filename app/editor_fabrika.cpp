@@ -11,6 +11,8 @@
 #include <stb_image_write.h>
 #include <stb_truetype.h>
 
+#include "app/editor_game.hpp"
+#include "app/editor_masaustu.hpp"
 #include "platform/fs_ops.hpp"
 #include "platform/paths.hpp"
 
@@ -91,7 +93,12 @@ bool dosya_yaz(const char *yol, const void *veri, size_t n) {
 bool doldur(const char *src, const FabrikaIstek &r, const char *paket, char *out, size_t cap, size_t *outn) {
   struct Yt { const char *ad; const char *deger; };
   const Yt yt[] = {{"{{KIMLIK}}", r.kimlik}, {"{{ONEK}}", r.onek}, {"{{OYUN_TR}}", r.tr},
-                   {"{{OYUN_EN}}", r.en},    {"{{PAKET}}", paket},  {"{{YON}}", r.yon}};
+                   {"{{OYUN_EN}}", r.en},    {"{{PAKET}}", paket},  {"{{YON}}", r.yon},
+#if defined(_WIN32)
+                   {"{{PYTHON}}", "python"}};    // python.org kurulumu `python3` adini koymaz (o ad Magaza takma adidir)
+#else
+                   {"{{PYTHON}}", "python3"}};
+#endif
   size_t o = 0;
   for (const char *p = src; *p;) {
     bool eslesti = false;
@@ -448,6 +455,10 @@ FabrikaSonuc fabrika_uret(const FabrikaIstek &r) {
       {"tulpar/sablonlar/ortak/dogrula.sh", "tools/dogrula.sh", true},
       {"tulpar/sablonlar/ortak/android_dene.sh", "tools/android_dene.sh", true},
       {"tulpar/sablonlar/ortak/yayin.env", "yayin.env", false},
+      // Yapay zeka (docs/YAPAY-ZEKA.md): rehber + MCP tanitimi + motoru .motor'dan bulan baslatici.
+      {"tulpar/sablonlar/ortak/AGENTS.md", "AGENTS.md", false},
+      {"tulpar/sablonlar/ortak/mcp.json", ".mcp.json", false},
+      {"tulpar/sablonlar/ortak/yapay_zeka.py", "tools/yapay_zeka.py", true},
   };
   for (const Kopya &k : kopyalar) {
     if (!platform::asset_path(kaynak, sizeof kaynak, k.kaynak)) { yaz_hata(s, "Şablon dosyası bulunamadı: %s", kaynak); return s; }
@@ -503,6 +514,12 @@ FabrikaSonuc fabrika_uret(const FabrikaIstek &r) {
   char ih[200];
   if (!ikon_uret(r.tr, yol, ih, sizeof ih)) { yaz_hata(s, "%s", ih); return s; }
   s.dosya++;
+  // .motor bagi HEMEN kurulur: yapay zeka araclari ve tools/*.sh motoru oradan bulur (eskiden ilk F5'e kadar yoktu).
+  // Kurulamazsa proje yine gecerli: F5 ve tools/ortam.sh yeniden dener.
+  {
+    char motor[1100], e[700];
+    if (masaustu_motor_dizini(motor, sizeof motor)) s.motor = game_motor_bagla(r.dizin, motor, e, sizeof e);
+  }
   s.ok = true;
   return s;
 }

@@ -21,7 +21,9 @@
 #      yazan kod duser). TULPAR_ENGINE_KAYNAKSIZ=1 — varliklar AppImage'in ICINDEN gelmeli,
 #      derleme makinesindeki kaynak agacindan degil.
 #   2. --masaustu-kaydet: gecici XDG_DATA_HOME'a .desktop (Exec = AppImage'in yolu) + ikon + MIME.
-#   3. POZITIF KONTROL: editorun sahnesi (tests/assets/editor.sahne) silinmis AppDir'den uretilen
+#   3. Yeni oyun + yapay zeka: AppImage'in urettigi projenin MCP sunucusu (.mcp.json) araclari motor kopyasinda,
+#      editoru AppImage'in kendisinde bulur (tools/ajan_kapi.py --proje).
+#   4. POZITIF KONTROL: editorun sahnesi (tests/assets/editor.sahne) silinmis AppDir'den uretilen
 #      AppImage ayni kosumda DUSMELI — kapi gercekten AppImage'in icini olcuyor.
 # FUSE gerekmez (--appimage-extract; masaustu kaydi APPIMAGE_EXTRACT_AND_RUN=1).
 # ===========================================================================
@@ -125,6 +127,15 @@ denetle() {
   else
     echo "  KIRMIZI masaustu kaydi:"; tail -3 "$g/masaustu.log" | sed 's/^/      /'; kirmizi=1
   fi
+  export XDG_DATA_HOME="$g/veri" APPIMAGE_EXTRACT_AND_RUN=1 TULPAR_ENGINE_KAYNAKSIZ=1
+  if "$ai" --yeni-oyun "$g/oyun" --kimlik ai_oyun --onek AIO --tr "Oyun" --en "Game" > "$g/oyun.log" 2>&1 && \
+     python3 "$kok/tools/ajan_kapi.py" --proje "$g/oyun" "$(readlink -f "$g/oyun/.motor")" > "$g/yz.log" 2>&1; then
+    echo "  yapay zeka: uretilen projenin MCP sunucusu AppImage'i surdu ($(grep -c '^  tamam' "$g/yz.log") olcum)"
+    grep ATLANDI "$g/yz.log" || true
+  else
+    echo "  KIRMIZI yeni oyun / yapay zeka:"; cat "$g/oyun.log" "$g/yz.log" 2>/dev/null | tail -8 | cut -c1-600 | sed 's/^/      /'; kirmizi=1
+  fi
+  unset XDG_DATA_HOME APPIMAGE_EXTRACT_AND_RUN TULPAR_ENGINE_KAYNAKSIZ
   rm -rf "$g"
   return $kirmizi
 }

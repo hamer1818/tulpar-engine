@@ -28,6 +28,7 @@ struct FabrikaIstek {
 struct FabrikaSonuc {
   bool ok = false;
   uint32_t dosya = 0;      // yazilan dosya sayisi
+  bool motor = false;      // .motor bagi kuruldu (kurulmadiysa F5 / tools/ortam.sh kurar)
   char hata[256] = {0};
   char paket[128] = {0};   // kullanilan paket adi
 };
