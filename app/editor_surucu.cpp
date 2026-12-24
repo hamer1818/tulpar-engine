@@ -931,7 +931,7 @@ bool surucu_baslat(const SurucuAyar &a) {
   if (!platform::fs_mkdir_p(g_d.dizin)) { std::fprintf(stderr, "surucu: dizin kurulamadi: %s\n", g_d.dizin); return false; }
   char yol[1200];
   std::snprintf(yol, sizeof yol, "%s/yanit.txt", g_d.dizin);
-  g_d.yanit = std::fopen(yol, "w");
+  g_d.yanit = std::fopen(yol, "wb");   // "w" Windows'ta \r\n yazar: istemci ".son ... @kimlik" satirini taniyamazdi (Tuzaklar 8fm)
   if (!g_d.yanit) { std::fprintf(stderr, "surucu: yanit dosyasi acilamadi: %s\n", yol); return false; }
   // Canli kaynak siradan bir dosyaysa sonuna eklenenler izlenir (tail -f). Her platformda calisir; FIFO'nun iki
   // tuzagi yok: okuyan olunce yazan SONSUZA dek bloklanirdi ve Windows'ta FIFO hic yok.

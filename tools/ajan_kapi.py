@@ -2,6 +2,8 @@
 """Yapay zeka denetim kapisi (docs/YAPAY-ZEKA.md): canli oturum + sahne komutlari + MCP sunucusu, uctan uca.
 
   tools/ajan_kapi.py [cikti-dizini]      ED=<engine_editor> ile ikili secilir
+  tools/ajan_kapi.py --proje <dizin> [motor]   YALNIZ uretilmis oyun projesi: kendi .mcp.json'uyla, motor dizini verilirse
+                                         araclar ORADAN gelmeli (tools/package.sh paketi boyle olcer)
 
 Her madde once KIRILAN bir davranisi olcer (Tuzaklar 8fk); beklenen HATA'lar pozitif kontroldur. Cikis 0/1.
 """
@@ -18,12 +20,13 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from arayuz import KOK, Oturum, SurucuHatasi  # noqa: E402
 
-D = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else tempfile.mkdtemp(prefix="ajan_kapi_"))
+PROJE_KIPI = sys.argv[2:4] if sys.argv[1:2] == ["--proje"] else None
+D = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 and not PROJE_KIPI else tempfile.mkdtemp(prefix="ajan_kapi_"))
 os.makedirs(D, exist_ok=True)
 os.environ["XDG_CONFIG_HOME"] = os.path.join(D, "ayar")      # kullanicinin son dosyalar listesine yazma
 ED = os.environ.get("ED") or os.path.join(KOK, "yapi", "engine_editor" + (".exe" if os.name == "nt" else ""))
 VARLIKLAR = os.path.join(D, "assets")
-if not os.path.isdir(VARLIKLAR):
+if not PROJE_KIPI and not os.path.isdir(VARLIKLAR):
     shutil.copytree(os.path.join(KOK, "tests", "assets"), VARLIKLAR)
 SAHNE = os.path.join(VARLIKLAR, "editor.sahne")
 kirmizi = 0
@@ -51,6 +54,8 @@ def varlik(o, ad):
 
 def surucu(o):
     print("surucu protokolu")
+    y = Oturum._ayikla("> @a.1 durum\r\n{}\r\n.son 1 tamam @a.1\r\n", "@a.1")      # Windows metin kipi (Tuzaklar 8fm)
+    olc("\\r\\n ile biten yanit taninir", y is not None and y.ok and y.satirlar == ["{}"])
     hata_verir(o, "yazim hatali secenek reddedilir", "pencre=Menu", 'tikla "Dosya" pencre=Menu')
     hata_verir(o, "bozuk sayi reddedilir", "sira=abc", 'tikla "Dosya" sira=abc')
     hata_verir(o, "fazla arguman reddedilir", "fazla", "tus F1 F2")
@@ -178,6 +183,14 @@ def _oyna(oyuncu, cikti):
             o.komut("bekle", 5)
         o.komut("bekle", 5)
         cikti["konsol"] = o.komut("konsol").metin
+        # Oyun CALISIRKEN kapanis: editor oyunun bitmesini beklemez, oyunu da arkada birakmaz (Tuzaklar 8fl).
+        o.komut("komut", "oynat.baslat_durdur")
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < 120 and not durum(o)["oyun_kare_geldi"]:
+            time.sleep(0.25)
+        cikti["calisiyordu"] = durum(o)["oyun"] == "calisiyor"
+        cikti["nazik"] = o.bitir()
+        cikti["gunluk"] = o.gunluk(40)
     except (SurucuHatasi, OSError, subprocess.SubprocessError) as e:
         cikti["konsol"] = f"KOSMADI: {e}"
     finally:
@@ -200,6 +213,9 @@ def oyun():
     olc("basili tus oyunun betigine ulasir", m is not None and int(m.group(1)) >= 5, m.group(0) if m else k1[-400:])
     olc("oyun OYUNCUYLA acilir (otopilot kapali: acilis ekrani gelir)", "acilis: basladi" in k1, k1[-400:])
     olc("pozitif kontrol: TULPAR_GOMULU_OYUNCU=0 otopilot acar", "D kare:" in k0 and "acilis: basladi" not in k0, k0[-400:])
+    k = c["1"]
+    olc("oyun calisirken bitir editoru NAZIKCE kapatir", k.get("calisiyordu") and k.get("nazik") and "calisan oyun durduruldu" in k["gunluk"],
+        str({a: k.get(a) for a in ("calisiyordu", "nazik")}) + k.get("gunluk", "")[-300:])
     olc("dosyasi olmayan betik hemen UYARI verir", "UYARI" in c["1"].get("eksik", "") and "yok.tpr" in c["1"]["eksik"], str(c["1"].get("eksik")))
 
 
@@ -220,10 +236,13 @@ def cokme(o):
     olc("nazik kapanis", o.bitir() and not o.canli())
 
 
-def mcp():
-    print("mcp sunucusu")
-    env = {k: v for k, v in os.environ.items() if k != "TULPAR_ARAYUZ_DIZIN"}
-    p = subprocess.Popen([sys.executable, os.path.join(KOK, "tools", "mcp_sunucu.py")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
+def mcp_ac(komut, cwd=None):
+    """MCP sunucusunu istemci gibi acar: (surec, gonder, iste, arac)."""
+    env = {k: v for k, v in os.environ.items() if k not in ("TULPAR_ARAYUZ_DIZIN", "TULPAR_PROJE")}
+    if PROJE_KIPI:
+        env.pop("ED", None)              # editoru araclar KENDILERI bulmali
+        env.pop("TULPAR_ENGINE_DIR", None)
+    p = subprocess.Popen(komut, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env, cwd=cwd)
 
     def gonder(m):
         p.stdin.write((m if isinstance(m, str) else json.dumps(m)).encode() + b"\n")
@@ -231,11 +250,72 @@ def mcp():
 
     def iste(i, yontem, **a):
         gonder({"jsonrpc": "2.0", "id": i, "method": yontem, "params": a})
-        return json.loads(p.stdout.readline())
+        s = p.stdout.readline()
+        if not s:
+            raise SurucuHatasi(f"MCP sunucusu kapandi (cikis {p.wait(10)})")
+        return json.loads(s)
 
-    def arac(ad, **a):
+    def arac(ad, /, **a):
         r = iste(9, "tools/call", name=ad, arguments=a)["result"]
         return not r["isError"], r["content"][0]
+    return p, gonder, iste, arac
+
+
+def proje(kok, motor=None):
+    """Kullanicinin yolu: oyun klasorunde istemciyi ac, .mcp.json'daki komut calissin, sahne projeninki olsun."""
+    print("oyun projesi (.mcp.json)")
+    kok = os.path.realpath(kok)
+    olc("AGENTS.md dolu, yer tutucu yok", "{{" not in open(os.path.join(kok, "AGENTS.md"), encoding="utf-8").read())
+    with open(os.path.join(kok, ".mcp.json"), encoding="utf-8") as f:
+        s = json.load(f)["mcpServers"]["tulpar-engine"]
+    komut = [shutil.which(s["command"]) or s["command"], *s["args"]]
+    p = None
+    try:
+        p, _, iste, arac = mcp_ac(komut, kok)
+        olc("sunucu .mcp.json komutuyla acilir", "serverInfo" in iste(1, "initialize", protocolVersion="2025-06-18")["result"])
+        konular = next(t for t in iste(2, "tools/list")["result"]["tools"] if t["name"] == "rehber")["inputSchema"]["properties"]["konu"]["enum"]
+        for k in konular:
+            ok, c = arac("rehber", konu=k)
+            olc(f"rehber {k}", ok and len(c["text"]) > 1000, c["text"][:200])
+        ok, c = arac("editor_baslat", boyut="1280x720")
+        if not ok and "vulkan" in c["text"].lower() and os.environ.get("TULPAR_PAKET_KOSU") != "zorunlu":
+            print("  ATLANDI: Vulkan aygiti yok — projeden editor acma, duzenleme ve ekran OLCULMEDI")
+        else:
+            if not ok:                    # yanitsiz editorde her sonraki madde de zaman asimini beklerdi
+                raise SurucuHatasi("editor_baslat: " + c["text"][-600:])
+            olc("editor projenin KENDI sahnesiyle acilir", os.path.realpath(json.loads(c["text"])["sahne"]).startswith(kok), c["text"][-600:])
+            olc("varlik_ekle", arac("varlik_ekle", ad="Kapi Kulesi", satirlar=["konum 2 1 0", "model ilkel 10 1 0 0"])[0])
+            ok, c = arac("ekran")
+            olc("ekran PNG", ok and c.get("mimeType") == "image/png", str(c)[:200])
+            sahneler = sorted(f for f in os.listdir(os.path.join(kok, "assets")) if f.endswith(".sahne"))
+            ok, c = arac("sahne_kaydet", yol="assets/" + sahneler[0])       # goreli yol PROJEYE gore
+            olc("goreli yola kayit projeye yazar", ok and "Kapi Kulesi" in open(os.path.join(kok, "assets", sahneler[0]), encoding="utf-8").read(), str(c))
+            olc("editor_bitir", arac("editor_bitir")[0])
+        p.stdin.close()
+        olc("sunucu kapanir", p.wait(30) == 0)
+    except (SurucuHatasi, OSError, KeyError, ValueError) as e:
+        olc("proje sunucusu", False, f"{type(e).__name__}: {e}")
+        if p:
+            p.kill()
+    kabuk = [komut[0], os.path.join("tools", "yapay_zeka.py")]
+    if motor:
+        r = subprocess.run([*kabuk[:1], "-c", "import sys; sys.dont_write_bytecode = True; sys.path.insert(0, 'tools'); import yapay_zeka; print(yapay_zeka.araclar())"],
+                           cwd=kok, capture_output=True, text=True, env={k: v for k, v in os.environ.items() if k != "TULPAR_ENGINE_DIR"})
+        olc("araclar verilen motordan gelir", os.path.realpath(r.stdout.strip()) == os.path.realpath(os.path.join(motor, "tools")), r.stdout + r.stderr)
+        olc("motorun dizinine __pycache__ yazilmaz", not os.path.exists(os.path.join(motor, "tools", "__pycache__")))
+    # Pozitif kontrol: motorsuz kopya sessiz kalmaz, ne yapilacagini soyler.
+    bos = os.path.join(D, "motorsuz")
+    shutil.rmtree(bos, ignore_errors=True)
+    os.makedirs(os.path.join(bos, "tools"))
+    shutil.copy(os.path.join(kok, "tools", "yapay_zeka.py"), os.path.join(bos, "tools"))
+    r = subprocess.run([*kabuk, "durum"], cwd=bos, capture_output=True, text=True, errors="replace",
+                       env={k: v for k, v in os.environ.items() if k != "TULPAR_ENGINE_DIR"})
+    olc("pozitif kontrol: motorsuz proje aciklayan HATA verir", r.returncode != 0 and "ortam.sh" in r.stderr, r.stdout + r.stderr)
+
+
+def mcp():
+    print("mcp sunucusu")
+    p, gonder, iste, arac = mcp_ac([sys.executable, os.path.join(KOK, "tools", "mcp_sunucu.py")])
     r = iste(1, "initialize", protocolVersion="2025-06-18", capabilities={}, clientInfo={"name": "kapi", "version": "0"})
     olc("initialize", r["result"]["protocolVersion"] == "2025-06-18" and "tools" in r["result"]["capabilities"])
     gonder({"jsonrpc": "2.0", "method": "notifications/initialized"})
@@ -285,7 +365,15 @@ def argumanlar():
     olc("ciplak yol o sahneyi acar", kod == 0 and "cokgen_boolean.sahne" in m, f"{kod} {m[-300:]}")
 
 
+def bitis():
+    print("ajan kapisi: " + (f"{kirmizi} KIRMIZI" if kirmizi else "YESIL"))
+    return 1 if kirmizi else 0
+
+
 def main():
+    if PROJE_KIPI:
+        proje(*PROJE_KIPI)
+        return bitis()
     if not os.path.isfile(ED):
         print(f"HATA: {ED} yok")
         return 2
@@ -304,9 +392,15 @@ def main():
         o.bitir()
     mcp()
     argumanlar()
+    kok = os.path.join(D, "proje")
+    shutil.rmtree(kok, ignore_errors=True)       # onceki kosumun uretilmis kopyasi
+    r = subprocess.run([ED, "--yeni-oyun", kok, "--kimlik", "ajan_proje", "--onek", "AJP", "--tr", "Ajan", "--en", "Agent"],
+                       cwd=D, capture_output=True, text=True, errors="replace", timeout=60)
+    olc("yeni oyun motora BAGLI uretilir", r.returncode == 0 and os.path.isdir(os.path.join(kok, ".motor", "tulpar-ext")), r.stdout + r.stderr)
+    if r.returncode == 0:
+        proje(kok)
     oyun()
-    print("ajan kapisi: " + (f"{kirmizi} KIRMIZI" if kirmizi else "YESIL"))
-    return 1 if kirmizi else 0
+    return bitis()
 
 
 if __name__ == "__main__":

@@ -26,6 +26,9 @@
 #                                  link.<platform> yoksa GORUNUR atlanir.
 #           tulpar/sablonlar/**, tulpar/kit/varlik/*
 #                                  oyun fabrikasi (editorun "Yeni oyun"u; bkz. fabrika_dosyalari)
+#           tools/arayuz.py mcp_sunucu.py, docs/*.md, tulpar/README.md
+#                                  yapay zeka araclari + `rehber`in okudugu belgeler; oyun projesinin
+#                                  tools/yapay_zeka.py'si onlari .motor uzerinden bulur (bkz. yz_dosyalari)
 #           OKUBENI.md
 #           SURUM.txt              "<surum> <platform>\n" (kaynak derlemesi:
 #                                  "kaynak <platform>"); ikilideki isaretten
@@ -666,11 +669,23 @@ fabrika_dosyalari() {
   (cd "$kok" && find tulpar/sablonlar tulpar/kit/varlik -type f ! -name '*.sahneb' | LC_ALL=C sort)
 }
 
+# Yapay zeka araclari (docs/YAPAY-ZEKA.md). Belge listesi ELLE degil: mcp_sunucu.py'nin REHBER tablosundan
+# (rehbere yeni konu eklenince paket kendiliginden buyur; tablo okunamazsa bos liste = HATA).
+yz_dosyalari() {
+  local belge
+  belge="$(sed -n '/^REHBER = {/,/}/p' "$kok/tools/mcp_sunucu.py" | grep -oE '"[A-Za-z/_-]+\.md"' | tr -d '"')"
+  [ -n "$belge" ] || { echo "HATA: tools/mcp_sunucu.py REHBER tablosu okunamadi" >&2; return 1; }
+  printf '%s\n' tools/arayuz.py tools/mcp_sunucu.py $belge
+}
+
 # Kurulu duzende Yeni oyun: paketlenmis engine_editor, kaynak agacina SIZMADAN
 # (TULPAR_ENGINE_KAYNAKSIZ=1: asset_path ENGINE_SOURCE_DIR'e dusmez; calisma dizini bos gecici dizin)
 # bir oyun uretir; uretilen projenin tools/ortam.sh'i TULPAR_ENGINE_DIR=<paket> ile sahnesini paketin
 # engine_sahnec'iyle derler ve .motor'u pakete baglar. POZITIF KONTROL: oyun.tpr sablonu silinmis
 # paket kopyasi uretimi REDDETMELI (kapi gercekten paketin sablonuna bakiyor).
+# Ardindan yapay zeka yolu: projenin .mcp.json'undaki komut, paketin araclari ve paketin editoruyle
+# (tools/ajan_kapi.py --proje; Vulkan yoksa duzenleme bolumu GORUNUR atlanir). Pozitif kontrolu: araclari
+# silinmis paket kopyasina bagli proje DUSMELI.
 fabrika_sinamasi() {
   local cikti="$1" gun ed rc
   cikti="$(cd "$cikti" && pwd)"
@@ -690,8 +705,25 @@ fabrika_sinamasi() {
     rm -rf "$gun"; return 1
   fi
   echo "  fabrika kurulu duzende Yeni oyun: $(head -1 "$gun/uret.log" | sed 's/^iskelet: [^ ]* //'); sahne paketin engine_sahnec'iyle derlendi"
+  local py; py="$(command -v python3 || command -v python)"
+  rc=0; TULPAR_ENGINE_KAYNAKSIZ=1 "$py" "$kok/tools/ajan_kapi.py" --proje "$gun/oyun" "$cikti" > "$gun/yz.log" 2>&1 || rc=$?
+  grep -E "KIRMIZI|ATLANDI" "$gun/yz.log" | cut -c1-900 || true
+  if [ "$rc" -ne 0 ]; then
+    echo "  YAPAY ZEKA uretilen projenin MCP sunucusu paketle calismadi:"; tail -12 "$gun/yz.log" | cut -c1-900 | sed 's/^/      /'
+    rm -rf "$gun"; return 1
+  fi
+  echo "  yapay zeka: oyun projesinin MCP sunucusu paketin araclariyla kostu ($(grep -c '^  tamam' "$gun/yz.log") olcum)"
   # Pozitif kontrol: sablonsuz kopya.
   cp -R "$cikti" "$gun/bozuk_paket"
+  rm -rf "$gun/bozuk_paket/tools"
+  mkdir -p "$gun/aracsiz_oyun/tools"
+  cp "$gun/oyun/tools/yapay_zeka.py" "$gun/aracsiz_oyun/tools/"
+  if TULPAR_ENGINE_DIR="$gun/bozuk_paket" "$py" "$gun/aracsiz_oyun/tools/yapay_zeka.py" durum > "$gun/yz_bozuk.log" 2>&1 || \
+     ! grep -q "guncelleyin" "$gun/yz_bozuk.log"; then
+    echo "  YAPAY ZEKA pozitif kontrol: araclari silinmis paketle baslatici dusmedi:"; tail -3 "$gun/yz_bozuk.log" | sed 's/^/      /'
+    rm -rf "$gun"; return 1
+  fi
+  echo "  pozitif kontrol: araclari silinmis kopyayla baslatici reddetti"
   rm -f "$gun/bozuk_paket/tulpar/sablonlar/arena/oyun.tpr"
   local bed="$gun/bozuk_paket/$(basename "$ed")"
   rc=0; uret "$bed" "$gun/bozuk_oyun" "$gun/bozuk.log" || rc=$?
@@ -1095,6 +1127,15 @@ paketle() {
   [ "$fs" -gt 0 ] || ci_hata "oyun fabrikasi dosyalari bulunamadi (tulpar/sablonlar, tulpar/kit/varlik) — Yeni oyun kurulu editorde calismaz."
   echo "  fabrika tulpar/sablonlar + tulpar/kit/varlik ($fs dosya)"
 
+  # 3e) Yapay zeka araclari ve belgeleri (bkz. yz_dosyalari).
+  local yz; yz="$(yz_dosyalari)" || ci_hata "yapay zeka dosya listesi bos"
+  while IFS= read -r f; do
+    [ -f "$kok/$f" ] || ci_hata "yapay zeka dosyasi yok: $f"
+    mkdir -p "$cikti/$(dirname "$f")"
+    cp -f "$kok/$f" "$cikti/$f"
+  done <<< "$yz"
+  echo "yapay zeka: $(printf '%s\n' "$yz" | wc -l | tr -d ' ') dosya"
+
   # 4) OKUBENI
   [ -f "$OKUBENI_KAYNAK" ] || ci_hata "OKUBENI kaynagi yok: $OKUBENI_KAYNAK"
   cp -f "$OKUBENI_KAYNAK" "$cikti/OKUBENI.md"
@@ -1163,6 +1204,12 @@ denetle() {
     say=$((say + 1))
     if [ -s "$cikti/$fd" ]; then echo "  var     $fd"; else echo "  EKSIK   $fd (Yeni oyun sablonu)"; f_eksik=$((f_eksik + 1)); fi
   done < <(fabrika_dosyalari)
+  # Yapay zeka araclari + rehber belgeleri: eksigi oyun projesinin MCP sunucusunu olu birakir.
+  while IFS= read -r fd; do
+    [ -n "$fd" ] || continue
+    say=$((say + 1))
+    if [ -s "$cikti/$fd" ]; then echo "  var     $fd"; else echo "  EKSIK   $fd (yapay zeka araci/belgesi)"; f_eksik=$((f_eksik + 1)); fi
+  done < <(yz_dosyalari || echo "REHBER-TABLOSU-OKUNAMADI")
   eksik=$((eksik + f_eksik))
   if [ "$f_eksik" = 0 ] && { [ -f "$cikti/engine_editor" ] || [ -f "$cikti/engine_editor.exe" ]; } && \
      { [ -f "$cikti/engine_sahnec" ] || [ -f "$cikti/engine_sahnec.exe" ]; }; then

@@ -11,6 +11,22 @@ görüntüsünü doğrulamak için alır. İki yol vardır, ikisi de aynı komut
 Hazırlık: `cmake -S . -B yapi && cmake --build yapi --target engine_editor`. Python 3 standart kitaplığı yeter.
 Editör penceresizdir. Windows'ta `python3` yoksa `.mcp.json` içindeki komutu `python` yapın.
 
+## Kendi oyun projende
+
+Editörün "Yeni oyun"u (ve `engine_editor --yeni-oyun`) projeye üç dosya koyar; yapay zekâ istemcisini **oyun klasöründe**
+açmak yeter, motor deposu gerekmez:
+
+| dosya | iş |
+|---|---|
+| `AGENTS.md` | ajanın okuduğu giriş: dosyalar, akış, davranış yazma, bilinen sınırlar |
+| `.mcp.json` | MCP sunucusunu tanıtır |
+| `tools/yapay_zeka.py` | motoru `.motor` bağlantısından (ya da `TULPAR_ENGINE_DIR`) bulur; argümansız MCP sunucusu, argümanla `arayuz.py` |
+
+Göreli yollar projeye göredir, sahne verilmezse projenin ana sahnesi açılır. Araçlar sürüm paketinde ve AppImage'da da
+vardır. Proje başka makineye klonlanınca `.motor` gelmez: editörde bir kez F5 ya da
+`TULPAR_ENGINE_DIR=<editörün dizini> tools/ortam.sh`. Bu dosyalardan önce üretilmiş bir projeye, yeni üretilen bir projeden
+üçü kopyalanabilir (`AGENTS.md`'deki oyun adını düzeltin).
+
 ## Akış
 
 1. **Aç:** `editor_baslat(sahne)` ya da `tools/arayuz.py baslat -- --scene x.sahne`.
@@ -71,6 +87,8 @@ tuşlardan bağımsız kendi kendine oynar. Ses her iki durumda da hoparlöre gi
 - `ebeveyn` değişince yerel dönüşüm korunur, yani varlık dünyada yer değiştirebilir; gerekirse `konum` da verin.
 - Yazılımla çizimde (GPU yok) oyunun ilk karesi on saniyeyi geçebilir; `oyun_kare_geldi` beklenmelidir.
 - Komutlar sırayla koşar; bir `bekle` sürerken gelen komut bekler.
-- Windows ve macOS'ta istemcinin süreç denetimi ile MCP sunucusu **ölçülmedi** (Linux'ta ölçüldü).
+- Oyun çalışırken `bitir` oyunu durdurup kapanır; oyunun bitmesini beklemez.
+- Windows ve macOS'ta yalnız paket kapısının yolu (proje → MCP → editör aç, düzenle, kaydet) CI'da koşar; çöken editör ve
+  paralel istemci davranışı orada **ölçülmedi** (Linux'ta ölçüldü).
 
 Kapı: `tools/ajan_kapi.py` (yerel CI'da koşar). Neden var: TUZAKLAR 8fk.

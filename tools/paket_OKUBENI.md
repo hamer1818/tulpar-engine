@@ -26,6 +26,7 @@ assets/fonts/      arayüz ve HUD yazı tipleri (+ lisansları)
 tests/assets/      demo ve editörün açılışta yüklediği sahne ve modeller
 tulpar-ext/        motorun TulparLang eklentisi: oyun betikleri bununla derlenir
                    (tulpar-ext.json + engine.tpr + lib/ arşivleri + HUD fontu)
+tools/  docs/      yapay zekâ araçları (MCP sunucusu, komut istemcisi) ve belgeleri
 SURUM.txt          bu paketin sürümü ve platformu — elle DÜZENLEMEYİN
 DOSYALAR.txt       paketteki her dosyanın SHA-256 özeti — elle DÜZENLEMEYİN
 ```
@@ -33,6 +34,12 @@ DOSYALAR.txt       paketteki her dosyanın SHA-256 özeti — elle DÜZENLEMEYİ
 Windows'ta her ikilinin adı `.exe` ile biter (`engine_demo.exe` …).
 `SURUM.txt` ve `DOSYALAR.txt` güncelleyicinin dayanağıdır; ne işe yaradıkları
 aşağıda, [Güncelleme](#güncelleme) bölümünde.
+
+## Yapay zekâ ile oyun yapmak
+
+Editörde **Yeni oyun** ile proje oluşturun, sonra yapay zekâ istemcinizi (MCP destekleyen ya da kabuk çalıştırabilen)
+**oyun klasöründe** açın. Projedeki `AGENTS.md` ve `.mcp.json` gerisini halleder: yapay zekâ editörü penceresiz açar,
+sahneyi düzenler, ekran görüntüsüyle bakar, oyunu oynar. Python 3 kurulu olmalı. Ayrıntı: `docs/YAPAY-ZEKA.md`.
 
 ## Çalıştırma
 

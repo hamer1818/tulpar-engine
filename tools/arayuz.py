@@ -16,17 +16,21 @@ kosar (pencere ACILMAZ; TULPAR_ENGINE_HEADLESS oyun icin de verilir). Komutlar o
 <dizin>/yanit.txt'ye yazilir. Her komut "@kimlik" onekiyle gider ve `.son <n> tamam|HATA @kimlik` ile biter: ayni
 oturuma paralel gelen istemcilerin yanitlari karismaz, bos/yorum satiri siralamayi kaydirmaz.
 
-Kutuphane olarak: `from arayuz import Oturum` (tools/mcp_sunucu.py boyle kullanir). Yalniz standart kutuphane.
+Oyun projesinden: `python3 tools/yapay_zeka.py <ayni komutlar>` (TULPAR_PROJE: goreli yollar ve varsayilan sahne
+projeninkidir). Kutuphane olarak: `from arayuz import Oturum` (tools/mcp_sunucu.py boyle kullanir). Yalniz standart kutuphane.
 """
+import glob
 import itertools
 import os
+import re
 import signal
 import subprocess
 import sys
 import tempfile
 import time
 
-KOK = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+KOK = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))      # kaynak agaci ya da kurulu paket
+PROJE = os.path.abspath(os.environ.get("TULPAR_PROJE") or KOK)            # oyun projesi (tools/yapay_zeka.py verir)
 WIN = os.name == "nt"
 SATIR_MAX = 16000          # editor_surucu.cpp kSatirMax (16384) - kimlik payi
 _sayac = itertools.count(1)
@@ -34,6 +38,36 @@ _sayac = itertools.count(1)
 
 class SurucuHatasi(Exception):
     """Komut gonderilemedi ya da editor yanitlamadi (komutun kendi HATA'si degil)."""
+
+
+def editor_yolu():
+    """engine_editor: $ED, yoksa kurulu paket (<kok>/), yoksa kaynak agaci (<kok>/yapi/)."""
+    ad = "engine_editor" + (".exe" if WIN else "")
+    adaylar = [os.environ["ED"]] if os.environ.get("ED") else [os.path.join(KOK, ad), os.path.join(KOK, "yapi", ad)]
+    try:       # AppImage: motor kopyasinda editor yok, yolu yazili (app/editor_masaustu.cpp)
+        with open(os.path.join(KOK, "editor-yolu.txt"), encoding="utf-8") as f:
+            adaylar.append(f.read().strip())
+    except OSError:
+        pass
+    for a in adaylar:
+        if os.path.isfile(a):
+            return a
+    raise SurucuHatasi(f"editor ikilisi yok: {' ya da '.join(adaylar)} (kaynak agacinda once derle: cmake -S . -B yapi && "
+                       "cmake --build yapi --target engine_editor; ya da ED=<yol>)")
+
+
+def proje_sahnesi():
+    """Oyun projesinin ana sahnesi: oyun.tpr'nin yukledigi, yoksa assets/ altindaki ilk .sahne. Proje yoksa None."""
+    if PROJE == KOK:
+        return None
+    try:
+        with open(os.path.join(PROJE, "oyun.tpr"), encoding="utf-8") as f:
+            m = re.search(r'^[^/\n]*\bsahne_yukle\("([^"]+\.sahne)b"\)', f.read(), re.M)
+        if m and os.path.isfile(os.path.join(PROJE, m.group(1))):
+            return os.path.join(PROJE, m.group(1))
+    except OSError:
+        pass
+    return next(iter(sorted(glob.glob(os.path.join(glob.escape(PROJE), "assets", "*.sahne")))), None)
 
 
 # --- surec kimligi -----------------------------------------------------------------------------------------
@@ -145,10 +179,12 @@ class Oturum:
             except OSError:
                 pass
         open(self.yol("komut"), "wb").close()
-        ed = editor or os.environ.get("ED") or os.path.join(KOK, "yapi", "engine_editor" + (".exe" if WIN else ""))
+        ed = editor or editor_yolu()
         if not os.path.isfile(ed):
-            raise SurucuHatasi(f"editor ikilisi yok: {ed} (once derle: cmake -S . -B yapi && cmake --build yapi "
-                               "--target engine_editor; ya da ED=<yol>)")
+            raise SurucuHatasi(f"editor ikilisi yok: {ed}")
+        ek = list(ek)
+        if not any(a in ("--scene", "--karsilama") or a.endswith(".sahne") for a in ek) and proje_sahnesi():
+            ek += ["--scene", proje_sahnesi()]
         env = dict(os.environ, **(ortam or {}))
         env["DISPLAY"] = ""
         env["WAYLAND_DISPLAY"] = ""
@@ -158,7 +194,7 @@ class Oturum:
         with open(self.yol("editor.log"), "wb") as log:
             self.surec = subprocess.Popen(
                 [ed, "--size", size, "--surucu-canli", self.yol("komut"), "--surucu-dizin", self.dizin, *ek],
-                cwd=KOK, env=env, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, **ayri)
+                cwd=PROJE, env=env, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, **ayri)
         pid = self.surec.pid
         with open(self.yol("pid"), "w", encoding="utf-8") as f:
             f.write(f"{pid} {surec_damgasi(pid) or ''}")
@@ -222,12 +258,13 @@ class Oturum:
     def _ayikla(metin, kimlik):
         icinde, sat = False, []
         for s in metin.split("\n")[:-1]:            # son parca yarim satir olabilir
+            s = s.rstrip("\r")
             if s.startswith(".son ") and s.endswith(" " + kimlik):
                 return Yanit(s.split()[2] == "tamam", sat)
             if s.startswith("> " + kimlik + " "):
                 icinde = True
             elif icinde:
-                sat.append(s.rstrip("\r"))
+                sat.append(s)
         return None
 
     def komut(self, *jeton, zaman_asimi=180.0):

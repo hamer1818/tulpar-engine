@@ -2,7 +2,8 @@
 """Tulpar Engine MCP sunucusu (docs/YAPAY-ZEKA.md): yapay zeka istemcileri editoru ARACLARLA surer.
 
 Stdio uzerinden JSON-RPC 2.0 (satir basina bir ileti). Bagimlilik yok: standart kutuphane + tools/arayuz.py.
-Depo kokundeki .mcp.json bu sunucuyu tanitir. Her sunucu sureci KENDI editor oturumunu acar (gecici dizin); iki
+Depo kokundeki .mcp.json bu sunucuyu tanitir; oyun projeleri kendi .mcp.json + tools/yapay_zeka.py ile gelir
+(TULPAR_PROJE: goreli yollar ve varsayilan sahne projeninkidir). Her sunucu sureci KENDI editor oturumunu acar (gecici dizin); iki
 ajan birbirinin editorunu kapatmaz. TULPAR_ARAYUZ_DIZIN verilirse o oturum kullanilir (arayuz.py ile ortak).
 
 stdout yalniz protokoldur; tanilama stderr'e gider.
@@ -15,8 +16,9 @@ import shutil
 import sys
 import tempfile
 
+sys.dont_write_bytecode = True      # kurulu pakete __pycache__ yazma (salt okunur olabilir, manifesti bozar)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from arayuz import KOK, Oturum, SurucuHatasi  # noqa: E402
+from arayuz import KOK, PROJE, Oturum, SurucuHatasi  # noqa: E402
 
 SURUMLER = ("2025-06-18", "2025-03-26", "2024-11-05")
 
@@ -42,8 +44,8 @@ def yolla(*jeton, zaman_asimi=180.0):
 
 
 def tam_yol(p):
-    """Goreli yollar DEPO KOKUNE goredir (editorun calisma dizini)."""
-    return p if os.path.isabs(p) else os.path.join(KOK, p)
+    """Goreli yollar proje kokune goredir (editorun calisma dizini); motor deposunda proje = depo."""
+    return p if os.path.isabs(p) else os.path.join(PROJE, p)
 
 
 # --- araclar ------------------------------------------------------------------------------------------------
@@ -76,7 +78,7 @@ VARLIK = dize('Varlik adi ("Kup 2") ya da "#indeks". Ayni ad birden cok varlikta
 
 @arac("editor_baslat", "Penceresiz editoru acar (pencere gorunmez, GPU sart degil). Diger araclardan once cagrilir. "
       "Acik oturum varsa yerine gecer: kaydedilmemis degisiklik kaybolur. Doner: durum JSON'u.",
-      {"sahne": dize(".sahne dosyasi (goreli yol depo kokune gore). Verilmezse varsayilan sahne."),
+      {"sahne": dize(".sahne dosyasi (goreli yol proje kokune gore). Verilmezse projenin ana sahnesi."),
        "boyut": dize('Ekran olcusu, or. "1600x900" (varsayilan)')}, yikici=True)
 def _(sahne=None, boyut="1600x900"):
     ek = []
@@ -183,7 +185,7 @@ def _(**a):
 
 
 @arac("sahne_ac", "Baska bir .sahne acar. Kaydedilmemis degisiklik varsa reddeder; atmak icin zorla=true.",
-      {"yol": dize("Goreli yol depo kokune gore"), "zorla": {"type": "boolean"}}, ("yol",), yikici=True)
+      {"yol": dize("Goreli yol proje kokune gore"), "zorla": {"type": "boolean"}}, ("yol",), yikici=True)
 def _(yol, zorla=False):
     return metin(yolla("sahne_ac", tam_yol(yol), *(["zorla"] if zorla else [])).metin)
 
@@ -195,7 +197,7 @@ def _(zorla=False):
 
 
 @arac("sahne_kaydet", "Sahneyi diske yazar. yol verilirse farkli kaydeder (acik dosya o olur).",
-      {"yol": dize(".sahne yolu (goreli yol depo kokune gore)")}, yikici=True)
+      {"yol": dize(".sahne yolu (goreli yol proje kokune gore)")}, yikici=True)
 def _(yol=None):
     return metin(yolla("sahne_kaydet", *([tam_yol(yol)] if yol else [])).metin)
 

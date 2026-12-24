@@ -71,6 +71,7 @@ int main(int argc, char **argv) {
       const app::FabrikaSonuc s = app::fabrika_uret(r);
       if (!s.ok) { std::fprintf(stderr, "HATA: %s\n", s.hata); return 2; }
       std::printf("iskelet: %s (tur %s, paket %s, onek %s, %u dosya)\n", r.dizin, r.tur, s.paket, r.onek, s.dosya);
+      if (!s.motor) std::fprintf(stderr, "UYARI: .motor baglanamadi: projede TULPAR_ENGINE_DIR=<motor> tools/ortam.sh\n");
       return 0;
     }
   }

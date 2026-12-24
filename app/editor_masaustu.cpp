@@ -151,7 +151,11 @@ bool masaustu_motor_dizini(char *out, size_t cap) {
   char sa_yol[1400], sb_yol[1400];
   std::snprintf(sa_yol, sizeof sa_yol, "%s/engine_sahnec", exe);
   std::snprintf(sb_yol, sizeof sb_yol, "%s/engine_sahnec", hedef);
-  const bool guncel = ayni_icerik(a, b) && platform::fs_size(sa_yol, &sa) && platform::fs_size(sb_yol, &sb) && sa == sb;
+  char arac_a[1400], arac_b[1400];     // yapay zeka araclari da kopyalanir: baglanan AppImage'in ici oturum bitince yok olur
+  std::snprintf(arac_a, sizeof arac_a, "%s/tools/mcp_sunucu.py", exe);
+  std::snprintf(arac_b, sizeof arac_b, "%s/tools/mcp_sunucu.py", hedef);
+  const bool arac_var = platform::fs_kind(arac_a) == platform::FsKind::File;
+  const bool guncel = (!arac_var || ayni_icerik(arac_a, arac_b)) && ayni_icerik(a, b) && platform::fs_size(sa_yol, &sa) && platform::fs_size(sb_yol, &sb) && sa == sb;
   if (!guncel) {
     platform::fs_remove_tree(hedef);
     std::snprintf(a, sizeof a, "%s/tulpar-ext", exe);
@@ -160,6 +164,25 @@ bool masaustu_motor_dizini(char *out, size_t cap) {
 #if !defined(_WIN32)
     ::chmod(sb_yol, 0755);
 #endif
+    static const char *const yz[] = {"tools", "docs"};
+    for (const char *d : yz) {
+      std::snprintf(a, sizeof a, "%s/%s", exe, d);
+      std::snprintf(b, sizeof b, "%s/%s", hedef, d);
+      if (arac_var && !agac_kopyala(a, b)) return false;
+    }
+    std::snprintf(a, sizeof a, "%s/tulpar/README.md", exe);
+    std::snprintf(b, sizeof b, "%s/tulpar", hedef);
+    if (arac_var) {
+      platform::fs_mkdir_p(b);
+      std::snprintf(b, sizeof b, "%s/tulpar/README.md", hedef);
+      if (!dosya_kopyala(a, b)) return false;
+    }
+  }
+  // Editor bu kopyada YOK: araclar onu AppImage'in kendisinden acar. Her seferinde yazilir (kullanici tasiyabilir).
+  std::snprintf(b, sizeof b, "%s/editor-yolu.txt", hedef);
+  if (std::FILE *f = std::fopen(b, "wb")) {
+    std::fputs(ai, f);
+    std::fclose(f);
   }
   return std::snprintf(out, cap, "%s", hedef) < (int)cap;
 }

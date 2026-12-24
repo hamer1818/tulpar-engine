@@ -12655,7 +12655,9 @@ int editor_run(const EditorOptions &opts, const EditorHost *host) {
   // penceresi, editor tekrar acilinca "neden iki oyun var" sorusu olurdu.
   // PENCERESIZ kipte istisna: oyun BEKLENIR (en cok 120 s) — dogrulama
   // yolu (--headless N --komut oynat.oyunu_calistir) oyunun sonucunu gormeli.
-  if (oyun.state == GameRunState::Running && headless) {
+  // Canli oturumda (--surucu-canli) BEKLENMEZ: oyunu suren istemci "cik" dedi, oyuncu kipindeki oyun kendiliginden
+  // bitmez; editor 120 s asili kalip olduruluyordu (Tuzaklar 8fl).
+  if (oyun.state == GameRunState::Running && headless && !opts.surucu_canli) {
     std::printf("[engine_editor] penceresiz: oyunun bitmesi bekleniyor (%s)\n", oyun.game);
     for (int i = 0; i < 12000 && game_run_poll(oyun, oyun_satiri, nullptr) == GameRunState::Running; i++) platform::thread_sleep_us(10000);
   }
@@ -12668,7 +12670,7 @@ int editor_run(const EditorOptions &opts, const EditorHost *host) {
   }
   // Yardimci arac (U6): penceresizde BEKLENIR (APK derlemesi dakikalar surer, en cok 15 dk);
   // pencereli editor kapanirken agac oldurulur (sahipsiz derleme surmesin).
-  if (arac.state == GameRunState::Running && headless) {
+  if (arac.state == GameRunState::Running && headless && !opts.surucu_canli) {
     void (*arac_son)(void *, const char *) = [](void *, const char *line) { std::printf("[arac] %s\n", line); };
     for (int i = 0; i < 90000 && game_run_poll(arac, arac_son, nullptr) == GameRunState::Running; i++) platform::thread_sleep_us(10000);
   }
