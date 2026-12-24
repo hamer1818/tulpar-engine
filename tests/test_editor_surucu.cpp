@@ -124,3 +124,38 @@ ENGINE_TEST(surucu_imgui_test_motoru_kancasi_ogeyi_verir) {
   ctx->TestEngineHookItems = false;
   ImGui::DestroyContext(ctx);
 }
+
+// Komut tablosu: yazim hatasi, eksik/fazla arguman ve bozuk sayi SESSIZ degil (once `pencre=Menu` yutuluyordu).
+ENGINE_TEST(surucu_arguman_denetimi) {
+  SurucuCagri c;
+  char err[512];
+  auto dene = [&](const char *satir) {
+    static char b[1024];
+    const char *j[40];
+    const uint32_t n = surucu_jetonla(satir, b, sizeof b, j, 40);
+    return surucu_ayristir(j, n, &c, err, sizeof err);
+  };
+  CHECK(dene("tikla \"Dosya\" pencere=Menu sira=2 kare=30") && c.n == 1 && c.sira == 2 && c.kare == 30 && !std::strcmp(c.pencere, "Menu"));
+  CHECK(dene("yaz \"sira=3\"") && c.n == 1 && !std::strcmp(c.arg[0], "sira=3")); // seceneksiz komutta metin metindir
+  CHECK(dene("tikla \"a=b\"") && !std::strcmp(c.arg[0], "a=b"));
+  CHECK(dene("varlik_ayarla Kup \"konum 1 2 3\"") && c.komut->sahne && c.n == 2);
+  CHECK(dene("bekle 5   # satir sonu yorumu") && c.n == 1);
+  CHECK(dene("varlik #12") && !std::strcmp(c.arg[0], "#12"));
+  CHECK(dene("yaz \"#\"") && !std::strcmp(c.arg[0], "#"));
+  CHECK(!dene("tikla \"Dosya\" pencre=Menu") && std::strstr(err, "pencre=Menu"));
+  CHECK(!dene("ogeler pencre=Menu") && std::strstr(err, "pencre=Menu"));
+  CHECK(!dene("tikla \"Dosya\" sira=abc") && std::strstr(err, "sira=abc"));
+  CHECK(!dene("tikla \"Dosya\" sira=0"));
+  CHECK(!dene("tikla") && std::strstr(err, "Kullanim"));
+  CHECK(!dene("tus Ctrl+S fazla") && std::strstr(err, "fazla"));
+  CHECK(!dene("uydurma") && std::strstr(err, "yardim"));
+  // Tablo tutarli: adlar benzersiz, sinirlar SurucuCagri'ya sigar.
+  uint32_t n = 0;
+  const SurucuKomut *k = surucu_komutlar(&n);
+  CHECK(n > 30);
+  for (uint32_t i = 0; i < n; i++) {
+    CHECK(surucu_komut_bul(k[i].ad) == &k[i]);
+    CHECK(k[i].en_az <= k[i].en_cok && k[i].en_cok <= SurucuCagri::kArg);
+    CHECK(!std::strncmp(k[i].kullanim, k[i].ad, std::strlen(k[i].ad)));
+  }
+}

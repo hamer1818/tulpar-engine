@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "tulpar-engine": {
+      "command": "python3",
+      "args": ["tools/mcp_sunucu.py"]
+    }
+  }
+}

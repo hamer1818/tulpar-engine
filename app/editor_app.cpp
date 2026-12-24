@@ -100,6 +100,7 @@
 #include "content/prefab.hpp"
 #include "app/editor_ux.hpp"
 #include "app/editor_surucu.hpp"
+#include "app/editor_ajan.hpp"
 #include "app/editor_karsilama.hpp"
 #include "app/editor_tur.hpp"
 #include "core/build_info.hpp"
@@ -5267,6 +5268,364 @@ int editor_run(const EditorOptions &opts, const EditorHost *host) {
       std::fprintf(stderr, "[editor] %u komut BAGLANMADI (menude olu satir), ilki: %s\n", n, cmds.desc(ub[0]).name);
     }
   }
+  // --- Sahne komutlari (arayuz surucusu; docs/YAPAY-ZEKA.md) ------------------------------------------------
+  // Yapay zeka/betik sahneyi ADIYLA okur ve degistirir (piksel ve panel aramadan). Saf kisim app/editor_ajan;
+  // burasi yalniz editor durumuna baglar: gunluk (tek geri al), govdeler, kaynak yukleme, secim, kirli bayragi.
+  static Mat4 ajan_vp = Mat4::identity();   // son cizilen karenin izdusum*gorunum'u (varligin ekrandaki yeri)
+  auto ajan_komut = [&](const char *k, const char *const *arg, uint32_t n, char *ozet, size_t oc_) -> bool {
+    constexpr size_t kMetin = 1u << 20;     // 256 varlikli sahnenin metni (tasarsa acik HATA)
+    static char metin[kMetin], yama[kMetin], sat[16384];
+    static content::SceneDesc gecici;       // SceneDesc yuzlerce KB: yigina konmaz (128 KB cerceve kapisi)
+    auto hata = [&](const char *fmt, auto... a) {
+      if constexpr (sizeof...(a) == 0) std::snprintf(ozet, oc_, "%s", fmt);
+      else std::snprintf(ozet, oc_, fmt, a...);
+      return false;
+    };
+    auto tamam = [&](const char *fmt, auto... a) {
+      if constexpr (sizeof...(a) == 0) std::snprintf(ozet, oc_, "%s", fmt);
+      else std::snprintf(ozet, oc_, fmt, a...);
+      return true;
+    };
+    auto esit = [&](const char *a) { return !std::strcmp(k, a); };
+    auto satir_bas = [&](const JsonSatir &j) { surucu_satir(j.tasti() ? "{\"hata\":\"satir tampona sigmadi\"}" : j.str()); };
+    auto varlik_konumu = [&](uint32_t i) { const Mat4 m = live_matrix(st, phys, i); return Vec3{m.m[3][0], m.m[3][1], m.m[3][2]}; };
+    // Sahne gecerli ama adi gecen dosya yok: motor bunu ancak OYUNDA soyler (betik calismaz, ses gelmez). Burada UYARI.
+    auto eksik_dosya = [&](const SceneEntity &e) {
+      char yol[1300], u[1700];
+      auto bak = [&](const char *tur, const char *etiket) {
+        if (!*etiket) return;
+        if (!editor_script_resolve(etiket, st.scene_dir, st.tulpar_dir, yol, sizeof yol)) return;
+        if (file_exists(yol)) return;
+        std::snprintf(u, sizeof u, "UYARI: \"%s\": %s dosyasi yok: %s", e.name, tur, yol);
+        surucu_satir(u);
+      };
+      if (e.components & content::kSceneScript) bak("betik", e.script_file);
+      if (e.components & content::kSceneAudio) bak("ses", e.audio_clip);
+      if (e.components & content::kSceneAnim) bak("animator", e.anim_ctrl);
+      if (e.components & content::kSceneNotInGameMask & ~content::kSceneSkybox) {
+        std::snprintf(u, sizeof u, "UYARI: \"%s\": can/yetenek/envanter/ajan/eklem/yansima/yanki bilesenleri OYUNDA henuz calismaz (yalniz editorde veri)", e.name);
+        surucu_satir(u);
+      }
+    };
+    // Uygulanan islemleri TEK geri al adimi yapar.
+    auto kapat = [&](uint32_t ops, uint32_t na0) {
+      st.groups.push(ops);
+      assets_after_history(na0);
+      if (ops) st.dirty = true;
+      clamp_selection(st);
+    };
+    // Yazan komutlar yarim kalmis bir alan duzenlemesinin ustune gelmesin: birakista eski kopya geri yazilirdi.
+    const bool yazan = !std::strncmp(k, "varlik_", 7) || esit("sahne_uygula") || esit("sahne_ac") || esit("sahne_yeni") ||
+                       esit("sahne_kaydet") || esit("kaynak_ekle") || esit("doku_ekle");
+    if (yazan && (st.edit_active || st.world_edit_active || st.poly.drawing))
+      return hata("%s: arayuzde yarim bir duzenleme var; once `tus Enter` ya da `tus Escape`", k);
+
+    if (esit("durum")) {
+      JsonSatir j(sat, sizeof sat);
+      j.ham("{").anahtar("sahne");
+      if (st.scene_path[0]) j.metin(st.scene_path); else j.ham("null");
+      j.anahtar("kirli").evet(st.dirty).anahtar("varlik").tam(st.scene.entity_count).anahtar("secili").ham("[");
+      for (uint32_t i = 0; i < st.sel.count && i < 32; i++) {
+        const int32_t s = st.sel.items[i];
+        if (s < 0 || s >= (int32_t)st.scene.entity_count) continue;
+        if (i) j.ham(",");
+        j.metin(st.scene.entities[s].name);
+      }
+      j.ham("]").anahtar("secili_sayi").tam(st.sel.count);
+      j.anahtar("oynuyor").evet(st.playing).anahtar("duraklatildi").evet(st.paused).anahtar("gomulu").evet(st.play_embedded);
+      static const char *const kOyun[] = {"yok", "calisiyor", "bitti", "baslatilamadi"};
+      j.anahtar("oyun").metin(kOyun[(uint32_t)oyun.state & 3u]).anahtar("oyun_kare_geldi").evet(st.play_embedded && oyun_goruntu.has_frame());
+      if (oyun.state == GameRunState::Finished) j.anahtar("oyun_cikis_kodu").tam(oyun.exit_code);
+      j.anahtar("geri_al").tam(st.groups.depth()).anahtar("yinele").tam(st.groups.count() - st.groups.cursor());
+      ImGuiWindow *mw = ImGui::GetTopMostPopupModal();
+      j.anahtar("kipli_pencere");
+      if (mw) j.metin(mw->Name); else j.ham("null");
+      j.anahtar("karsilama").evet(karsilama.acik).anahtar("durum_cubugu").metin(st.status);
+      const ConsoleCounts cc_ = console_counts();
+      const uint32_t cn = console_size();
+      const ConsoleEntry *son = cn ? console_at(cn - 1) : nullptr;
+      j.anahtar("konsol").ham("{").anahtar("bilgi").tam(cc_.bilgi()).anahtar("uyari").tam(cc_.uyari()).anahtar("hata").tam(cc_.hata());
+      j.anahtar("son_seq").tam(son ? son->seq : 0).ham("}");
+      j.anahtar("kamera").ham("{").anahtar("hedef").vec(cam.target).anahtar("yaw").sayi(cam.yaw).anahtar("pitch").sayi(cam.pitch);
+      j.anahtar("uzaklik").sayi(cam.radius).ham("}");
+      j.anahtar("gorunum").ham("[").sayi(view_rect.x).ham(",").sayi(view_rect.y).ham(",").sayi(view_rect.w).ham(",").sayi(view_rect.h).ham("]");
+      j.ham("}");
+      satir_bas(j);
+      ozet[0] = 0;
+      return true;
+    }
+    if (esit("komutlar")) {
+      uint32_t m = 0;
+      for (uint32_t i = 1; i <= kCommandCount; i++) {
+        const CommandDesc &d = cmds.desc((CommandId)i);
+        if (n && !ajan_iceriyor(d.key, arg[0]) && !ajan_iceriyor(d.name, arg[0])) continue;
+        char ks[64] = "";
+        command_shortcut_text(d.shortcut, ks, sizeof ks);
+        JsonSatir j(sat, sizeof sat);
+        j.ham("{").anahtar("anahtar").metin(d.key).anahtar("ad").metin(d.name).anahtar("etkin").evet(cmds.enabled((CommandId)i));
+        j.anahtar("isaretli").evet(cmds.checked((CommandId)i)).anahtar("kisayol").metin(ks).anahtar("aciklama").metin(d.help).ham("}");
+        satir_bas(j);
+        m++;
+      }
+      return tamam("%u komut", m);
+    }
+    if (esit("komut")) {
+      for (uint32_t i = 1; i <= kCommandCount; i++) {
+        if (std::strcmp(cmds.desc((CommandId)i).key, arg[0]) != 0) continue;
+        if (!cmds.enabled((CommandId)i)) return hata("%s su an etkin degil (secim/gecmis/pano gerekebilir; bak: durum)", arg[0]);
+        const ConsoleEntry *once = console_size() ? console_at(console_size() - 1) : nullptr;
+        const uint32_t s0 = once ? once->seq : 0, r0 = once ? once->repeat : 0;
+        if (!cmds.invoke((CommandId)i)) return hata("%s calismadi", arg[0]);
+        const ConsoleEntry *son = console_size() ? console_at(console_size() - 1) : nullptr;
+        const bool yeni = son && (son->seq != s0 || son->repeat != r0);
+        // Komutun kendisi basarisizligi yalniz durum cubuguna yaziyor (KAYDEDILEMEDI, DERLENEMEDI): yanita tasinir.
+        if (yeni && console_classify_level(st.status, false) == ConsoleLevel::Hata) return hata("%s: %s", arg[0], st.status);
+        return tamam("%s%s%s", arg[0], yeni ? ": " : "", yeni ? st.status : "");
+      }
+      return hata("\"%s\" diye bir editor komutu yok (liste: komutlar)", arg[0]);
+    }
+    if (esit("konsol")) {
+      uint32_t sonra = 0, duzey = 0;
+      bool sonra_var = false;
+      for (uint32_t i = 0; i < n; i++) {
+        char *e = nullptr;
+        const unsigned long v = std::strtoul(arg[i], &e, 10);
+        if (arg[i][0] >= '0' && arg[i][0] <= '9' && *e == 0) { sonra = (uint32_t)v; sonra_var = true; }
+        else if (!std::strcmp(arg[i], "bilgi")) duzey = 0;
+        else if (!std::strcmp(arg[i], "uyari")) duzey = 1;
+        else if (!std::strcmp(arg[i], "hata")) duzey = 2;
+        else return hata("konsol: \"%s\" ne seq sayisi ne de bilgi|uyari|hata", arg[i]);
+      }
+      static const char *const kDuzey[] = {"bilgi", "uyari", "hata"};
+      uint32_t m = 0;
+      for (uint32_t i = 0; i < console_size(); i++) {
+        const ConsoleEntry *c = console_at(i);
+        if (!c || (uint32_t)c->level < duzey || (sonra_var && c->seq <= sonra)) continue;
+        JsonSatir j(sat, sizeof sat);
+        j.ham("{").anahtar("seq").tam(c->seq).anahtar("duzey").metin(kDuzey[(uint32_t)c->level % 3u]).anahtar("etiket").metin(c->tag);
+        j.anahtar("kare").tam(c->frame).anahtar("tekrar").tam(c->repeat).anahtar("ileti").metin(c->msg).ham("}");
+        satir_bas(j);
+        m++;
+      }
+      return tamam("%u satir (tasmada dusen: %u)", m, console_dropped());
+    }
+    if (esit("varliklar")) {
+      uint32_t m = 0;
+      for (uint32_t i = 0; i < st.scene.entity_count; i++) {
+        const SceneEntity &e = st.scene.entities[i];
+        if (n && !ajan_iceriyor(e.name, arg[0])) continue;
+        const content::SceneBounds b = entity_world_bounds_one(st, phys, i);
+        const Vec3 orta = (b.lo + b.hi) * 0.5f;
+        const float w[3] = {orta.x, orta.y, orta.z};
+        ImVec2 p{};
+        const bool ekranda = view_rect.w > 0 && project_to_view(ajan_vp, view_rect, w, &p) && p.x >= view_rect.x && p.y >= view_rect.y &&
+                             p.x < view_rect.x + view_rect.w && p.y < view_rect.y + view_rect.h;
+        JsonSatir j(sat, sizeof sat);
+        j.ham("{").anahtar("i").tam(i).anahtar("ad").metin(e.name).anahtar("ebeveyn");
+        if (e.parent >= 0 && e.parent < (int32_t)st.scene.entity_count) j.metin(st.scene.entities[e.parent].name); else j.ham("null");
+        j.anahtar("bilesen");
+        ajan_bilesen_yaz(j, e.components);
+        j.anahtar("dunya").vec(varlik_konumu(i)).anahtar("kutu").ham("[").vec(b.lo).ham(",").vec(b.hi).ham("]");
+        j.anahtar("ekran");
+        if (ekranda) j.ham("[").tam((int64_t)p.x).ham(",").tam((int64_t)p.y).ham("]"); else j.ham("null");
+        if (st.sel.contains((int32_t)i)) j.anahtar("secili").evet(true);
+        if ((e.flags & content::kSceneHidden)) j.anahtar("gizli").evet(true);
+        j.ham("}");
+        satir_bas(j);
+        m++;
+      }
+      return tamam("%u/%u varlik", m, st.scene.entity_count);
+    }
+    if (esit("varlik")) {
+      char why[400];
+      const int32_t i = ajan_varlik_bul(st.scene, arg[0], why, sizeof why);
+      if (i < 0) return hata("%s", why);
+      if (content::scene_write(st.scene, metin, kMetin) >= kMetin) return hata("sahne metni 1 MB'i asiyor");
+      const char *bas = nullptr;
+      size_t bn = 0;
+      if (!ajan_varlik_blogu(metin, (uint32_t)i, &bas, &bn)) return hata("varlik #%d metinde bulunamadi", i);
+      char *blok = metin + (bas - metin);
+      blok[bn && blok[bn - 1] == '\n' ? bn - 1 : bn] = 0;
+      surucu_satir(blok);
+      return tamam("#%d", i);
+    }
+    if (esit("varlik_ayarla") || esit("varlik_ekle")) {
+      const bool ekle = esit("varlik_ekle");
+      char why[400];
+      int32_t i = (int32_t)st.scene.entity_count;
+      if (!ekle && (i = ajan_varlik_bul(st.scene, arg[0], why, sizeof why)) < 0) return hata("%s", why);
+      if (ekle && st.scene.entity_count >= content::kSceneMaxEntities) return hata("sahne dolu (%u varlik)", content::kSceneMaxEntities);
+      static SceneEntity yeni;
+      if (!ajan_varlik_yama(st.scene, (uint32_t)i, ekle ? arg[0] : nullptr, arg + 1, n - 1, metin, yama, kMetin, &gecici, &yeni, why, sizeof why))
+        return hata("%s", why);
+      // Ayristirici her sayiyi kabul eder; bos yuva ne editorde ne oyunda bir sey cizer (sessiz gorunmez nesne).
+      if (yeni.primitive >= (int32_t)content::kPrimitiveSlotCount || (yeni.primitive >= 0 && !st.prims[yeni.primitive].valid()))
+        return hata("ilkel %d diye bir sekil yok (8 duzlem, 10 kup, 11 kure, 20 kapsul, 21 silindir, 22 koni, 23 dortgen, 24 simit)", yeni.primitive);
+      if (yeni.terrain_sculpt >= (int32_t)st.sculpt.n) return hata("arazi_yontma %d: boyle bir yontma kaydi yok (%u kayit)", yeni.terrain_sculpt, st.sculpt.n);
+      uint32_t ops = 0;
+      with_bodies(st, phys, [&] { ops = (ekle ? st.hist.add_entity(st.scene, yeni) : st.hist.set_entity(st.scene, (uint32_t)i, yeni)) ? 1u : 0u; });
+      if (!ops) return ekle ? hata("eklenemedi") : tamam("\"%s\": degisiklik yok (zaten bu degerlerde ya da satirin bu varlikta etkisi yok)", st.scene.entities[i].name);
+      kapat(ops, st.scene.asset_count);
+      if (ekle) st.sel.set_single(i);
+      set_status(st, "%s: %s", ekle ? "eklendi" : "de\xC4\x9Fi\xC5\x9Ftirildi", st.scene.entities[i].name);
+      eksik_dosya(st.scene.entities[i]);
+      return tamam("#%d \"%s\" %s", i, st.scene.entities[i].name, ekle ? "eklendi" : "degisti");
+    }
+    if (esit("dunya")) {
+      if (n && (st.edit_active || st.world_edit_active)) return hata("dunya: arayuzde yarim bir duzenleme var; once `tus Enter` ya da `tus Escape`");
+      // Canli kamera veri modeline alinir: dunya satirlarindan biri de `kamera`, eskisi yazilip kamera geri atlamasin.
+      st.scene.cam_target = cam.target; st.scene.cam_yaw = cam.yaw; st.scene.cam_pitch = cam.pitch; st.scene.cam_radius = cam.radius;
+      if (n) {
+        char why[400];
+        content::SceneWorld w;
+        if (!ajan_dunya_yama(st.scene, arg, n, metin, kMetin, &gecici, &w, why, sizeof why)) return hata("%s", why);
+        if (!st.hist.set_world(st.scene, w)) return tamam("dunya zaten bu degerlerde (degisiklik yok)");
+        kapat(1, st.scene.asset_count);
+        cam.target = st.scene.cam_target; cam.yaw = st.scene.cam_yaw; cam.pitch = st.scene.cam_pitch; cam.radius = st.scene.cam_radius;
+        set_status(st, "d\xC3\xBCnya de\xC4\x9Fi\xC5\x9Ftirildi");
+        return tamam("dunya degisti");
+      }
+      if (content::scene_write(st.scene, metin, kMetin) >= kMetin) return hata("sahne metni 1 MB'i asiyor");
+      size_t dn = ajan_dunya_metni(metin);
+      if (dn && metin[dn - 1] == '\n') metin[dn - 1] = 0;
+      surucu_satir(metin);
+      ozet[0] = 0;
+      return true;
+    }
+    if (esit("varlik_sil") || esit("sec")) {
+      char why[400];
+      static Selection s;
+      s.clear();
+      for (uint32_t a = 0; a < n; a++) {
+        const int32_t i = ajan_varlik_bul(st.scene, arg[a], why, sizeof why);
+        if (i < 0) return hata("%s", why);
+        if (!s.contains(i)) s.toggle(i);
+      }
+      st.sel = s;
+      if (esit("sec")) return tamam("%u secili", s.count);
+      do_remove();
+      return tamam("%u varlik silindi", s.count);
+    }
+    if (esit("kamera")) {
+      if (n && n != 6) return hata("kamera: ya argumansiz ya da 6 sayi (hedef x y z, yaw, pitch, uzaklik)");
+      float v[6] = {};
+      for (uint32_t i = 0; i < n; i++) {
+        char *e = nullptr;
+        v[i] = std::strtof(arg[i], &e);
+        if (e == arg[i] || *e || !std::isfinite(v[i])) return hata("kamera: sayi degil: \"%s\"", arg[i]);
+      }
+      if (n) {
+        if (v[5] < cam.min_radius || v[5] > cam.max_radius) return hata("kamera: uzaklik %g..%g olmali", (double)cam.min_radius, (double)cam.max_radius);
+        if (std::fabs(v[4]) > cam.pitch_limit) return hata("kamera: pitch -%g..%g radyan olmali", (double)cam.pitch_limit, (double)cam.pitch_limit);
+        cam.target = {v[0], v[1], v[2]}; cam.yaw = v[3]; cam.pitch = v[4]; cam.radius = v[5];
+      }
+      JsonSatir j(sat, sizeof sat);
+      j.ham("kamera ").sayi(cam.target.x).ham(" ").sayi(cam.target.y).ham(" ").sayi(cam.target.z).ham(" ").sayi(cam.yaw).ham(" ");
+      j.sayi(cam.pitch).ham(" ").sayi(cam.radius);
+      return tamam("%s", j.str());
+    }
+    if (esit("kaynaklar")) {
+      for (uint32_t i = 0; i < st.scene.asset_count; i++) {
+        JsonSatir j(sat, sizeof sat);
+        j.ham("{").anahtar("tur").metin("kaynak").anahtar("i").tam(i).anahtar("yol").metin(st.scene.assets[i]).anahtar("yuklu").evet(st.have[i]);
+        if (st.have[i]) {
+          j.anahtar("kutu").ham("[").vec(st.models[i].bounds_min).ham(",").vec(st.models[i].bounds_max).ham("]").anahtar("klipler").ham("[");
+          for (uint32_t c = 0; c < st.models[i].clip_count; c++) { if (c) j.ham(","); j.metin(st.models[i].clips[c].name); }
+          j.ham("]");
+        }
+        j.ham("}");
+        satir_bas(j);
+      }
+      for (uint32_t i = 0; i < st.scene.texture_count; i++) {
+        JsonSatir j(sat, sizeof sat);
+        j.ham("{").anahtar("tur").metin("doku").anahtar("i").tam(i).anahtar("yol").metin(st.scene.textures[i]).ham("}");
+        satir_bas(j);
+      }
+      return tamam("%u kaynak, %u doku", st.scene.asset_count, st.scene.texture_count);
+    }
+    if (esit("kaynak_ekle") || esit("doku_ekle")) {
+      const bool kay = esit("kaynak_ekle");
+      if (std::strlen(arg[0]) >= content::kScenePathLen || std::strpbrk(arg[0], "\"\n\r"))
+        return hata("yol en cok %u bayt olmali ve tirnak iceremez", content::kScenePathLen - 1);
+      char tam_yol[1200];
+      std::snprintf(tam_yol, sizeof tam_yol, "%s/%s", st.scene_dir, arg[0]);
+      if (!file_exists(tam_yol)) return hata("dosya yok: %s (yol sahnenin dizinine goredir)", tam_yol);
+      int32_t i = -1;
+      const uint32_t na0 = st.scene.asset_count;
+      const bool eklendi = kay ? st.hist.add_asset(st.scene, arg[0], &i) : st.hist.add_texture(st.scene, arg[0], &i);
+      if (i < 0) return hata("tablo dolu");
+      if (eklendi) kapat(1, na0);
+      if (kay && !st.have[i]) {
+        char neden[200];
+        std::snprintf(neden, sizeof neden, "%s", st.models[i].error);
+        if (eklendi) { do_undo(); st.dirty = st.groups.depth() > 0; }
+        return hata("model yuklenemedi: %s (%s)", arg[0], neden[0] ? neden : "bak: konsol");
+      }
+      return tamam("%s %d%s", kay ? "kaynak" : "doku", i, eklendi ? "" : " (zaten vardi)");
+    }
+    if (esit("sahne_yaz")) {
+      static content::SceneDesc kopya;
+      kopya = st.scene;
+      kopya.cam_target = cam.target; kopya.cam_yaw = cam.yaw; kopya.cam_pitch = cam.pitch; kopya.cam_radius = cam.radius;
+      const size_t mn = content::scene_write(kopya, metin, kMetin);
+      if (mn >= kMetin) return hata("sahne metni 1 MB'i asiyor");
+      std::FILE *f = std::fopen(arg[0], "wb");
+      if (!f) return hata("yazilamadi: %s", arg[0]);
+      const bool yazildi = std::fwrite(metin, 1, mn, f) == mn;
+      if (std::fclose(f) != 0 || !yazildi) return hata("yazma eksik: %s", arg[0]);
+      return tamam("%u bayt, %u varlik", (unsigned)mn, kopya.entity_count);
+    }
+    if (esit("sahne_uygula")) {
+      std::FILE *f = std::fopen(arg[0], "rb");
+      if (!f) return hata("acilamadi: %s", arg[0]);
+      const size_t mn = std::fread(metin, 1, kMetin, f);
+      std::fclose(f);
+      if (mn >= kMetin) return hata("sahne metni 1 MB'i asiyor");
+      metin[mn] = 0;
+      content::SceneError se{};
+      if (!content::scene_parse(metin, mn, &gecici, &se)) return hata("%s", se.msg);
+      for (uint32_t i = 0; i < gecici.entity_count; i++)
+        if (gecici.entities[i].terrain_sculpt >= (int32_t)st.sculpt.n)
+          return hata("\"%s\": arazi_yontma %d diye bir yontma kaydi yok (%u kayit)", gecici.entities[i].name, gecici.entities[i].terrain_sculpt, st.sculpt.n);
+      // Canli kamera veri modeline alinir ki yalniz kamerasi oynatilmis bir sahne "dunya degisti" sayilmasin.
+      st.scene.cam_target = cam.target; st.scene.cam_yaw = cam.yaw; st.scene.cam_pitch = cam.pitch; st.scene.cam_radius = cam.radius;
+      AjanFark fark;
+      char why[300];
+      bool ok = false;
+      const uint32_t na0 = st.scene.asset_count;
+      with_bodies(st, phys, [&] { ok = ajan_sahne_uygula(st.scene, st.hist, 256, gecici, &fark, why, sizeof why); });
+      if (!ok) return hata("%s", why);
+      kapat(fark.islem, na0);
+      cam.target = st.scene.cam_target; cam.yaw = st.scene.cam_yaw; cam.pitch = st.scene.cam_pitch; cam.radius = st.scene.cam_radius;
+      set_status(st, "sahne uyguland\xC4\xB1: %u de\xC4\x9Fi\xC5\x9Fti, %u eklendi, %u silindi", fark.degisen, fark.eklenen, fark.silinen);
+      for (uint32_t i = 0; i < st.scene.entity_count; i++) eksik_dosya(st.scene.entities[i]);
+      return tamam("%u degisti, %u eklendi, %u silindi, dunya %s, %u yeni kaynak, %u yeni doku", fark.degisen, fark.eklenen, fark.silinen,
+                   fark.dunya ? "degisti" : "ayni", fark.yeni_kaynak, fark.yeni_doku);
+    }
+    if (esit("sahne_ac") || esit("sahne_yeni")) {
+      const bool ac = esit("sahne_ac");
+      const char *z = ac ? (n > 1 ? arg[1] : nullptr) : (n ? arg[0] : nullptr);
+      if (z && std::strcmp(z, "zorla") != 0) return hata("%s: bilinmeyen arguman \"%s\" (yalniz: zorla)", k, z);
+      if (st.dirty && !z) return hata("kaydedilmemis degisiklik var: once sahne_kaydet, ya da atmak icin `%s ... zorla`", k);
+      if (st.playing) set_playing(false);
+      if (ac && !load_scene_from(arg[0])) return hata("%s", st.status);
+      if (!ac) do_new();
+      karsilama.acik = false;
+      return tamam("%u varlik", st.scene.entity_count);
+    }
+    if (esit("sahne_kaydet")) {
+      if (!n && !st.scene_path[0]) return hata("adsiz sahne: sahne_kaydet <dosya.sahne>");
+      const size_t yn = n ? std::strlen(arg[0]) : 0;
+      if (n && (yn < 7 || yn >= sizeof st.scene_path || std::strcmp(arg[0] + yn - 6, ".sahne") != 0)) return hata("dosya adi .sahne ile bitmeli: %s", arg[0]);
+      if (!save_scene_to(n ? arg[0] : st.scene_path)) return hata("%s", st.status);
+      return tamam("%s", st.scene_path);
+    }
+    return hata("%s islenmiyor", k);
+  };
+  surucu_sahne_bagla([](void *c, const char *k, const char *const *a, uint32_t n, char *o, size_t cap) {
+    return (*static_cast<decltype(ajan_komut) *>(c))(k, a, n, o, cap);
+  }, &ajan_komut);
+
   // stdout/stderr yakalama: motorun printf'i ve dogrulama katmani konsola aksin.
   // DONGUDEN HEMEN ONCE aciliyor — yukaridaki kurulum yollari `return 1` ile
   // cikabiliyor ve borudaki bayt drain edilmeden kaybolurdu. HEADLESS'ta
@@ -5664,6 +6023,7 @@ int editor_run(const EditorOptions &opts, const EditorHost *host) {
       proj = camera_projection(cam, aspect, 0.1f, 200.0f);
       view = camera_view(cam);
     }
+    ajan_vp = proj * view;
     ren.set_camera(view, proj);
     ren.clear_point_lights();
 

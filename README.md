@@ -144,8 +144,8 @@ yaptığınız değişikliği görüyormuşsunuz gibi yanıltırdı.
 | `--komut anahtar` | Açılışta bir komut çalıştırır (`oynat.oyunu_calistir`, `dosya.derle` …); bilinmeyen anahtar editörü 2 ile bitirir |
 | `--bekleme-yok` | (`editor.bat`) Hatada tuş bekleme |
 
-Tanınmayan seçenek **reddedilir**, editöre geçirilmez: editör tanımadığı argümanı sessizce
-yok sayar, yani `--headles 30` gibi bir yazım hatası hata vermeden pencere açardı.
+Tanınmayan seçenek **reddedilir** (betik de, `engine_editor`'ün kendisi de çıkış 2 ile):
+`--headles 30` gibi bir yazım hatası pencere açıp başarı bildirmez.
 
 ### Oyunu editörden çalıştırmak
 
@@ -194,9 +194,15 @@ engine_editor --guncelleme kur         # indir + doğrula + kur (yeniden başlat
 Kaynaktan derlenmiş editörde güncelleyici kapalıdır (`yapi/`nin üzerine paket açmak ağacı
 bozardı); pencere sebebini ve `git pull && ./derle.sh` yolunu söyler. Ayrıntı: `docs/GUNCELLEME.md`.
 
-**Doğrudan ikiliyi çağırırken dikkat:** `engine_editor` sahneyi yalnız `--scene` ile alır.
-Çıplak yol (`engine_editor x.sahne`) **sessizce yok sayılır** ve varsayılan sahne açılır;
-varsayılanı verdiğinizde fark görünmez. `editor.sh` çıplak yolu `--scene`'e çevirir.
+**Doğrudan ikiliyi çağırırken:** `engine_editor x.sahne` ile `engine_editor --scene x.sahne`
+aynıdır (dosya yöneticisinden çift tıklama ilk biçimi kullanır).
+
+### Yapay zekâ ile kullanmak
+
+Depo kökündeki `.mcp.json` bir MCP sunucusu tanıtır (`tools/mcp_sunucu.py`): yapay zekâ istemcisi
+editörü penceresiz açar, varlıkları **adıyla** okur ve değiştirir, ekran görüntüsüyle doğrular ve
+kaydeder. Aynı komutlar `tools/arayuz.py` ile kabuktan da çalışır. Giriş: `AGENTS.md`, ayrıntı:
+`docs/YAPAY-ZEKA.md`, `.sahne` biçimi: `docs/SAHNE-BICIMI.md`.
 
 ## Test
 

@@ -90,6 +90,8 @@ ENGINE_TEST(console_classify_level_and_tag) {
       {"[engine] GPU: llvmpipe (Vulkan 1.3)", false, app::ConsoleLevel::Bilgi, "motor"},
       {"sahne editor.sahne: 14. satir bilinmeyen anahtar", true, app::ConsoleLevel::Uyari, "sahne"},
       {"[engine_editor] HATA: golge atlasi yaratilamadi", false, app::ConsoleLevel::Hata, "editor"},
+      {"KAYDEDILEMEDI: dosya yazilamadi: /yok/x.sahne", false, app::ConsoleLevel::Hata, "motor"},
+      {"DERLENEMEDI: yol \xC3\xA7ok uzun", false, app::ConsoleLevel::Hata, "motor"},
       {"[engine_editor] UYARI: bloom kapali", false, app::ConsoleLevel::Uyari, "editor"},
   };
   uint32_t ok_level = 0, ok_tag = 0;

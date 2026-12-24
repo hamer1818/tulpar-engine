@@ -98,6 +98,9 @@ struct GameRun {
 // oldurulur — Durdur hicbir kosulda "hicbir sey olmadi"ya donusmesin.
 constexpr uint64_t kGameStopGraceNs = 3000000000ull;
 
+// "1": gomulu oyunu surucuyle bir OYUNCU oynuyor; cocuga TULPAR_ENGINE_HEADLESS verilmez (otopilot kapali), ses NULL.
+constexpr const char *kGomuluOyuncuEnv = "TULPAR_GOMULU_OYUNCU";
+
 // Baslat: `compiler game_rel`, calisma dizini tulpar_root, ciktisi log_path'e.
 // ext_dir (null olabilir): cocuga TULPAR_EXT_PATH=<ext_dir>[:<onceki>] verilir.
 bool game_run_start(GameRun &r, const char *compiler, const char *ext_dir, const char *tulpar_root, const char *game_rel,

@@ -3,7 +3,7 @@
 
 Bu sayfa motorun **bütün özelliklerinin** aranabilir haritasıdır: bir şey nerede, hangi köprü fonksiyonu, hangi editör komutu, hangi test, hangi belge. Kaynaktan üretilir (eskirse `tools/ozellik_haritasi.py --denetle` kırmızı döner). Hızlı arama: `python3 tools/ozellik_haritasi.py --ara <kelime>` ya da bu dosyada grep.
 
-**Sayılar:** köprü 470 fonksiyon · 963 `ENGINE_TEST` · ~32 editör komutu.
+**Sayılar:** köprü 470 fonksiyon · 970 `ENGINE_TEST` · ~32 editör komutu.
 
 ## 0. Zihin haritası (üst düzey)
 
@@ -364,7 +364,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `content/wind.cpp` — 
 - `content/wind.hpp` — Prosedurel ruzgar alani (500 madde listesi #472 "Wind
 
-### app — L6 (81 dosya, 40708 satır)
+### app — L6 (83 dosya, 41849 satır)
 
 - `app/android_main.cpp` — Android NativeActivity host (native_app_glue). Iki kip, sistem
 - `app/baslatici_win.cpp` — Windows baslaticisi "Tulpar Editor.exe" (docs/EDITOR-UYGULAMA-PLANI.md U7b).
@@ -374,6 +374,8 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `app/demo_scene.cpp` — 
 - `app/demo_scene.hpp` — Faz 2 entegre sahnesi, pencereli/headless demo icin: navmesh
 - `app/editor.cpp` — engine_editor — masaustu editor (GLFW dlopen pencere) ya da headless.
+- `app/editor_ajan.cpp` — Ajan sahne komutlarinin saf parcalari (editor_ajan.hpp, docs/YAPAY-ZEKA.md).
+- `app/editor_ajan.hpp` — Ajan sahne komutlarinin SAF parcalari (docs/YAPAY-ZEKA.md, app/editor_surucu.hpp).
 - `app/editor_animator_grafik.cpp` — 
 - `app/editor_animator_grafik.hpp` — Animatör DURUM GRAFİĞİ (A3 kalan, docs/MODEL-ANIMASYON-PLANI.md): Kod panelinde .animator açıkken metnin üstü…
 - `app/editor_animator_metin.cpp` — 
@@ -462,8 +464,9 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `bridge/tulpar_kopru.cpp` — TulparLang yerel eklenti yapistiricisi (bkz. tulpar_kopru.h).
 - `bridge/tulpar_kopru.h` — TulparLang yerel eklenti yapistiricisi (K303, 2026-10-02).
 
-### tools — L7 (77 dosya, 18157 satır)
+### tools — L7 (79 dosya, 19026 satır)
 
+- `tools/ajan_kapi.py` — Yapay zeka denetim kapisi (docs/YAPAY-ZEKA.md): canli oturum + sahne komutlari + MCP sunucusu, uctan uca.
 - `tools/android_adb_hazir.sh` — Tulpar Engine — adb cihazi HAZIR mi? (tools/android_*.sh kaynak olarak okur: `. android_adb_hazir.sh`)
 - `tools/android_google.py` — Tulpar Engine — Android yerli "Google ile giris" paketi (KOPRU §16) + motorun Java bilesenleri.
 - `tools/android_iki_oturum.sh` — Android: AYNI SURECTE ikinci (ve N.) motor oturumu (Tuzaklar 8ct).
@@ -473,7 +476,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `tools/android_kiti_paketle.sh` — Android kiti paketleyici: tulpar-engine-android-kit.tar.gz (surum varligi, A7, 2026-12-12).
 - `tools/android_run.sh` — Tulpar Engine — telefonda kosum (adb). NDK ile derler, NativeActivity APK'sini
 - `tools/android_yasam_dongusu.sh` — Android yasam dongusu kapisi (Geri bildirim #18, #8, #9, #17). Fiziksel cihazda / emulatorde.
-- `tools/arayuz.py` — Arayuz surucusu istemcisi (docs/ARAYUZ-SURUCUSU.md): penceresiz editoru CANLI surer.
+- `tools/arayuz.py` — Arayuz surucusu istemcisi (docs/ARAYUZ-SURUCUSU.md, docs/YAPAY-ZEKA.md): penceresiz editoru CANLI surer.
 - `tools/arayuz_kapi.sh` — Arayuz surucusu kapisi (docs/ARAYUZ-SURUCUSU.md): penceresiz editor tests/arayuz/temel.txt
 - `tools/arayuz_tara.py` — Arayuz taramasi (docs/ARAYUZ-SURUCUSU.md): Sahne > "+" menusundeki HER varlik turunu ekler ve
 - `tools/build_bridge_android.sh` — Tulpar Engine koprusunun Android arsivleri. Motor TulparLang'e bir YEREL
@@ -505,6 +508,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `tools/make_test_insansi.py` — A6 yeniden hedefleme test karakteri (2026-11-16): 21 eklemli insansi iskelet, gomulu .gltf.
 - `tools/make_test_karakter.py` — Ölçüm varlığı üretici: N eklemli, ~T üçgenli İSKELETLİ "karakter" (zincir silindir) -> <çıktı>.gltf
 - `tools/make_test_morph.py` — tests/assets/morph_kup.gltf: A5 (morph target) test varligi. 8 koseli kup (kenar 1, merkez orijin), 2 hedef:
+- `tools/mcp_sunucu.py` — Tulpar Engine MCP sunucusu (docs/YAPAY-ZEKA.md): yapay zeka istemcileri editoru ARACLARLA surer.
 - `tools/ozellik_haritasi.py` — Motor ÖZELLİK HARİTASI üretici (docs/OZELLIK-HARITASI.md).
 - `tools/package.sh` — Tulpar Engine — dagitim paketi. CI de insan da AYNI kodu kosar: paketleme
 - `tools/paket_denetle.sh` — Paket yerlesimi + (Windows'ta) MinGW DLL kapisi.
@@ -1125,6 +1129,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 ### Editör dosyaları
 
 - `app/editor.cpp` — engine_editor — masaustu editor (GLFW dlopen pencere) ya da headless.
+- `app/editor_ajan.cpp` — Ajan sahne komutlarinin saf parcalari (editor_ajan.hpp, docs/YAPAY-ZEKA.md).
 - `app/editor_animator_grafik.cpp` — 
 - `app/editor_animator_metin.cpp` — 
 - `app/editor_app.cpp` — if defined(_WIN32)
@@ -1161,7 +1166,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 
 ## 4. Testler ve kapılar
 
-`./yapi/engine_tests [alt dize]` — adın ALT DİZE eşleşmesi. Toplam **963** `ENGINE_TEST` (koşan sayı için özet satırı: `M atlandi`'yı oku). Yeni test dosyası `CMakeLists.txt` `ENGINE_TEST_SOURCES`'a ELLE eklenir.
+`./yapi/engine_tests [alt dize]` — adın ALT DİZE eşleşmesi. Toplam **970** `ENGINE_TEST` (koşan sayı için özet satırı: `M atlandi`'yı oku). Yeni test dosyası `CMakeLists.txt` `ENGINE_TEST_SOURCES`'a ELLE eklenir.
 
 ### Ad önekine göre (öne göre süz: `engine_tests <önek>`)
 
@@ -1198,6 +1203,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `prefab` — 7
 - `shaping` — 7
 - `timer` — 7
+- `ajan` — 6
 - `anim` — 6
 - `engine` — 6
 - `fbx` — 6
@@ -1235,6 +1241,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `reflect` — 4
 - `rollback` — 4
 - `sph` — 4
+- `surucu` — 4
 - `voxel` — 4
 - `wind` — 4
 - `crash` — 3
@@ -1251,7 +1258,6 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `lockstep` — 3
 - `profiler` — 3
 - `splat` — 3
-- `surucu` — 3
 - `vk` — 3
 - `alloc` — 2
 - `build` — 2
@@ -1328,6 +1334,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `tests/test_ebr.cpp` — 1 test
 - `tests/test_ecs_snapshot.cpp` — 2 test
 - `tests/test_editor.cpp` — 21 test
+- `tests/test_editor_ajan.cpp` — 6 test
 - `tests/test_editor_animator_grafik.cpp` — 2 test
 - `tests/test_editor_animator_metin.cpp` — 9 test
 - `tests/test_editor_betik.cpp` — 21 test
@@ -1344,7 +1351,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `tests/test_editor_overlay.cpp` — 12 test
 - `tests/test_editor_props.cpp` — 12 test
 - `tests/test_editor_sculpt.cpp` — 2 test
-- `tests/test_editor_surucu.cpp` — 3 test
+- `tests/test_editor_surucu.cpp` — 4 test
 - `tests/test_editor_textures.cpp` — 2 test
 - `tests/test_editor_update.cpp` — 9 test
 - `tests/test_editor_ux.cpp` — 6 test
@@ -1431,6 +1438,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 
 ## 5. Araçlar ve kapılar (`tools/`)
 
+- `tools/ajan_kapi.py` — Yapay zeka denetim kapisi (docs/YAPAY-ZEKA.md): canli oturum + sahne komutlari + MCP sunucusu, uctan uca.
 - `tools/android_adb_hazir.sh` — Tulpar Engine — adb cihazi HAZIR mi? (tools/android_*.sh kaynak olarak okur: `. android_adb_hazir.sh`)
 - `tools/android_google.py` — Tulpar Engine — Android yerli "Google ile giris" paketi (KOPRU §16) + motorun Java bilesenleri.
 - `tools/android_iki_oturum.sh` — Android: AYNI SURECTE ikinci (ve N.) motor oturumu (Tuzaklar 8ct).
@@ -1440,7 +1448,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `tools/android_kiti_paketle.sh` — Android kiti paketleyici: tulpar-engine-android-kit.tar.gz (surum varligi, A7, 2026-12-12).
 - `tools/android_run.sh` — Tulpar Engine — telefonda kosum (adb). NDK ile derler, NativeActivity APK'sini
 - `tools/android_yasam_dongusu.sh` — Android yasam dongusu kapisi (Geri bildirim #18, #8, #9, #17). Fiziksel cihazda / emulatorde.
-- `tools/arayuz.py` — Arayuz surucusu istemcisi (docs/ARAYUZ-SURUCUSU.md): penceresiz editoru CANLI surer.
+- `tools/arayuz.py` — Arayuz surucusu istemcisi (docs/ARAYUZ-SURUCUSU.md, docs/YAPAY-ZEKA.md): penceresiz editoru CANLI surer.
 - `tools/arayuz_kapi.sh` — Arayuz surucusu kapisi (docs/ARAYUZ-SURUCUSU.md): penceresiz editor tests/arayuz/temel.txt
 - `tools/arayuz_tara.py` — Arayuz taramasi (docs/ARAYUZ-SURUCUSU.md): Sahne > "+" menusundeki HER varlik turunu ekler ve
 - `tools/build_bridge_android.sh` — Tulpar Engine koprusunun Android arsivleri. Motor TulparLang'e bir YEREL
@@ -1471,6 +1479,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `tools/make_test_insansi.py` — A6 yeniden hedefleme test karakteri (2026-11-16): 21 eklemli insansi iskelet, gomulu .gltf.
 - `tools/make_test_karakter.py` — Ölçüm varlığı üretici: N eklemli, ~T üçgenli İSKELETLİ "karakter" (zincir silindir) -> <çıktı>.gltf
 - `tools/make_test_morph.py` — tests/assets/morph_kup.gltf: A5 (morph target) test varligi. 8 koseli kup (kenar 1, merkez orijin), 2 hedef:
+- `tools/mcp_sunucu.py` — Tulpar Engine MCP sunucusu (docs/YAPAY-ZEKA.md): yapay zeka istemcileri editoru ARACLARLA surer.
 - `tools/ozellik_haritasi.py` — Motor ÖZELLİK HARİTASI üretici (docs/OZELLIK-HARITASI.md).
 - `tools/package.sh` — Tulpar Engine — dagitim paketi. CI de insan da AYNI kodu kosar: paketleme
 - `tools/paket_denetle.sh` — Paket yerlesimi + (Windows'ta) MinGW DLL kapisi.
@@ -1540,11 +1549,13 @@ Kurulum/paketleme: `tools/kurulum/*` (AppImage, Inno Setup), ortak oyun kiti: `t
 - `docs/OYUN_GERI_BILDIRIM.md` — Oyun geri bildirimi — "Küpler ile Kürelerin Savaşı"
 - `docs/PARTIKUL_VE_VFX_MIMARISI.md` — TULPARENGINE — PARTİKÜL VE VFX SİSTEMİ MİMARİSİ
 - `docs/PLAN.md` — Tulpar Engine — Mimari ve Teknoloji Planı
+- `docs/SAHNE-BICIMI.md` — `.sahne` biçimi — başvuru
 - `docs/SIS_VE_HACIMSEL_ATMOSFER_MIMARISI.md` — TULPARENGINE — SİS, HACİMSEL ATMOSFER VE SIFIR MALİYETLİ MOBİL SİS MİMARİSİ
 - `docs/TULPAR_TAM_DOKUMAN_KONTROL.md` — TULPAR_TAM_DOKUMAN.md Kontrolü — Görev Listesi + Düzeltmeler (2026-09-15)
 - `docs/TUZAKLAR.md` — Tuzaklar — Tulpar Engine
 - `docs/USTA-PLAN-BOSLUK.md` — Usta Plan — boşluk taraması
 - `docs/VIZYON.md` — Tulpar Engine — Vizyon: AAA Seviye Mobil Motor (2026 durumuna göre)
+- `docs/YAPAY-ZEKA.md` — Yapay zekâ ile editörü sürmek
 - `docs/YAPILACAKLAR.md` — Yapılacaklar — tek liste
 
 ## 7. Tuzaklar dizini (`docs/TUZAKLAR.md`)
@@ -1717,6 +1728,7 @@ Kaynak yorumları buraya "Tuzaklar 8l" diye atıf yapar. Bir şey kırıldığı
 - **8fh** — Döndürülmüş dörtgen, eksen hizalı kutu varsayımıyla sıralanıyordu (önlendi)
 - **8fi** — Sürücü güncellenince PSO önbellek kapısı "yüklenmedi" diye kırmızıya döndü (önlendi)
 - **8fj** — Kurulum sırasında gelen pencere olayı atılıyordu — oyun arada bir boş ekranla açılıyordu
+- **8fk** — Editör sürücüsü anlamadığını "tamam" diye geçiyordu — yapay zekâ başarısız işi başarılı sanıyordu
 
 ## 8. Ortam değişkenleri (`TULPAR_*`)
 
@@ -1755,7 +1767,7 @@ Hangi dizinde geçtiği yanında; anlamı için ilgili dosyada/`CLAUDE.md`'de ar
 - `TULPAR_ENGINE_ASSETS` — app, bridge, tests, tools
 - `TULPAR_ENGINE_AUDIO` — app
 - `TULPAR_ENGINE_AUDIO_F32` — bridge
-- `TULPAR_ENGINE_AUDIO_NULL` — bridge, tests, tools
+- `TULPAR_ENGINE_AUDIO_NULL` — app, bridge, tests, tools
 - `TULPAR_ENGINE_AYNA_SARIM_ESKI` — bridge, tests
 - `TULPAR_ENGINE_BLOOM` — bridge
 - `TULPAR_ENGINE_DEGERLENDIRME_SAHTE` — bridge, tests
@@ -1791,6 +1803,7 @@ Hangi dizinde geçtiği yanında; anlamı için ilgili dosyada/`CLAUDE.md`'de ar
 - `TULPAR_EXT_DIR` — tools
 - `TULPAR_EXT_PATH` — app, bridge, tests, tools
 - `TULPAR_GIZMO_SONDA` — app
+- `TULPAR_GOMULU_OYUNCU` — app, tools
 - `TULPAR_GUNCELLEME` — app
 - `TULPAR_GUNCELLEME_DIZIN` — app, tests
 - `TULPAR_GUNCELLEME_INDIRME` — app
