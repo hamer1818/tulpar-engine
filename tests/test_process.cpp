@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "platform/fs_ops.hpp"
 #include "platform/paths.hpp"
 #include "platform/process.hpp"
 #include "platform/thread.hpp"
@@ -482,4 +483,23 @@ ENGINE_TEST(process_kill_takes_the_whole_tree) {
   CHECK(once);
   CHECK(oldu);
   if (!oldu && torun > 0) kill_pid(torun); // basarisizlikta sizinti birakma
+}
+
+// Tuzaklar 8fn: ayni yol iki kapidan gecer — fopen (dar CRT) ve fs_* (UTF-8 -> W-API). ASCII'de ikisi hep ayni; fark ancak
+// ANSI sayfasinda baska yazilan (c-cedilla) ya da hic yazilamayan (yumusak g, 1252) harfle gorunur.
+ENGINE_TEST(yollar_dar_ve_genis_api_ayni_dosyayi_gorur) {
+  char kok[512], p[700], a[1024], b[1024];
+  CHECK(test::tmp_mkdir(kok, sizeof kok, "yol-\xC3\x87" "a\xC4\x9F" "r\xC4\xB1"));
+  CHECK(platform::fs_kind(kok) == platform::FsKind::Dir);
+  std::snprintf(p, sizeof p, "%s/\xC5\x9F" "ekil.txt", kok);
+  std::FILE *f = std::fopen(p, "wb");
+  CHECK(f != nullptr);
+  if (f) { std::fputs("x", f); std::fclose(f); }
+  CHECK(platform::fs_kind(p) == platform::FsKind::File);
+  CHECK(platform::asset_path_in(a, sizeof a, "\xC5\x9F" "ekil.txt", kok));
+  CHECK(platform::exe_dir(a, sizeof a) > 0 && platform::fs_exe_dir_utf8(b, sizeof b) > 0);
+  for (char *c = a; *c; c++) if (*c == '\\') *c = '/';
+  for (char *c = b; *c; c++) if (*c == '\\') *c = '/';
+  CHECK(std::strcmp(a, b) == 0);
+  CHECK(platform::fs_remove_tree(kok));
 }

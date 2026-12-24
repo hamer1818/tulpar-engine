@@ -331,20 +331,9 @@ ENGINE_TEST(editor_update_restart_argv_keeps_args) {
   // farki OLCEMEZ; olcum icin kod sayfasinda ayrisan bir harf (c-cedilla).
   char u8[64];
   CHECK(app::update_arg_to_utf8("duz/yol.sahne", u8, sizeof u8) && !std::strcmp(u8, "duz/yol.sahne"));
-#if defined(_WIN32)
-  const uint32_t acp = app::update_acp();
-  if (acp == 1252 || acp == 1254) { // ikisinde de 0xE7 = U+00E7
-    CHECK(app::update_arg_to_utf8("sahne_\xE7" "a.sahne", u8, sizeof u8) && !std::strcmp(u8, "sahne_\xC3\xA7" "a.sahne"));
-    std::printf("    [bilgi] ACP %u: 0xE7 -> UTF-8 C3 A7\n", acp);
-  } else {
-    char why[96];
-    std::snprintf(why, sizeof why, "ACP %u'da 0xE7 c-cedilla degil — argv cevirme kapisi olculemedi", acp);
-    skip(why);
-  }
-#else
+  // Windows'ta da 65001: tools/kurulum/windows_utf8.manifest (Tuzaklar 8fn). Manifest dusurse BURASI kirmizi verir.
   CHECK(app::update_acp() == 65001);
-  CHECK(app::update_arg_to_utf8("sahne_\xC3\xA7" "a.sahne", u8, sizeof u8) && !std::strcmp(u8, "sahne_\xC3\xA7" "a.sahne")); // POSIX: bayt aynen
-#endif
+  CHECK(app::update_arg_to_utf8("sahne_\xC3\xA7" "a.sahne", u8, sizeof u8) && !std::strcmp(u8, "sahne_\xC3\xA7" "a.sahne"));
   CHECK(!app::update_arg_to_utf8("uzun-bir-arguman", u8, 4)); // sigmayan KIRPILMAZ
 }
 

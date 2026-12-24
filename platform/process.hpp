@@ -84,4 +84,10 @@ size_t process_quote_windows(const char *const *argv, char *out, size_t cap);
 // `out`a. Kod editorunu secerken "code" yoksa sonrakine gecmek icin.
 bool process_find_in_path(const char *name, char *out, size_t cap);
 
+// Windows: `exe` UTF-8 kod sayfasi manifesti tasiyor mu (Tuzaklar 8fn)? Tasimayan bir surec ASCII disi yollari ANSI sayfasinda
+// gorur ve bozar. Okunamayan ikili hakkinda iddia yok: true. Diger platformlarda hep true.
+bool process_exe_utf8(const char *exe);
+// Windows: yol SISTEMIN ANSI sayfasinda kayipsiz yazilabiliyor mu (yumusak g 1254'te var, 1252'de yok)? Digerlerinde true.
+bool process_yol_ansi(const char *yol);
+
 } // namespace tulpar::engine::platform

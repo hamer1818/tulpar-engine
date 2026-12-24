@@ -22,6 +22,7 @@
 #include "core/memory/arena.hpp"
 #include "platform/fs_ops.hpp"
 #include "platform/paths.hpp"
+#include "platform/process.hpp"
 #include "platform/thread.hpp"
 #include "tests/test.hpp"
 
@@ -257,6 +258,23 @@ ENGINE_TEST(editor_game_run_streams_every_line_and_the_exit_code) {
   // Bitti durumunda poll artik bir sey yapmaz (tekrar bildirim yok).
   const uint32_t n0 = s.n;
   CHECK(app::game_run_poll(r, topla, &s) == app::GameRunState::Finished && s.n == n0);
+}
+
+// Tuzaklar 8fn: manifestsiz derleyici Turkce yolda duser; editor bunu derleyicinin cokmesinden ONCE soyler.
+ENGINE_TEST(editor_game_turkce_yolda_manifestsiz_derleyici_soylenir) {
+  char exe[1100], err[700];
+  if (!self_exe(exe, sizeof exe)) { test::skip("engine_tests'in kendi yolu bulunamadi (exe_dir)"); return; }
+  const char *turkce = "C:/Users/\xC3\x87" "a\xC4\x9F" "r\xC4\xB1/tulpar-ext";
+  CHECK(!app::game_yol_engeli(exe, turkce, ".", err, sizeof err)); // bizim ikililer UTF-8 konusur
+#if defined(_WIN32)
+  const char *cmd = std::getenv("COMSPEC"); // manifestinde activeCodePage yok
+  CHECK(cmd && !platform::process_exe_utf8(cmd));
+  CHECK(app::game_yol_engeli(cmd, turkce, ".", err, sizeof err) && std::strstr(err, turkce));
+  CHECK(!app::game_yol_engeli(cmd, "C:/motor/tulpar-ext", "C:/oyun", err, sizeof err)); // KONTROL: ASCII yol engellenmez
+  static app::GameRun r;
+  r = app::GameRun{};
+  CHECK(!app::game_run_start(r, cmd, turkce, ".", "oyun.tpr", nullptr, err, sizeof err) && std::strstr(err, turkce));
+#endif
 }
 
 ENGINE_TEST(editor_game_stop_ends_a_running_game) {

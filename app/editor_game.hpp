@@ -101,6 +101,10 @@ constexpr uint64_t kGameStopGraceNs = 3000000000ull;
 // "1": gomulu oyunu surucuyle bir OYUNCU oynuyor; cocuga TULPAR_ENGINE_HEADLESS verilmez (otopilot kapali), ses NULL.
 constexpr const char *kGomuluOyuncuEnv = "TULPAR_GOMULU_OYUNCU";
 
+// Windows: UTF-8 manifesti tasimayan bir tulpar, eklenti yolunda ASCII disi harf (ya da projede sistem sayfasinda yazilamayan
+// harf) varsa derleyemez. true: engel var, `err` ne yapilacagini soyler. Baslatma ve derleyici bulma bunu kendileri sorar.
+bool game_yol_engeli(const char *compiler, const char *ext_dir, const char *proje, char *err, uint32_t err_cap);
+
 // Baslat: `compiler game_rel`, calisma dizini tulpar_root, ciktisi log_path'e.
 // ext_dir (null olabilir): cocuga TULPAR_EXT_PATH=<ext_dir>[:<onceki>] verilir.
 bool game_run_start(GameRun &r, const char *compiler, const char *ext_dir, const char *tulpar_root, const char *game_rel,

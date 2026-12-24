@@ -36,6 +36,8 @@ def araclar():
 
 
 def main():
+    for a in (sys.stdout, sys.stderr):   # Windows: yoldaki Turkce harf cp1252'de yazilamaz
+        a.reconfigure(encoding="utf-8", errors="replace")
     t = araclar()
     sys.dont_write_bytecode = True       # motorun kurulu dizinine dosya birakma
     os.environ["TULPAR_PROJE"] = PROJE

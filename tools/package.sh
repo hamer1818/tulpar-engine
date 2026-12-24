@@ -687,10 +687,13 @@ yz_dosyalari() {
 # (tools/ajan_kapi.py --proje; Vulkan yoksa duzenleme bolumu GORUNUR atlanir). Pozitif kontrolu: araclari
 # silinmis paket kopyasina bagli proje DUSMELI.
 fabrika_sinamasi() {
-  local cikti="$1" gun ed rc
-  cikti="$(cd "$cikti" && pwd)"
+  local cikti="$1" kokgun gun ed rc
+  kokgun="$(mktemp -d 2>/dev/null || mktemp -d -t tulpar_fabrika)"
+  # Paket de proje de Turkce harfli ve bosluklu bir dizinde: C:\Users\Çağrı Işık (Tuzaklar 8fn). ğ/ı/ş 1252'de YOK,
+  # yani Ingilizce Windows kosucusunda ANSI yoldan gecen her sey burada duser.
+  gun="$kokgun/Çağrı Işık"; mkdir -p "$gun"
+  cp -R "$cikti" "$gun/paket"; cikti="$gun/paket"
   ed="$cikti/engine_editor"; [ -f "$ed.exe" ] && ed="$ed.exe"
-  gun="$(mktemp -d 2>/dev/null || mktemp -d -t tulpar_fabrika)"
   uret() {  # uret <editor> <hedef> <log>
     ( cd "$gun" && TULPAR_ENGINE_KAYNAKSIZ=1 "$1" --yeni-oyun "$2" --kimlik paket_oyun --onek PKO \
         --tr "Paket Oyunu" --en "Package Game" ) > "$3" 2>&1
@@ -698,11 +701,11 @@ fabrika_sinamasi() {
   rc=0; uret "$ed" "$gun/oyun" "$gun/uret.log" || rc=$?
   if [ "$rc" -ne 0 ] || [ ! -s "$gun/oyun/oyun.tpr" ] || [ ! -s "$gun/oyun/assets/arena.sahne" ]; then
     echo "  FABRIKA kurulu duzende Yeni oyun DUSTU (cikis $rc):"; tail -3 "$gun/uret.log" | sed 's/^/      /'
-    rm -rf "$gun"; return 1
+    rm -rf "$kokgun"; return 1
   fi
   if ! TULPAR_ENGINE_DIR="$cikti" bash "$gun/oyun/tools/ortam.sh" > "$gun/ortam.log" 2>&1 || [ ! -s "$gun/oyun/assets/arena.sahneb" ]; then
     echo "  FABRIKA uretilen projenin ortam.sh'i paketle sahne derleyemedi:"; tail -4 "$gun/ortam.log" | sed 's/^/      /'
-    rm -rf "$gun"; return 1
+    rm -rf "$kokgun"; return 1
   fi
   echo "  fabrika kurulu duzende Yeni oyun: $(head -1 "$gun/uret.log" | sed 's/^iskelet: [^ ]* //'); sahne paketin engine_sahnec'iyle derlendi"
   local py; py="$(command -v python3 || command -v python)"
@@ -710,7 +713,7 @@ fabrika_sinamasi() {
   grep -E "KIRMIZI|ATLANDI" "$gun/yz.log" | cut -c1-900 || true
   if [ "$rc" -ne 0 ]; then
     echo "  YAPAY ZEKA uretilen projenin MCP sunucusu paketle calismadi:"; tail -12 "$gun/yz.log" | cut -c1-900 | sed 's/^/      /'
-    rm -rf "$gun"; return 1
+    rm -rf "$kokgun"; return 1
   fi
   echo "  yapay zeka: oyun projesinin MCP sunucusu paketin araclariyla kostu ($(grep -c '^  tamam' "$gun/yz.log") olcum)"
   # Pozitif kontrol: sablonsuz kopya.
@@ -721,7 +724,7 @@ fabrika_sinamasi() {
   if TULPAR_ENGINE_DIR="$gun/bozuk_paket" "$py" "$gun/aracsiz_oyun/tools/yapay_zeka.py" durum > "$gun/yz_bozuk.log" 2>&1 || \
      ! grep -q "guncelleyin" "$gun/yz_bozuk.log"; then
     echo "  YAPAY ZEKA pozitif kontrol: araclari silinmis paketle baslatici dusmedi:"; tail -3 "$gun/yz_bozuk.log" | sed 's/^/      /'
-    rm -rf "$gun"; return 1
+    rm -rf "$kokgun"; return 1
   fi
   echo "  pozitif kontrol: araclari silinmis kopyayla baslatici reddetti"
   rm -f "$gun/bozuk_paket/tulpar/sablonlar/arena/oyun.tpr"
@@ -732,9 +735,9 @@ fabrika_sinamasi() {
   else
     echo "  FABRIKA pozitif kontrol: sablonsuz kopya cikis $rc — kapi paketin sablonunu olcmuyor (kaynak agacina mi sizdi?)"
     tail -3 "$gun/bozuk.log" | sed 's/^/      /'
-    rm -rf "$gun"; return 1
+    rm -rf "$kokgun"; return 1
   fi
-  rm -rf "$gun"
+  rm -rf "$kokgun"
   return 0
 }
 
@@ -1218,6 +1221,11 @@ denetle() {
 
   # Windows paketi: DLL'siz .exe hic acilmaz.
   if ls "$cikti"/*.exe >/dev/null 2>&1; then
+    # UTF-8 kod sayfasi manifesti her ikilide (Tuzaklar 8fn): yoksa C:\Users\Çağrı altinda yollar bozulur.
+    local ik
+    for ik in "${IKILILER[@]}"; do
+      if grep -qa "activeCodePage" "$cikti/$ik.exe"; then say=$((say + 1)); else echo "  EKSIK   $ik.exe icinde UTF-8 manifesti"; eksik=$((eksik + 1)); fi
+    done
     if ls "$cikti"/*.dll >/dev/null 2>&1; then
       echo "  var     *.dll ($(ls "$cikti"/*.dll | wc -l | tr -d ' ') adet)"
     else

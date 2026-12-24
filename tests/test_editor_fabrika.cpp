@@ -56,7 +56,7 @@ ENGINE_TEST(fabrika_dogrulama_insan_diliyle_reddeder) {
 ENGINE_TEST(fabrika_uretir_dolu_dizine_yazmaz) {
   char kok[512], hedef[600], p[700];
   static char buf[64 * 1024];
-  CHECK(test::tmp_mkdir(kok, sizeof kok, "fabrika"));
+  CHECK(test::tmp_mkdir(kok, sizeof kok, "fabrika-Çağrı Işık"));   // kullanici adi: ASCII fikstur kodlama farkini olcemez (8cl, 8fn)
   std::snprintf(hedef, sizeof hedef, "%s/ilk_oyun", kok);
   FabrikaIstek r;
   r.dizin = hedef; r.kimlik = "ilk_oyun"; r.onek = "ILK"; r.tr = "İlk Oyun"; r.en = "First Game";

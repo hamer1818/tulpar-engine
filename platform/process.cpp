@@ -234,6 +234,32 @@ bool process_kill(Process &p) {
   if (p.job && TerminateJobObject((HANDLE)p.job, 1)) return true;
   return TerminateProcess((HANDLE)p.handle, 1) != 0;
 }
+bool process_exe_utf8(const char *exe) {
+  static wchar_t w[1024];
+  if (!exe || !widen(exe, w, 1024)) return true;
+  HMODULE m = LoadLibraryExW(w, nullptr, LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE);
+  if (!m) return true;
+  bool var = false;
+  if (HRSRC r = FindResourceW(m, MAKEINTRESOURCEW(1), MAKEINTRESOURCEW(24))) { // RT_MANIFEST
+    const DWORD n = SizeofResource(m, r);
+    HGLOBAL h = LoadResource(m, r);
+    const char *b = h ? (const char *)LockResource(h) : nullptr;
+    static const char kIgne[] = "activeCodePage";
+    for (DWORD i = 0; b && i + sizeof kIgne - 1 <= n && !var; i++) var = std::memcmp(b + i, kIgne, sizeof kIgne - 1) == 0;
+  }
+  FreeLibrary(m);
+  return var;
+}
+bool process_yol_ansi(const char *yol) {
+  static wchar_t w[1024];
+  if (!yol || !widen(yol, w, 1024)) return true;
+  DWORD acp = 0; // GetACP() degil: o BU surecin sayfasi (manifestle hep 65001)
+  if (!GetLocaleInfoW(LOCALE_SYSTEM_DEFAULT, LOCALE_IDEFAULTANSICODEPAGE | LOCALE_RETURN_NUMBER, (LPWSTR)&acp, sizeof acp / sizeof(wchar_t))) return true;
+  if (acp == 0 || acp == CP_UTF8) return true;
+  BOOL kayip = FALSE;
+  static char b[4096];
+  return WideCharToMultiByte(acp, WC_NO_BEST_FIT_CHARS, w, -1, b, sizeof b, nullptr, &kayip) > 0 && !kayip;
+}
 bool process_find_in_path(const char *name, char *out, size_t cap) {
   static wchar_t wn[1024], buf[1024];
   if (!name || !*name || !out || cap == 0 || !widen(name, wn, 1024)) return false;
@@ -435,6 +461,8 @@ bool process_kill(Process &p) {
   if (::kill(-(pid_t)p.handle, SIGTERM) == 0) return true;
   return ::kill((pid_t)p.handle, SIGTERM) == 0;
 }
+bool process_exe_utf8(const char *) { return true; }
+bool process_yol_ansi(const char *) { return true; }
 bool process_find_in_path(const char *name, char *out, size_t cap) {
   if (!name || !*name || !out || cap == 0) return false;
   auto calisir = [](const char *f) {
