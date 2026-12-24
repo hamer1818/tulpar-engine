@@ -323,8 +323,8 @@
 - [x] **E16** Yapay zekâ araçları sürüm paketinde ve AppImage'da; yeni oyun projesi `AGENTS.md`, `.mcp.json` ve
   `tools/yapay_zeka.py` ile gelir, `.motor` üretimde bağlanır. **2026-12-24** (`tools/package.sh`, `tools/ajan_kapi.py --proje`).
   *Kaynak:* kullanıcı isteği
-- [ ] **E17** Windows'ta Türkçe karakterli yol: motorun bütün ikilileri UTF-8 konuşur, paket kapısı ölçer. **Kalan:** `tulpar.exe`'ye
-  aynı `activeCodePage` manifesti (TulparLang deposu); o gelene kadar böyle bir yolda F5 derleyemez, editör nedenini söyler (TUZAKLAR 8fn).
+- [x] **E17** Windows'ta Türkçe karakterli yol: motorun bütün ikilileri UTF-8 konuşur, TulparLang v3.49.2 orada derler; F5 dahil paket
+  kapısında, `Çağrı Işık` altında ölçülür. **2026-12-24** (TUZAKLAR 8fn). *Kaynak:* kullanıcı isteği
 
 ## İ — İçerik hattı
 

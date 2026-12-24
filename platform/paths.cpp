@@ -111,7 +111,7 @@ bool asset_path_in(char *buf, size_t n, const char *relative, const char *source
   else std::snprintf(buf, n, "%s", relative);
   if (path_exists(buf)) return true;
 #if defined(_WIN32)
-  // Oyun ikilileri tulpar'la linklenir, UTF-8 manifestimizi TASIMAZ: calisma dizini sistemin ANSI sayfasinda yazilamazsa
+  // Oyun ikilileri tulpar'la linklenir; v3.49.2'den ESKI tulpar onlara UTF-8 manifesti koymaz: calisma dizini sistemin ANSI sayfasinda yazilamazsa
   // (Ingilizce Windows'ta C:\\Users\\Cagri, yumusak g ile) mutlak yol bozulur ama GORELI yol calisir (Tuzaklar 8fn).
   if (path_exists(relative)) { std::snprintf(buf, n, "%s", relative); return true; }
 #endif

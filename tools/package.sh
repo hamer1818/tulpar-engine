@@ -710,7 +710,7 @@ fabrika_sinamasi() {
   echo "  fabrika kurulu duzende Yeni oyun: $(head -1 "$gun/uret.log" | sed 's/^iskelet: [^ ]* //'); sahne paketin engine_sahnec'iyle derlendi"
   local py; py="$(command -v python3 || command -v python)"
   rc=0; TULPAR_ENGINE_KAYNAKSIZ=1 "$py" "$kok/tools/ajan_kapi.py" --proje "$gun/oyun" "$cikti" > "$gun/yz.log" 2>&1 || rc=$?
-  grep -E "KIRMIZI|ATLANDI" "$gun/yz.log" | cut -c1-900 || true
+  grep -E "KIRMIZI|ATLANDI|  F5:" "$gun/yz.log" | cut -c1-900 || true   # F5 satiri: olculdugu gunlukten gorulsun
   if [ "$rc" -ne 0 ]; then
     echo "  YAPAY ZEKA uretilen projenin MCP sunucusu paketle calismadi:"; tail -12 "$gun/yz.log" | cut -c1-900 | sed 's/^/      /'
     rm -rf "$kokgun"; return 1
