@@ -171,6 +171,7 @@ bool game_find_compiler(const char *exe_dir, const char *ext_dir, char *out, uin
     return false;
   }
   if (!ext_dir || !*ext_dir) return true;
+  if (game_yol_engeli(out, ext_dir, nullptr, why, why_cap)) return false;   // sonda da duserdi, "eski tulpar" derdik
   int kod = -1;
   if (compiler_takes_extension(out, ext_dir, exe_dir, &kod)) return true;
   char sonda[1100];
@@ -230,11 +231,29 @@ GameFindResult game_find_for_scene(const char *tulpar_root, const char *scene_pa
   return r;
 }
 
+bool game_yol_engeli(const char *compiler, const char *ext_dir, const char *proje, char *err, uint32_t err_cap) {
+  // Olcum (Tuzaklar 8fn): manifestsiz tulpar.exe TULPAR_EXT_PATH'te ASCII disi harfle her Windows'ta, proje yolunda ise harf sistem
+  // sayfasinda yazilamiyorsa duser; soyledigi ("Cannot convert character sequence") kullaniciya bir sey anlatmaz.
+  bool ascii = true;
+  for (const char *c = ext_dir ? ext_dir : ""; *c; c++) if ((unsigned char)*c >= 0x80) ascii = false;
+  if ((ascii && platform::process_yol_ansi(proje)) || platform::process_exe_utf8(compiler)) return false;
+  if (err && err_cap)
+    std::snprintf(err, err_cap,
+                  "bu tulpar s\xC3\xBCr\xC3\xBCm\xC3\xBC T\xC3\xBCrk\xC3\xA7" "e karakterli yolda derleyemiyor: %s. %s C:/Tulpar gibi T\xC3\xBCrk\xC3\xA7" "e "
+                  "karaktersiz bir klas\xC3\xB6re ta\xC5\x9F\xC4\xB1y\xC4\xB1n",
+                  ascii ? proje : ext_dir, ascii ? "Projeyi" : "Tulpar Editor'\xC3\xBC ve projeyi");
+  return true;
+}
+
 namespace {
 bool start_common(GameRun &r, const char *compiler, const char *ext_dir, const char *tulpar_root, const char *game_rel, const char *log_path,
                   uint32_t w, uint32_t h, bool embedded, char *err, uint32_t err_cap) {
   if (r.state == GameRunState::Running) {
     if (err && err_cap) std::snprintf(err, err_cap, "oyun zaten calisiyor: %s", r.game);
+    return false;
+  }
+  if (game_yol_engeli(compiler, ext_dir, tulpar_root, err, err_cap)) {
+    r.state = GameRunState::Failed;
     return false;
   }
   r.chan.close(); // onceki gomulu oynatmanin eslemesi (surec bitti, kanal kaldi)

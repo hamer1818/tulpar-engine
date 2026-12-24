@@ -3,7 +3,7 @@
 
 Bu sayfa motorun **bütün özelliklerinin** aranabilir haritasıdır: bir şey nerede, hangi köprü fonksiyonu, hangi editör komutu, hangi test, hangi belge. Kaynaktan üretilir (eskirse `tools/ozellik_haritasi.py --denetle` kırmızı döner). Hızlı arama: `python3 tools/ozellik_haritasi.py --ara <kelime>` ya da bu dosyada grep.
 
-**Sayılar:** köprü 470 fonksiyon · 971 `ENGINE_TEST` · ~32 editör komutu.
+**Sayılar:** köprü 470 fonksiyon · 972 `ENGINE_TEST` · ~32 editör komutu.
 
 ## 0. Zihin haritası (üst düzey)
 
@@ -66,7 +66,7 @@ mindmap
 
 Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız altındakini `#include` eder (`tools/layer_check.py`).
 
-### platform — L0 (39 dosya, 5045 satır)
+### platform — L0 (39 dosya, 5079 satır)
 
 - `platform/crash.cpp` — PLATFORM NOTU: mingw-w64 `unistd.h`, `fcntl.h`, `dirent.h` ve GCC de
 - `platform/crash.hpp` — crash reporter (plan Faz 0, EK C.1.4). Native motorda sahadan
@@ -364,7 +364,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `content/wind.cpp` — 
 - `content/wind.hpp` — Prosedurel ruzgar alani (500 madde listesi #472 "Wind
 
-### app — L6 (83 dosya, 41893 satır)
+### app — L6 (83 dosya, 41916 satır)
 
 - `app/android_main.cpp` — Android NativeActivity host (native_app_glue). Iki kip, sistem
 - `app/baslatici_win.cpp` — Windows baslaticisi "Tulpar Editor.exe" (docs/EDITOR-UYGULAMA-PLANI.md U7b).
@@ -464,7 +464,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `bridge/tulpar_kopru.cpp` — TulparLang yerel eklenti yapistiricisi (bkz. tulpar_kopru.h).
 - `bridge/tulpar_kopru.h` — TulparLang yerel eklenti yapistiricisi (K303, 2026-10-02).
 
-### tools — L7 (79 dosya, 19251 satır)
+### tools — L7 (79 dosya, 19263 satır)
 
 - `tools/ajan_kapi.py` — Yapay zeka denetim kapisi (docs/YAPAY-ZEKA.md): canli oturum + sahne komutlari + MCP sunucusu, uctan uca.
 - `tools/android_adb_hazir.sh` — Tulpar Engine — adb cihazi HAZIR mi? (tools/android_*.sh kaynak olarak okur: `. android_adb_hazir.sh`)
@@ -1166,11 +1166,11 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 
 ## 4. Testler ve kapılar
 
-`./yapi/engine_tests [alt dize]` — adın ALT DİZE eşleşmesi. Toplam **971** `ENGINE_TEST` (koşan sayı için özet satırı: `M atlandi`'yı oku). Yeni test dosyası `CMakeLists.txt` `ENGINE_TEST_SOURCES`'a ELLE eklenir.
+`./yapi/engine_tests [alt dize]` — adın ALT DİZE eşleşmesi. Toplam **972** `ENGINE_TEST` (koşan sayı için özet satırı: `M atlandi`'yı oku). Yeni test dosyası `CMakeLists.txt` `ENGINE_TEST_SOURCES`'a ELLE eklenir.
 
 ### Ad önekine göre (öne göre süz: `engine_tests <önek>`)
 
-- `editor` — 146
+- `editor` — 147
 - `bridge` — 78
 - `scene` — 61
 - `renderer` — 42
@@ -1345,7 +1345,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `tests/test_editor_dil.cpp` — 4 test
 - `tests/test_editor_fabrika.cpp` — 5 test
 - `tests/test_editor_files.cpp` — 14 test
-- `tests/test_editor_game.cpp` — 7 test
+- `tests/test_editor_game.cpp` — 8 test
 - `tests/test_editor_masaustu.cpp` — 2 test
 - `tests/test_editor_multiedit.cpp` — 9 test
 - `tests/test_editor_onizleme.cpp` — 4 test

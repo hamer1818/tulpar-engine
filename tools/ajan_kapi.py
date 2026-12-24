@@ -271,6 +271,15 @@ def mcp_ac(komut, cwd=None, proje_mi=False):
 def proje_oyna(arac):
     """F5: oyun projede derlenir, baglanir, acilir ve ilk karesini cizer."""
     ok, c = arac("editor_komut", anahtar="oynat.baslat_durdur")
+    if os.name == "nt":
+        with open(shutil.which(DERLEYICI) or DERLEYICI, "rb") as f:
+            utf8 = b"activeCodePage" in f.read()
+        if not utf8:                     # derleyici duzelince bu dal kendiliginden kapanir, F5 ZORUNLU olur (Tuzaklar 8fn)
+            time.sleep(1)
+            m = arac("konsol", duzey="hata")[1]["text"]
+            olc("F5 engeli anlasilir soylenir", "karakterli yolda derleyemiyor" in m, m[-900:])
+            print("  ATLANDI: tulpar.exe UTF-8 manifesti tasimiyor — Turkce karakterli yolda F5 OLCULMEDI (TulparLang)")
+            return
     t0, d = time.monotonic(), {}
     while ok and time.monotonic() - t0 < 150:
         d = json.loads(arac("editor_durum")[1]["text"])
@@ -326,7 +335,8 @@ def proje(kok, motor=None):
     kabuk = [komut[0], os.path.join("tools", "yapay_zeka.py")]
     if motor:
         r = subprocess.run([*kabuk[:1], "-c", "import sys; sys.dont_write_bytecode = True; sys.path.insert(0, 'tools'); import yapay_zeka; print(yapay_zeka.araclar())"],
-                           cwd=kok, capture_output=True, text=True, env={k: v for k, v in os.environ.items() if k != "TULPAR_ENGINE_DIR"})
+                           cwd=kok, capture_output=True, encoding="utf-8",
+                           env={**{k: v for k, v in os.environ.items() if k != "TULPAR_ENGINE_DIR"}, "PYTHONIOENCODING": "utf-8"})
         olc("araclar verilen motordan gelir", os.path.realpath(r.stdout.strip()) == os.path.realpath(os.path.join(motor, "tools")), r.stdout + r.stderr)
         olc("motorun dizinine __pycache__ yazilmaz", not os.path.exists(os.path.join(motor, "tools", "__pycache__")))
     # Pozitif kontrol: motorsuz kopya sessiz kalmaz, ne yapilacagini soyler.
@@ -334,7 +344,7 @@ def proje(kok, motor=None):
     shutil.rmtree(bos, ignore_errors=True)
     os.makedirs(os.path.join(bos, "tools"))
     shutil.copy(os.path.join(kok, "tools", "yapay_zeka.py"), os.path.join(bos, "tools"))
-    r = subprocess.run([*kabuk, "durum"], cwd=bos, capture_output=True, text=True, errors="replace",
+    r = subprocess.run([*kabuk, "durum"], cwd=bos, capture_output=True, encoding="utf-8", errors="replace",
                        env={k: v for k, v in os.environ.items() if k != "TULPAR_ENGINE_DIR"})
     olc("pozitif kontrol: motorsuz proje aciklayan HATA verir", r.returncode != 0 and "ortam.sh" in r.stderr, r.stdout + r.stderr)
 
@@ -397,6 +407,8 @@ def bitis():
 
 
 def main():
+    for a in (sys.stdout, sys.stderr):   # Windows'ta yonlendirilen cikti cp1252: kirmizi satirin ayrintisi kapiyi COKERTIRDI
+        a.reconfigure(encoding="utf-8", errors="replace")
     if PROJE_KIPI:
         proje(*PROJE_KIPI)
         return bitis()

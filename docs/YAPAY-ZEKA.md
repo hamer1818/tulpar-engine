@@ -84,6 +84,8 @@ tuşlardan bağımsız kendi kendine oynar. Ses her iki durumda da hoparlöre gi
 
 ## Sınırlar
 
+- Windows'ta motor ya da proje Türkçe karakterli bir yoldaysa (`C:\Users\Çağrı`) editör ve araçlar çalışır, ama bugünkü `tulpar`
+  derleyicisi orada oyunu derleyemez (F5); motoru ve projeyi `C:\Tulpar` gibi bir klasöre koyun.
 - `ebeveyn` değişince yerel dönüşüm korunur, yani varlık dünyada yer değiştirebilir; gerekirse `konum` da verin.
 - Yazılımla çizimde (GPU yok) oyunun ilk karesi on saniyeyi geçebilir; `oyun_kare_geldi` beklenmelidir.
 - Komutlar sırayla koşar; bir `bekle` sürerken gelen komut bekler.

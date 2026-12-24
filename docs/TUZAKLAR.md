@@ -3227,6 +3227,13 @@ bozuluyor. 131 `fopen` çağrısı olan bir kodda sınırı çağrı çağrı ko
 **Düzeltme:** bütün Windows ikilileri `activeCodePage=UTF-8` manifesti taşır (`tools/kurulum/windows_utf8.manifest`): dar API'ler
 de UTF-8 konuşur, tek kodlama kalır. Windows 10 1903 ve sonrası gerekir; daha eskisinde davranış eskisi gibidir. Oyun
 ikilisini `tulpar` bağlar, manifest taşımaz: `asset_path` orada göreli yolu da dener.
-**Kapı:** paket kapısı paketi, projeyi ve geçici dizini `Çağrı Işık` / `Geçici ğış` altında koşturur (yeni oyun, MCP, F5);
+**Derleyici (açık, E17):** `tulpar.exe` aynı hastalığı taşıyor. Wine'da v0.37.4 eklentisiyle: `TULPAR_EXT_PATH` Türkçe harfliyse
+1254'te de 1252'de de düşüyor; yalnız proje yolu Türkçeyse 1254'te geçiyor, 1252'de düşüyor; `tulpar.exe`'ye bu manifest
+eklenince hepsi bağlama adımına kadar geçiyor. Göreli `TULPAR_EXT_PATH` kurtarmıyor. Editör derleyicinin çökmesini beklemeden
+ne yapılacağını söyler (`game_yol_engeli`).
+**Kapının kendi hatası:** ilk Windows CI koşusunda `ajan_kapi.py`, düşen ölçümün ayrıntısındaki `ı`yı cp1252 çıktıya yazamayıp
+çöktü ve asıl kırmızıyı gizledi. Çıktı artık hep UTF-8.
+**Kapı:** paket kapısı paketi, projeyi ve geçici dizini `Çağrı Işık` / `Geçici ğış` altında koşturur (yeni oyun, MCP; F5, derleyici manifest
+taşıyorsa zorunlu, taşımıyorsa `ATLANDI` ve editörün mesajı ölçülür);
 her `.exe`'de manifest aranır; `yollar_dar_ve_genis_api_ayni_dosyayi_gorur` ve ACP testi manifest düşerse kırmızı verir.
 **Kural:** kodlama sınırı kod gözden geçirmesiyle değil süreç ayarıyla kapatılır; kapının yolu hep ASCII dışı harf taşır.
