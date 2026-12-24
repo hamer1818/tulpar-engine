@@ -258,12 +258,13 @@ class Oturum:
     def _ayikla(metin, kimlik):
         icinde, sat = False, []
         for s in metin.split("\n")[:-1]:            # son parca yarim satir olabilir
+            s = s.rstrip("\r")
             if s.startswith(".son ") and s.endswith(" " + kimlik):
                 return Yanit(s.split()[2] == "tamam", sat)
             if s.startswith("> " + kimlik + " "):
                 icinde = True
             elif icinde:
-                sat.append(s.rstrip("\r"))
+                sat.append(s)
         return None
 
     def komut(self, *jeton, zaman_asimi=180.0):

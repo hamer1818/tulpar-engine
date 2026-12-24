@@ -3199,3 +3199,13 @@ kendiliğinden hiç bitmiyor. "Penceresiz" yine iki soruya birden yanıt veriyor
 `calisan oyun durduruldu`.
 **Düzeltme:** `--surucu-canli` oturumunda beklenmez, oyun durdurulur. Kapı: `ajan_kapi.py` "oyun calisirken bitir".
 **Kural:** kapanış yolu, çalışan alt süreçle de ölçülür; yalnız boş editörü kapatan kapı bunu göremezdi.
+
+### 8fm. Windows'ta canlı oturum hiç yanıt almıyordu — yanıt dosyası metin kipinde açılıyordu
+**Belirti (2026-12-24, PR #201 CI, Windows x86_64):** editör açılıyor (`.hazir` görülüyor), ardından her komut
+"180 sn'de yanıt gelmedi".
+**Kök sebep:** `yanit.txt` `fopen(…, "w")` ile açılıyordu; Windows satır sonunu `\r\n` yazar. İstemci satırı
+`" @kimlik"` ile **bitiyor mu** diye tanıyor, sondaki `\r` yüzünden hiç tanımıyordu. 8fk'nın kimlikli protokolüyle geldi;
+"Windows'ta ölçülmedi" notu duruyordu, yolu koşan kapı yoktu.
+**Ölçüm:** paket kapısı (`ajan_kapi.py --proje`) yolu Windows'ta ilk kez koşturdu ve ilk koşuda yakaladı.
+**Düzeltme:** dosya `"wb"`; istemci satır sonundaki `\r`'yi atar. Kapı: `ajan_kapi.py` "\\r\\n ile biten yanıt tanınır" + Windows paket işi.
+**Kural:** başka bir programın ayrıştırdığı dosya ikili kipte yazılır; "ölçülmedi" notu, ölçen kapı gelene kadar açık iştir.

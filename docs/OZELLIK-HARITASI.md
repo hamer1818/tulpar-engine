@@ -464,7 +464,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `bridge/tulpar_kopru.cpp` — TulparLang yerel eklenti yapistiricisi (bkz. tulpar_kopru.h).
 - `bridge/tulpar_kopru.h` — TulparLang yerel eklenti yapistiricisi (K303, 2026-10-02).
 
-### tools — L7 (79 dosya, 19212 satır)
+### tools — L7 (79 dosya, 19217 satır)
 
 - `tools/ajan_kapi.py` — Yapay zeka denetim kapisi (docs/YAPAY-ZEKA.md): canli oturum + sahne komutlari + MCP sunucusu, uctan uca.
 - `tools/android_adb_hazir.sh` — Tulpar Engine — adb cihazi HAZIR mi? (tools/android_*.sh kaynak olarak okur: `. android_adb_hazir.sh`)
@@ -1730,6 +1730,7 @@ Kaynak yorumları buraya "Tuzaklar 8l" diye atıf yapar. Bir şey kırıldığı
 - **8fj** — Kurulum sırasında gelen pencere olayı atılıyordu — oyun arada bir boş ekranla açılıyordu
 - **8fk** — Editör sürücüsü anlamadığını "tamam" diye geçiyordu — yapay zekâ başarısız işi başarılı sanıyordu
 - **8fl** — Oyun çalışırken canlı editör kapanmıyordu — istemci onu öldürüyordu
+- **8fm** — Windows'ta canlı oturum hiç yanıt almıyordu — yanıt dosyası metin kipinde açılıyordu
 
 ## 8. Ortam değişkenleri (`TULPAR_*`)
 

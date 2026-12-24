@@ -54,6 +54,8 @@ def varlik(o, ad):
 
 def surucu(o):
     print("surucu protokolu")
+    y = Oturum._ayikla("> @a.1 durum\r\n{}\r\n.son 1 tamam @a.1\r\n", "@a.1")      # Windows metin kipi (Tuzaklar 8fm)
+    olc("\\r\\n ile biten yanit taninir", y is not None and y.ok and y.satirlar == ["{}"])
     hata_verir(o, "yazim hatali secenek reddedilir", "pencre=Menu", 'tikla "Dosya" pencre=Menu')
     hata_verir(o, "bozuk sayi reddedilir", "sira=abc", 'tikla "Dosya" sira=abc')
     hata_verir(o, "fazla arguman reddedilir", "fazla", "tus F1 F2")
@@ -279,7 +281,9 @@ def proje(kok, motor=None):
         if not ok and "vulkan" in c["text"].lower() and os.environ.get("TULPAR_PAKET_KOSU") != "zorunlu":
             print("  ATLANDI: Vulkan aygiti yok — projeden editor acma, duzenleme ve ekran OLCULMEDI")
         else:
-            olc("editor projenin KENDI sahnesiyle acilir", ok and os.path.realpath(json.loads(c["text"])["sahne"]).startswith(kok), c["text"][-600:])
+            if not ok:                    # yanitsiz editorde her sonraki madde de zaman asimini beklerdi
+                raise SurucuHatasi("editor_baslat: " + c["text"][-600:])
+            olc("editor projenin KENDI sahnesiyle acilir", os.path.realpath(json.loads(c["text"])["sahne"]).startswith(kok), c["text"][-600:])
             olc("varlik_ekle", arac("varlik_ekle", ad="Kapi Kulesi", satirlar=["konum 2 1 0", "model ilkel 10 1 0 0"])[0])
             ok, c = arac("ekran")
             olc("ekran PNG", ok and c.get("mimeType") == "image/png", str(c)[:200])
