@@ -761,13 +761,23 @@ uint32_t kod_ozet(const char *m) {
 }
 }  // namespace
 
+// Derleyici on ekleri SISTEM DILINE gore yazar (LANG=tr: "hata:" / "Tip Hatasi:"; digerlerinde "error:" / "Type Error:").
+// Yalniz Turkcesi taninirken Ingilizce sistemde bu asama her dosyaya "temiz" diyordu. Donus: on ek uzunlugu, 0 = kayit degil.
+static size_t tani_tip_oneki(const char *s) {
+  return !std::strncmp(s, "Tip Hatasi:", 11) || !std::strncmp(s, "Type Error:", 11) ? 11 : 0;
+}
+static size_t tani_hata_oneki(const char *s) {
+  if (!std::strncmp(s, "hata:", 5) || !std::strncmp(s, "Hata:", 5)) return 5;
+  return !std::strncmp(s, "error:", 6) || !std::strncmp(s, "Error:", 6) ? 6 : 0;
+}
+
 int kod_tani_typecheck_oku(const char *log, KodPaneli::Hata *out, int cap) {
   int n = 0;
   const char *p = log;
   while (*p && n < cap) {
     const char *son = std::strchr(p, '\n');
     const size_t l = son ? (size_t)(son - p) : std::strlen(p);
-    if (!std::strncmp(p, "Tip Hatasi:", 11)) { // "Tip Hatasi: <ileti> at line N"
+    if (tani_tip_oneki(p)) { // "Tip Hatasi: <ileti> at line N"
       KodPaneli::Hata &h = out[n];
       h = KodPaneli::Hata{};
       char sat[400];
@@ -783,12 +793,14 @@ int kod_tani_typecheck_oku(const char *log, KodPaneli::Hata *out, int cap) {
       else std::snprintf(h.ileti, sizeof h.ileti, "%s", ms);
       h.sutun = -1; // sutun verilmez: tum satir
       if (h.satir > 0) n++;
-    } else if (!std::strncmp(p, "hata:", 5) || !std::strncmp(p, "Hata:", 5)) {
+    } else if (const size_t onek = tani_hata_oneki(p)) {
       KodPaneli::Hata &h = out[n];
       h = KodPaneli::Hata{};
-      const char *ms = p + 5;
+      const char *ms = p + onek;
       while (*ms == ' ') ms++;
-      std::snprintf(h.ileti, sizeof h.ileti, "%.*s", (int)(l - (size_t)(ms - p)), ms);
+      const bool ing = !std::strncmp(ms, "parse error:", 12); // cagiran "ayristirma" sozunu arar (LSP asamasini atlar)
+      if (ing) ms += 12;
+      std::snprintf(h.ileti, sizeof h.ileti, "%s%.*s", ing ? "ayr\xC4\xB1\xC5\x9Ft\xC4\xB1rma hatas\xC4\xB1:" : "", (int)(l - (size_t)(ms - p)), ms);
       h.sutun = -1;
       const char *q = son ? son + 1 : nullptr;
       for (int i = 0; q && *q && i < 6; i++) {
@@ -796,7 +808,7 @@ int kod_tani_typecheck_oku(const char *log, KodPaneli::Hata *out, int cap) {
         const size_t ql = qe ? (size_t)(qe - q) : std::strlen(q);
         char sat[512]; // satiri kopyala: strchr/strrchr gunlugun KALANINA bakmasin (yanlis satirdaki ':' yakalaniyordu)
         std::snprintf(sat, sizeof sat, "%.*s", (int)(ql < 511 ? ql : 511), q);
-        if (!std::strncmp(sat, "hata:", 5) || !std::strncmp(sat, "Tip Hatasi:", 11)) break; // sonraki kayit
+        if (tani_hata_oneki(sat) || tani_tip_oneki(sat)) break; // sonraki kayit
         if (std::strstr(sat, "--> ")) { const char *c = std::strrchr(sat, ':'); if (c) h.satir = std::atoi(c + 1); }
         const char *sim = std::strchr(sat, '^');
         const char *bar = std::strchr(sat, '|');

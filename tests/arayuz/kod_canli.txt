@@ -16,6 +16,6 @@ bekle 5
 dogrula_metin "kaydedildi"
 bekle 1800   # yeniden baslatma + derleme icin sure (durum satiri hemen "oyun hazirlaniyor"a gecer; kapi log sayar)
 ekran kod_canli
-tus F5
-bekle 20
+# (Sonda F5 YOK: otopilotlu oyun bekleme sirasinda kendiliginden biterse F5 durdurmaz, YENIDEN BASLATIR. `bekle` 96 karede
+# sessizce kesildigi surece gorunmuyordu — Tuzaklar 8fk. `cik` calisan oyunu da kapatir.)
 cik

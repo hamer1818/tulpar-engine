@@ -3,7 +3,7 @@
 tus F5
 dogrula_metin "oyun çalışıyor" kare=2500
 tikla "+ Küp" pencere=Ozellikler
-bekle 3000
-tus F5
-bekle 20
+bekle 600
+# (Sonda F5 YOK: otopilotlu oyun bekleme sirasinda kendiliginden biterse F5 durdurmaz, YENIDEN BASLATIR. `bekle` 96 karede
+# sessizce kesildigi surece gorunmuyordu — Tuzaklar 8fk. `cik` calisan oyunu da kapatir.)
 cik

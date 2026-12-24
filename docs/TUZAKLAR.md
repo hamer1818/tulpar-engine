@@ -3180,5 +3180,11 @@ bir kez kayınca hiçbir şey bunu fark etmiyordu. Otopilot ayrı bir zincir: is
 **görünüyordu**; fark 60 karede 16 parıltı toplanmasıyla anlaşıldı.
 **Düzeltme:** komutlar tek tabloda (`kKomutlar`: seçenekler, argüman sayısı, kullanım), tabloya uymayan her şey HATA. İstek
 `@kimlik` taşır, yanıt aynısıyla biter. Gömülü oyunda `TULPAR_GOMULU_OYUNCU` ayrı sorulur. Kapı: `tools/ajan_kapi.py`.
+**Yanında bulunan:** dört kapı senaryosu (`kod_canli*`, `kod_sahne*`) `bekle 1800` / `bekle 3000` yazıyordu ve 96 karede
+kesiliyordu. Süre gerçek olunca otopilotlu oyun bekleme içinde kendiliğinden bitti, senaryonun sonundaki `F5` onu
+durdurmak yerine **yeniden başlattı** (başlatma 2, beklenen 1). Kesilme bir kapının yanlış yazıldığını da gizliyordu.
+Sondaki `F5` kalktı; `cik` çalışan oyunu zaten kapatır.
+Derleyici mesajları da sistem diline göre değişiyor: `LANG` Türkçe değilken `error:` / `Type Error:` yazıyor, Kod panelinin
+okuyucusu yalnız `hata:` / `Tip Hatasi:` tanıyordu ve o aşamada her dosyaya "temiz" diyordu. İkisi de tanınır.
 **Kural:** makineyle konuşan yüzey anlamadığı girdiyi **reddeder**. Yanıt istekle sırayla değil kimlikle eşlenir. "Çalışıyor
 görünüyor" ekran görüntüsü, girdisiz bir koşumla karşılaştırılmadan kanıt sayılmaz.

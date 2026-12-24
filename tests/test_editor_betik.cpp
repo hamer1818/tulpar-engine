@@ -334,6 +334,12 @@ ENGINE_TEST(editor_kod_tani_ayristir_with_control) {
   CHECK(h[1].satir == 4 && h[1].sutun == -1 && std::strstr(h[1].ileti, "'x' i\xC3\xA7in t\xC3\xBCr") && std::strstr(h[1].ileti, "int bekleniyordu, str verildi"));
   CHECK(h[2].satir == 6 && std::strstr(h[2].ileti, "'f' i\xC5\x9Flevi 1 arg\xC3\xBCman bekliyor, 2 verildi"));
   CHECK(app::kod_tani_typecheck_oku("tulpar typecheck: ok (k.tpr)\n", h, 8) == 0); // KONTROL: temiz cikti
+  // Ayni derleyici, Turkce olmayan sistem (v3.49.1 ciktisi): ayni kayitlar gorulmeli, ayrisma hatasi ayni adla.
+  n = app::kod_tani_typecheck_oku("error: parse error: Unexpected token in expression\n  --> a.tpr:3\n    |\n  3 |     int y = ;\n    |             ^\n"
+                                  "    = hint: ...\nType Error: Function 'f' expects 1 argument(s), got 2 at line 4\ntulpar typecheck: 2\n", h, 8);
+  CHECK(n == 2);
+  CHECK(h[0].satir == 3 && h[0].sutun == 12 && std::strstr(h[0].ileti, "ayr\xC4\xB1\xC5\x9Ft\xC4\xB1rma hatas\xC4\xB1: Unexpected"));
+  CHECK(h[1].satir == 4 && std::strstr(h[1].ileti, "'f' i\xC5\x9Flevi 1 arg\xC3\xBCman bekliyor, 2 verildi"));
   // LSP: satir 0-tabanli -> 1-tabanli; 1. satirda on ek uzunlugu geri alinir; ileti ilk satirla sinirli; \" kacisi cozulur
   const char *lsp = "Content-Length: 1\r\n\r\n{\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"diagnostics\":["
                     "{\"range\":{\"start\":{\"line\":0,\"character\":30},\"end\":{\"line\":0,\"character\":36}},\"severity\":1,\"source\":\"tulpar\",\"message\":\"'yok_fn' ad\xC4\xB1nda bir fonksiyon bulunamad\xC4\xB1\\nipucu: x\"},"
