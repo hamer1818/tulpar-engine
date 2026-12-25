@@ -464,7 +464,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `bridge/tulpar_kopru.cpp` — TulparLang yerel eklenti yapistiricisi (bkz. tulpar_kopru.h).
 - `bridge/tulpar_kopru.h` — TulparLang yerel eklenti yapistiricisi (K303, 2026-10-02).
 
-### tools — L7 (79 dosya, 19254 satır)
+### tools — L7 (80 dosya, 19340 satır)
 
 - `tools/ajan_kapi.py` — Yapay zeka denetim kapisi (docs/YAPAY-ZEKA.md): canli oturum + sahne komutlari + MCP sunucusu, uctan uca.
 - `tools/android_adb_hazir.sh` — Tulpar Engine — adb cihazi HAZIR mi? (tools/android_*.sh kaynak olarak okur: `. android_adb_hazir.sh`)
@@ -508,6 +508,7 @@ Her satır: `dosya` — ilk başlık yorumu. Katman kuralı: bir katman yalnız 
 - `tools/make_test_insansi.py` — A6 yeniden hedefleme test karakteri (2026-11-16): 21 eklemli insansi iskelet, gomulu .gltf.
 - `tools/make_test_karakter.py` — Ölçüm varlığı üretici: N eklemli, ~T üçgenli İSKELETLİ "karakter" (zincir silindir) -> <çıktı>.gltf
 - `tools/make_test_morph.py` — tests/assets/morph_kup.gltf: A5 (morph target) test varligi. 8 koseli kup (kenar 1, merkez orijin), 2 hedef:
+- `tools/mali_kap_kapisi.sh` — MALI DENETIMLERI YENI DOGRULAMA KATMANIYLA (Tuzaklar 8fo).
 - `tools/mcp_sunucu.py` — Tulpar Engine MCP sunucusu (docs/YAPAY-ZEKA.md): yapay zeka istemcileri editoru ARACLARLA surer.
 - `tools/ozellik_haritasi.py` — Motor ÖZELLİK HARİTASI üretici (docs/OZELLIK-HARITASI.md).
 - `tools/package.sh` — Tulpar Engine — dagitim paketi. CI de insan da AYNI kodu kosar: paketleme
@@ -1480,6 +1481,7 @@ Düz skaler C ABI (`bridge/engine_api.h`; C adı `teng_x` = aşağıdaki `eng_x`
 - `tools/make_test_insansi.py` — A6 yeniden hedefleme test karakteri (2026-11-16): 21 eklemli insansi iskelet, gomulu .gltf.
 - `tools/make_test_karakter.py` — Ölçüm varlığı üretici: N eklemli, ~T üçgenli İSKELETLİ "karakter" (zincir silindir) -> <çıktı>.gltf
 - `tools/make_test_morph.py` — tests/assets/morph_kup.gltf: A5 (morph target) test varligi. 8 koseli kup (kenar 1, merkez orijin), 2 hedef:
+- `tools/mali_kap_kapisi.sh` — MALI DENETIMLERI YENI DOGRULAMA KATMANIYLA (Tuzaklar 8fo).
 - `tools/mcp_sunucu.py` — Tulpar Engine MCP sunucusu (docs/YAPAY-ZEKA.md): yapay zeka istemcileri editoru ARACLARLA surer.
 - `tools/ozellik_haritasi.py` — Motor ÖZELLİK HARİTASI üretici (docs/OZELLIK-HARITASI.md).
 - `tools/package.sh` — Tulpar Engine — dagitim paketi. CI de insan da AYNI kodu kosar: paketleme
@@ -1733,6 +1735,7 @@ Kaynak yorumları buraya "Tuzaklar 8l" diye atıf yapar. Bir şey kırıldığı
 - **8fl** — Oyun çalışırken canlı editör kapanmıyordu — istemci onu öldürüyordu
 - **8fm** — Windows'ta canlı oturum hiç yanıt almıyordu — yanıt dosyası metin kipinde açılıyordu
 - **8fn** — Windows'ta kullanıcı adı `Çağrı` ise "Yeni oyun" çalışmıyordu — süreç iki kodlama konuşuyordu
+- **8fo** — Linux paketi Ubuntu 24.04'te açılmıyordu — `ubuntu-latest` altımızdan kaydı
 
 ## 8. Ortam değişkenleri (`TULPAR_*`)
 
@@ -1817,12 +1820,14 @@ Hangi dizinde geçtiği yanında; anlamı için ilgili dosyada/`CLAUDE.md`'de ar
 - `TULPAR_INDIR_URL` — tools
 - `TULPAR_JOBS` — tools
 - `TULPAR_KANCA_OLCU_N` — tools
+- `TULPAR_KAP_EK` — tools
 - `TULPAR_KARE_BELLEK` — bridge, tools
 - `TULPAR_KKS_TEST` — bridge
 - `TULPAR_KOD_EDITORU` — app
 - `TULPAR_KOD_PENCERESI_EK` — app, tests, tools
 - `TULPAR_KURULUM_ONBELLEK` — tools
 - `TULPAR_LAYOUT_TMP` — tools
+- `TULPAR_MALI_IMAJ` — tools
 - `TULPAR_MOTOR_DERLEYICI` — app, tests, tools
 - `TULPAR_MOTOR_EKLENTI` — app
 - `TULPAR_ONBELLEK` — content

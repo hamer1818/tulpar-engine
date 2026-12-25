@@ -888,6 +888,50 @@ paket_platformu() {
   esac
 }
 
+# LINUX TABANI (Tuzaklar 8fo): ikili, derlendigi makinenin glibc/libstdc++ surumunu ister; daha eskisinde HIC acilmaz.
+# Taban Ubuntu 24.04 (glibc 2.39, GLIBCXX 3.4.33). Paketi derleyen makine yeniyse CI'da KIRMIZI; gelistirici makinesinde
+# gorunur ATLANDI (paket orada calisir ama dagitilamaz). POZITIF KONTROL: ayni olcum 2.2 tabaniyla asim BULMALI.
+GLIBC_TABAN=2.39
+GLIBCXX_TABAN=3.4.33
+glibc_asanlar() {  # glibc_asanlar <paket> <glibc tabani> <glibcxx tabani> -> "dosya sembol surum" satirlari
+  local f
+  for f in "$1"/engine_* "$1"/*.so*; do
+    [ -f "$f" ] || continue
+    objdump -T "$f" 2>/dev/null | awk -v d="$(basename "$f")" -v g="$2" -v x="$3" '
+      function buyuk(a, b,   m, n, p, q, i) {
+        m = split(a, p, "."); n = split(b, q, ".")
+        for (i = 1; i <= (m > n ? m : n); i++) if (p[i] + 0 != q[i] + 0) return p[i] + 0 > q[i] + 0
+        return 0
+      }
+      match($0, /GLIBC(XX)?_[0-9.]+/) {
+        v = substr($0, RSTART, RLENGTH); t = v ~ /^GLIBCXX/ ? x : g; s = v; sub(/^[A-Z]+_/, "", s)
+        if (buyuk(s, t)) print d, $NF, v
+      }'
+  done
+}
+glibc_sinamasi() {
+  local cikti="$1" asan konak
+  if ! command -v objdump >/dev/null 2>&1; then
+    [ -z "${GITHUB_ACTIONS:-}" ] || { echo "  GLIBC   objdump yok — taban OLCULEMEDI"; return 1; }
+    echo "  ATLANDI: objdump yok — Linux tabani (glibc $GLIBC_TABAN) OLCULMEDI"; return 0
+  fi
+  if [ -z "$(glibc_asanlar "$cikti" 2.2 3.4)" ]; then
+    echo "  GLIBC   pozitif kontrol: 2.2 tabaniyla bile asim yok — olcum bir sey gormuyor"; return 1
+  fi
+  asan="$(glibc_asanlar "$cikti" "$GLIBC_TABAN" "$GLIBCXX_TABAN")"
+  if [ -z "$asan" ]; then
+    echo "  var     Linux tabani: glibc <= $GLIBC_TABAN, GLIBCXX <= $GLIBCXX_TABAN (pozitif kontrol: 2.2 tabani asim buldu)"; return 0
+  fi
+  konak="$(getconf GNU_LIBC_VERSION 2>/dev/null | awk '{print $2}')"
+  if [ -z "${GITHUB_ACTIONS:-}" ] && [ "$konak" != "$GLIBC_TABAN" ] && \
+     [ "$(printf '%s\n%s\n' "$konak" "$GLIBC_TABAN" | sort -V | tail -1)" = "$konak" ]; then
+    echo "  ATLANDI: bu makinenin glibc'si $konak > $GLIBC_TABAN — paket burada calisir ama DAGITILAMAZ (dagitim paketini CI derler)"; return 0
+  fi
+  echo "  GLIBC   paket glibc $GLIBC_TABAN / GLIBCXX $GLIBCXX_TABAN olan sistemde ACILMAZ:"
+  printf '%s\n' "$asan" | sort -u | head -8 | sed 's/^/      /'
+  return 1
+}
+
 # Bir adayin KONAKTAKI kaynagi (bulursa tam yolu basar, yoksa 1 doner).
 kutuphane_kaynagi() {
   local ad="$1" plat="$2" d p lc
@@ -1281,6 +1325,10 @@ denetle() {
     [ -n "$aile" ] || continue
     echo "  sistem  $aile (paketlenmez: kullanicinin surucusu/yigini saglar)"
   done < <(printf '%s\n' "$dl_liste" | awk -F'\t' -v p="$dl_plat" '$1 == "sistem" && $2 == p { print $3 }' | awk '!gorulen[$0]++')
+
+  if [ "$dl_plat" = "linux" ]; then
+    if glibc_sinamasi "$cikti"; then say=$((say + 1)); else eksik=$((eksik + 1)); fi
+  fi
 
   # Windows: baslaticilar. Hata halinde konsolu acik tutan tek sey onlar.
   if [ "$dl_plat" = "windows" ]; then

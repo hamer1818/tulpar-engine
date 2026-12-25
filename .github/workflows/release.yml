@@ -195,7 +195,7 @@ jobs:
   linux:
     name: Linux x86_64 (GCC + lavapipe)
     needs: hazirlik
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04   # ci.yml linux isiyle AYNI taban (glibc 2.39, Tuzaklar 8fo)
     permissions:
       contents: read
       actions: read          # PR koşumunun artefaktlari (yeniden kullanim)
@@ -448,6 +448,13 @@ jobs:
 
           exit "$kod"
       # ===== /YAYIN KAPISI ====================================================
+
+      # ci.yml ile ayni: 24.04 katmani Arm kurallarini tanimaz (Tuzaklar 8fo). Yeniden kullanimda PR'da kostu.
+      - name: Mali denetimleri (ubuntu:26.04 kabi, yeni dogrulama katmani)
+        if: steps.reuse.outputs.reused != 'true'
+        timeout-minutes: 8
+        shell: bash   # pipefail: varsayilan kabukta `| tee` kapinin kirmizisini YUTARDI
+        run: bash tools/mali_kap_kapisi.sh yapi | tee -a "$GITHUB_STEP_SUMMARY"
 
       # PAKET KOSU KAPISI (K197, #77): tools/package.sh paketin tulpar-ext/'ini
       # PAKETLENMIS dizinden, depo agacinin disinda, editorun F5'i gibi bir

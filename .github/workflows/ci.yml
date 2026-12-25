@@ -123,7 +123,9 @@ jobs:
   linux:
     name: Linux x86_64 (GCC + lavapipe)
     needs: detect-docs-only
-    runs-on: ubuntu-latest
+    # ubuntu-latest DEGIL (2026-12-25, Tuzaklar 8fo): paket BURADA derleniyor ve ikili, derlendigi glibc'den eskisinde acilmaz.
+    # GitHub etiketi 26.04'e (glibc 2.43) tasiyinca yayinlanan paket Ubuntu 24.04'te acilmaz oldu. Kapi: package.sh glibc_sinamasi.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         if: needs.detect-docs-only.outputs.docs_only != 'true'
@@ -488,6 +490,13 @@ jobs:
 
           exit "$kod"
 
+      # 24.04'un dogrulama katmani Arm kurallarini tanimaz; dort Mali testi yukarida ATLANIR, burada ayni ikiliyle kosar.
+      - name: Mali denetimleri (ubuntu:26.04 kabi, yeni dogrulama katmani)
+        if: needs.detect-docs-only.outputs.docs_only != 'true' && steps.reuse.outputs.reused != 'true'
+        timeout-minutes: 8
+        shell: bash   # pipefail: varsayilan kabukta `| tee` kapinin kirmizisini YUTARDI
+        run: bash tools/mali_kap_kapisi.sh yapi | tee -a "$GITHUB_STEP_SUMMARY"
+
       # CALISTIRILABILIR CIKTILAR — ikililer VE onlarin actiklarinda okudugu
       # varliklar. Paketleme mantigi YAML'de DEGIL tools/package.sh icinde:
       # uc is de, insan da ayni betigi kosar (uc kopya uc ayri yere kayardi).
@@ -579,7 +588,7 @@ jobs:
     name: Linux ccache isitma (main)
     needs: detect-docs-only
     if: needs.detect-docs-only.outputs.docs_only != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04   # linux isiyle AYNI (ayni gcc -> isabet)
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
