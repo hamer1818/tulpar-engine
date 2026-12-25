@@ -140,7 +140,7 @@ paketteki karşılığı bilerek farklı:
 
 | sistem | gereken |
 |---|---|
-| Linux | GPU sürücüsünün Vulkan paketi; GPU yoksa yazılım ICD'si: `mesa-vulkan-drivers` (lavapipe) + `libvulkan1` |
+| Linux | glibc 2.39 ya da yenisi (Ubuntu 24.04, Debian 13); GPU sürücüsünün Vulkan paketi; GPU yoksa yazılım ICD'si: `mesa-vulkan-drivers` (lavapipe) + `libvulkan1` |
 | macOS | MoltenVK (`brew install vulkan-loader molten-vk`) — Metal üzerinde Vulkan |
 | Windows | güncel GPU sürücüsü (Vulkan loader'ı sürücüyle birlikte gelir) |
 

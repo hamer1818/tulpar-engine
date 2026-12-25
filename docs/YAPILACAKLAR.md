@@ -325,6 +325,8 @@
   *Kaynak:* kullanıcı isteği
 - [x] **E17** Windows'ta Türkçe karakterli yol: motorun bütün ikilileri UTF-8 konuşur, TulparLang v3.49.2 orada derler; F5 dahil paket
   kapısında, `Çağrı Işık` altında ölçülür. **2026-12-24** (TUZAKLAR 8fn). *Kaynak:* kullanıcı isteği
+- [x] **E18** Linux paketi ve AppImage Ubuntu 24.04'te (glibc 2.39) açılır; taban paket kapısında ölçülür. **2026-12-25** (TUZAKLAR 8fo).
+  *Kaynak:* kullanıcı isteği
 
 ## İ — İçerik hattı
 

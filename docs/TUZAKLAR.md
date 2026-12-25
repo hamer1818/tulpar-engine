@@ -3238,3 +3238,16 @@ eklenince hepsi bağlama adımına kadar geçiyor. Göreli `TULPAR_EXT_PATH` kur
 derleyici KIRMIZI);
 her `.exe`'de manifest aranır; `yollar_dar_ve_genis_api_ayni_dosyayi_gorur` ve ACP testi manifest düşerse kırmızı verir.
 **Kural:** kodlama sınırı kod gözden geçirmesiyle değil süreç ayarıyla kapatılır; kapının yolu hep ASCII dışı harf taşır.
+
+### 8fo. Linux paketi Ubuntu 24.04'te açılmıyordu — `ubuntu-latest` altımızdan kaydı
+**Belirti (2026-12-24, v0.37.6; v0.33.0'da da var):** `engine_editor: libm.so.6: version 'GLIBC_2.43' not found`. AppImage da aynı.
+CI ve sürüm işi yeşildi.
+**Kök sebep:** ikili, derlendiği glibc'den eskisinde açılmaz. GitHub `ubuntu-latest`'i 26.04'e (glibc 2.43) taşıdı; `sqrtf`,
+`acosf`, `asinf`, `atan2f` orada yeni sürüm etiketi aldı. Paketi derleyen makine onu sınayan makineydi, o yüzden kimse görmedi.
+**Ölçüm** (`objdump -T`, `engine_editor`): 26.04'te derlenen GLIBC_2.43, aynı kod 24.04'te GLIBC_2.38 ister. `tulpar` v3.49.2 de 2.38.
+**Düzeltme:** paketi derleyen işler `ubuntu-24.04`'e sabit. Yan etki: 24.04'ün doğrulama katmanı (1.3.275) Arm kurallarını tanımıyor
+(8bk) ve dört Mali testi atlanır; aynı ikili `ubuntu:26.04` kabında bu testleri koşar (`tools/mali_kap_kapisi.sh`).
+**Kapı:** `tools/package.sh` `glibc_sinamasi`: glibc 2.39 / GLIBCXX 3.4.33 üstü sembol isteyen paket CI'da kırmızı; yayınlanan
+v0.37.6 ile kırmızı verdiği görüldü. Pozitif kontrol: aynı ölçüm 2.2 tabanıyla aşım bulmalı. Glibc'si daha yeni bir geliştirici
+makinesinde görünür `ATLANDI`: paket orada çalışır, dağıtılamaz.
+**Kural:** dağıtılan ikiliyi derleyen koşucu sürümle sabitlenir (`-latest` değil) ve desteklenen taban ölçülür.
